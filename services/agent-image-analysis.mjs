@@ -19,7 +19,10 @@ export function createAgentImageReader({ r2Configured, signedAssetUrl, ensureLoc
     return withMediaTempDir(`agent-image-${asset.id}`, async directory => {
       let file;
       try { file = await ensureLocalAsset(userId, asset, directory); }
-      catch (cause) { throw new Error(unavailable, { cause }); }
+      catch (cause) {
+        if (cause?.code === 'ASSET_ONLY_ON_DEVICE') throw cause;
+        throw new Error(unavailable, { cause });
+      }
       const handle = await open(file, 'r');
       try {
         const { size } = await handle.stat();

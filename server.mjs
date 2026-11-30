@@ -1490,23 +1490,38 @@ async function uploadAsset(userId, asset) {
   await saveAsset(userId, asset);
   return key;
 }
-async function ensureLocalAsset(userId, asset, targetDir = assetFilesDir(userId)) {
+// providerLink: the Assistant works on the server and cannot ask the desktop to
+// upload a generation that only exists there. For it, a provider result link
+// that is still valid is copied into our own storage once; later reads and
+// reference submissions use that copy. Paid reference staging never passes it.
+async function ensureLocalAsset(userId, asset, targetDir = assetFilesDir(userId), { providerLink = false } = {}) {
   const permanentFile = path.join(assetFilesDir(userId), asset.storageName);
   if (await fs.access(permanentFile).then(() => true).catch(() => false)) return permanentFile;
-  const localFile = path.join(targetDir, asset.storageName);
-  const restoreKey = `${safeId(userId)}:${asset.id}:${targetDir}`;
+  const providerSource = providerLink && !(r2Configured && asset.objectKey) ? generationProviderSource(userId, asset) : null;
+  const directory = providerSource ? assetFilesDir(userId) : targetDir;
+  const localFile = path.join(directory, asset.storageName);
+  const restoreKey = `${safeId(userId)}:${asset.id}:${directory}`;
   if (assetRestores.has(restoreKey)) return assetRestores.get(restoreKey);
   const restore = (async () => {
-    await fs.mkdir(targetDir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
     if (await fs.access(localFile).then(() => true).catch(() => false)) return localFile;
     if (r2Configured && asset.objectKey) {
       const url = await signedAssetUrl(asset.objectKey);
       await downloadToFile(url, localFile, 4);
       return localFile;
     }
+    if (providerSource) {
+      try {
+        await downloadToFile(providerSource.url, localFile, 2, { headers:providerSource.headers });
+        return localFile;
+      } catch (error) {
+        console.warn('[agent-media] 生成结果副本保存失败', { assetId:asset.id, message:error.message });
+        throw assetOnlyOnDevice(asset, error);
+      }
+    }
     // Provider result links expire. Only our own copy is a source; without one
     // the desktop uploads its local file again.
-    throw referenceNotReady(asset);
+    throw providerLink ? assetOnlyOnDevice(asset) : referenceNotReady(asset);
   })().finally(() => assetRestores.delete(restoreKey));
   assetRestores.set(restoreKey, restore);
   return restore;
@@ -1679,6 +1694,29 @@ async function referenceAssetHasReadableSource(userId, asset) {
 }
 function referenceNotReady(asset) {
   return Object.assign(new Error(`参考素材“${asset?.name || '未命名文件'}”需要重新上传，请重新选择后再试`), { statusCode:409, code:'REFERENCE_NOT_READY' });
+}
+function assetOnlyOnDevice(asset, cause) {
+  return Object.assign(new Error(`“${asset?.name || '未命名文件'}”只保存在你的电脑上，现在无法读取。请把这个文件重新添加到对话中再试，不需要重新生成`), { statusCode:409, code:'ASSET_ONLY_ON_DEVICE', ...(cause ? { cause } : {}) });
+}
+function generationProviderSource(userId, asset) {
+  if (!asset?.sourceGenerationId || !asset.sourceUrl || asset.remoteExpiredAt) return null;
+  let url;
+  try { url = new URL(asset.sourceUrl); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+  const task = findGeneration(userId, asset.sourceGenerationId);
+  return { url:url.toString(), headers:generationSourceHeaders(task, url.toString()) };
+}
+function ensureAgentMediaFile(userId, asset, targetDir) {
+  return ensureLocalAsset(userId, asset, targetDir, { providerLink:true });
+}
+// Reference checks on submission accept only our own copy. Give the Assistant's
+// generated references one before it submits, so it can chain its own results.
+async function prepareAgentReferences(userId, scope, ids) {
+  for (const id of Array.isArray(ids) ? ids.map(safeId).filter(Boolean) : []) {
+    const asset = findAsset(userId, id, scope);
+    if (!asset?.storageName || await referenceAssetHasReadableSource(userId, asset)) continue;
+    await ensureAgentMediaFile(userId, asset);
+  }
 }
 function generationSourceHeaders(task, resultUrl) {
   const routeContent = task?.routeId && /\/v1\/videos\/[^/]+\/content(?:$|\?)/.test(String(resultUrl || ''))
@@ -3124,7 +3162,7 @@ function agentMediaCatalog() {
   return [...images, ...videos];
 }
 const agentTools = createAgentTools({
-  skills:agentSkills, catalog:agentMediaCatalog, generate:args => generationRoute.submit(args),
+  skills:agentSkills, catalog:agentMediaCatalog, generate:async args => { await prepareAgentReferences(args.user.id, args.scope, args.input?.referenceAssetIds); return generationRoute.submit(args); },
   loadProject:loadDramaProject, saveProject:saveDramaProject, publicProject:publicDramaProject,
   findAsset, saveAsset, publicAsset, listAssets, findGeneration, publicGeneration, listGenerations,
   modelExperienceStore:modelExperienceRepository,
@@ -3132,11 +3170,11 @@ const agentTools = createAgentTools({
   transcriptStore:{list:(session,assetId)=>agentRepository.listTranscripts(session,assetId),write:(session,record)=>agentRepository.saveTranscript(session,record)},
   compositionStore:{list:session=>agentRepository.artifacts(session).compositions},
   canvasStore:{read:session=>agentRepository.canvas(session),edit:(session,build)=>agentRepository.editCanvas(session,build)},
-  inspectImage:createAgentImageReader({ r2Configured, signedAssetUrl, ensureLocalAsset, withMediaTempDir }),
+  inspectImage:createAgentImageReader({ r2Configured, signedAssetUrl, ensureLocalAsset:ensureAgentMediaFile, withMediaTempDir }),
   inspectVideo:{
-    probe:async(userId,asset)=>probeVideo(await ensureLocalAsset(userId,asset)),
+    probe:async(userId,asset)=>probeVideo(await ensureAgentMediaFile(userId,asset)),
     ensureDigest:async(userId,asset)=>{
-      const file=await ensureLocalAsset(userId,asset);
+      const file=await ensureAgentMediaFile(userId,asset);
       const hash=createHash('sha256');
       for await(const chunk of createReadStream(file))hash.update(chunk);
       const digest=hash.digest('hex');
@@ -3148,18 +3186,18 @@ const agentTools = createAgentTools({
       }
       return current.sha256;
     },
-    audioInfo:async(userId,asset)=>probeAudioTrack(await ensureLocalAsset(userId,asset)),
-    transcribe:async(userId,asset,options)=>transcribeDeepgramAudio(await prepareSpeechAudio(await ensureLocalAsset(userId,asset),options),{language:options.language}),
-    frames:async(userId,asset,times)=>readVideoFrames(await ensureLocalAsset(userId,asset),times),
-    boundaries:async(userId,asset,options)=>detectVideoBoundaries(await ensureLocalAsset(userId,asset),options),
-    audioCheck:async(userId,asset,options)=>inspectVideoAudio(await ensureLocalAsset(userId,asset),options),
+    audioInfo:async(userId,asset)=>probeAudioTrack(await ensureAgentMediaFile(userId,asset)),
+    transcribe:async(userId,asset,options)=>transcribeDeepgramAudio(await prepareSpeechAudio(await ensureAgentMediaFile(userId,asset),options),{language:options.language}),
+    frames:async(userId,asset,times)=>readVideoFrames(await ensureAgentMediaFile(userId,asset),times),
+    boundaries:async(userId,asset,options)=>detectVideoBoundaries(await ensureAgentMediaFile(userId,asset),options),
+    audioCheck:async(userId,asset,options)=>inspectVideoAudio(await ensureAgentMediaFile(userId,asset),options),
     compose:async(userId,scope,clips,options)=>{
       const id=options.id;
       const existing=findAsset(userId,id,scope);
       if(existing)return existing;
       const [sources,audioTracks]=await Promise.all([
-        Promise.all(clips.map(async clip=>({...clip,file:await ensureLocalAsset(userId,clip.asset)}))),
-        Promise.all((options.audioTracks||[]).map(async track=>({...track,file:await ensureLocalAsset(userId,track.asset)}))),
+        Promise.all(clips.map(async clip=>({...clip,file:await ensureAgentMediaFile(userId,clip.asset)}))),
+        Promise.all((options.audioTracks||[]).map(async track=>({...track,file:await ensureAgentMediaFile(userId,track.asset)}))),
       ]);
       const video=await composeVideoClips(sources,{...options,audioTracks});
       return saveAgentRenderedVideo(userId,scope,id,'复刻成片.mp4',video,{source:'agent-composed-video',sourceAssetIds:[...clips.map(clip=>clip.asset.id),...audioTracks.map(track=>track.asset.id)],sourceRanges:clips.map(clip=>({startSeconds:clip.startSeconds??0,endSeconds:clip.endSeconds??null})),audioTracks:audioTracks.map(({asset,atSeconds,sourceStartSeconds,sourceEndSeconds,gainDb,fadeInSeconds,fadeOutSeconds,role})=>({assetId:asset.id,atSeconds,sourceStartSeconds,sourceEndSeconds,gainDb,fadeInSeconds,fadeOutSeconds,role})),aspectRatio:video.aspectRatio});
@@ -3167,19 +3205,19 @@ const agentTools = createAgentTools({
     edit:async(userId,scope,asset,layers,options)=>{
       const existing=findAsset(userId,options.id,scope);
       if(existing)return existing;
-      const prepared=await Promise.all(layers.map(async layer=>({...layer,...(layer.asset?{file:await ensureLocalAsset(userId,layer.asset)}:{})})));
-      const video=await editVideoLayers(await ensureLocalAsset(userId,asset),prepared);
+      const prepared=await Promise.all(layers.map(async layer=>({...layer,...(layer.asset?{file:await ensureAgentMediaFile(userId,layer.asset)}:{})})));
+      const video=await editVideoLayers(await ensureAgentMediaFile(userId,asset),prepared);
       return saveAgentRenderedVideo(userId,scope,options.id,'画面编辑成片.mp4',video,{source:'agent-edited-video',sourceAssetIds:Object.keys(options.editPlan.sourceDigests),editPlan:options.editPlan});
     },
     caption:async(userId,scope,asset,cues,options)=>{
       const id=options.id;
       const existing=findAsset(userId,id,scope);
       if(existing)return existing;
-      const video=await burnVideoCaptions(await ensureLocalAsset(userId,asset),cues,options);
+      const video=await burnVideoCaptions(await ensureAgentMediaFile(userId,asset),cues,options);
       return saveAgentRenderedVideo(userId,scope,id,'字幕成片.mp4',video,{source:'agent-captioned-video',sourceAssetIds:[asset.id],sourceAssetId:asset.id,captionCount:video.captionCount,captionStyle:video.style});
     },
     extract:async(userId,scope,asset,options)=>{
-      const source=await ensureLocalAsset(userId,asset);
+      const source=await ensureAgentMediaFile(userId,asset);
       const audio=await extractSourceAudio(source,options);
       const id=randomUUID(),storageName=`${id}.m4a`,createdAt=now();
       await ensureUserDirs(userId);
@@ -3213,7 +3251,7 @@ const agentRoute = createAgentRouteHandler({
   findGeneration,publicGeneration,findAsset,publicAsset,walletOf,
 });
 
-export const __test = { ensureLocalAsset, referenceAssetHasReadableSource, runSpeechGeneration, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
+export const __test = { ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
 const server = http.createServer(async (req, res) => {
   let finishRequest;
   const requestWork = runtimeLifecycle.track(new Promise(resolve => { finishRequest = resolve; }));
