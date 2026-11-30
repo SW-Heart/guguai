@@ -133,9 +133,10 @@ export function createFilesRouteHandler({
       if (bundle.length < 3) { sendJson(res, 400, { error:'日志包为空' }); return true; }
       if (bundle[0] !== 0x1f || bundle[1] !== 0x8b) { sendJson(res, 415, { error:'日志包必须是 gzip 数据' }); return true; }
       const note = String(url.searchParams.get('note') || '').replace(/[\r\n\u0000-\u001f]+/g, ' ').trim().slice(0, 500);
+      const contact = String(url.searchParams.get('contact') || '').replace(/[\r\n\u0000-\u001f]+/g, ' ').trim().slice(0, 100);
       const objectKey = supportLogObjectKey(user.id);
       await putSupportLogObject(objectKey, bundle);
-      const event = appendSystemEvent({ level:'info', category:'client_log', userId:user.id, message:note || '客户端上传诊断日志', details:{ objectKey, size:bundle.length, note, username:user.username, appVersion:String(url.searchParams.get('version') || '').trim().slice(0, 40), platform:String(url.searchParams.get('platform') || '').trim().slice(0, 40), deviceId:normalizeDeviceId(url.searchParams.get('deviceId')), userAgent:String(req.headers['user-agent'] || '').slice(0, 300) } });
+      const event = appendSystemEvent({ level:'info', category:'client_log', userId:user.id, message:note || '客户端上传诊断日志', details:{ objectKey, size:bundle.length, note, contact, username:user.username, appVersion:String(url.searchParams.get('version') || '').trim().slice(0, 40), platform:String(url.searchParams.get('platform') || '').trim().slice(0, 40), deviceId:normalizeDeviceId(url.searchParams.get('deviceId')), userAgent:String(req.headers['user-agent'] || '').slice(0, 300) } });
       sendJson(res, 201, { ok:true, reference:event.id.slice(0, 8), size:bundle.length, uploadedAt:event.createdAt });
       return true;
     }

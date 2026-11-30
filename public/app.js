@@ -28,7 +28,7 @@ import { createJustifiedFileLayout } from './features/media/justified-layout.js?
 import { mediaRatio, rememberMediaRatio } from './features/media/media-ratio.js?v=1';
 import { createOffscreenImages } from './features/media/offscreen-images.js?v=1';
 import { imageThumbnailUrl } from './features/media/thumbnail-url.js?v=2';
-import { createSupportLogController } from './features/support/controller.js?v=2';
+import { createSupportLogController } from './features/support/controller.js?v=3';
 import { createDesktopUpdateExit } from './platform/desktop-update-exit.js?v=3';
 import { createProjectLibrary, openProjectTypeDialog } from './features/projects/library.js?v=5';
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';

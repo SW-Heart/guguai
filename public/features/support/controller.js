@@ -1,3 +1,12 @@
+// 联系方式可以是邮箱、手机号或微信号；看起来像邮箱时校验格式，避免回复不到。
+export function supportContactError(value) {
+  const contact = String(value || '').trim();
+  if (!contact) return '请填写联系方式，建议填写邮箱';
+  if (contact.length < 3 || contact.length > 100) return '联系方式长度为 3–100 个字符';
+  if (contact.includes('@') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return '邮箱格式不正确，请检查后重试';
+  return '';
+}
+
 export function createSupportLogController({ api, toast, closeNotifications = () => {}, getClientInfo = () => ({}), getSyncInfo = () => ({}) } = {}) {
   let restoreFocus = null;
 
@@ -30,6 +39,7 @@ export function createSupportLogController({ api, toast, closeNotifications = ()
     closeNotifications();
     $('#accountMenu')?.classList.add('hidden');
     $('#supportLogNote').value = '';
+    $('#supportLogContact').value = '';
     setError();
     setResult();
     $('#submitSupportLog').disabled = false;
@@ -38,7 +48,7 @@ export function createSupportLogController({ api, toast, closeNotifications = ()
     requestAnimationFrame(() => $('#supportLogNote')?.focus());
   }
 
-  async function uploadBundle(note) {
+  async function uploadBundle(note, contact) {
     const bridge = window.guguDesktop;
     if (!bridge?.logs?.collect) throw new Error('当前客户端版本不支持日志上传，请先更新客户端');
     const bundle = await bridge.logs.collect();
@@ -47,6 +57,7 @@ export function createSupportLogController({ api, toast, closeNotifications = ()
     const clientInfo = getClientInfo() || {};
     const syncInfo = getSyncInfo() || {};
     if (note) query.set('note', note);
+    query.set('contact', contact);
     if (clientInfo.version) query.set('version', clientInfo.version);
     if (clientInfo.platform) query.set('platform', `${clientInfo.platform}-${clientInfo.arch || ''}`);
     if (syncInfo.deviceId) query.set('deviceId', syncInfo.deviceId);
@@ -72,11 +83,14 @@ export function createSupportLogController({ api, toast, closeNotifications = ()
       const submit = $('#submitSupportLog');
       setError();
       setResult();
+      const contact = $('#supportLogContact').value.trim();
+      const contactError = supportContactError(contact);
+      if (contactError) { setError(contactError); $('#supportLogContact').focus(); return; }
       submit.disabled = true;
       submit.textContent = '上传中…';
       try {
-        const result = await uploadBundle($('#supportLogNote').value.trim());
-        setResult(`上传成功，日志编号 ${result.reference}（${Math.max(1, Math.round((result.size || 0) / 1024))} KB）。请把这个编号告诉客服。`);
+        const result = await uploadBundle($('#supportLogNote').value.trim(), contact);
+        setResult(`上传成功，编号 ${result.reference}。我们会在 24 小时内处理，并通过你留下的联系方式联系你。`);
         submit.textContent = '已上传';
         toast(`诊断日志已上传，编号 ${result.reference}`);
       } catch (error) {
