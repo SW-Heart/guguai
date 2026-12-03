@@ -6411,6 +6411,8 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 #agentView .agent-project-loading.is-opening .button-spinner{width:26px;height:26px;margin:0 0 8px;border:2px solid #6560c929;border-top-color:#6560c9}
 #agentView .agent-project-loading.is-opening strong{color:var(--theme-ink-soft, #43465f);font-size:15px;font-weight:500}
 #agentView .agent-project-loading.is-opening>span:last-child{font-size:13px;color:var(--theme-muted, #777b94)}
+#agentView .agent-project-loading[data-agent-route-failed]>span{font-size:13px;color:var(--theme-muted, #777b94)}
+#agentView .agent-project-loading[data-agent-route-failed] .secondary-button{margin-top:6px}
 @media(prefers-reduced-motion:reduce){#agentView .agent-project-loading.is-opening .button-spinner{animation:none}}
 #agentView .agent-conversation-entry{position:absolute;inset:56px 0 0;z-index:2}
 #agentView .agent-conversation-entry[hidden]{display:none}

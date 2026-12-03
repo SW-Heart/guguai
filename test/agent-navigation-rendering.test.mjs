@@ -145,7 +145,7 @@ test('loading a project after returning home cannot remount its canvas',async()=
 
 test('navigation fixes reach both workspace imports and the versioned HTML entry',()=>{
   const html=read('index.html');
-  assert.ok(html.includes('/app.js?v=652'));assert.ok(html.includes('/styles.css?v=443'));
+  assert.ok(html.includes('/app.js?v=653'));assert.ok(html.includes('/styles.css?v=444'));
   assert.ok(app.includes('./features/agent/workspace.js?v=195'));assert.ok(app.includes('./drama-studio.js?v=328'));
   assert.ok(agent.includes('../drama/director-workspace.js?v=219'));
   assert.ok(read('drama-studio.js').includes('./features/drama/director-workspace.js?v=219'));
@@ -159,6 +159,18 @@ test('the creation route shows a loading state until its page is ready and start
   assert.match(view.innerHTML,/正在打开创作页/);
   view.innerHTML='';context.agentController={};context.renderRouteLoadingShell('agent');
   assert.equal(view.innerHTML,'','a ready creation page is never covered');
+  context.agentController=null;
+  const retry={onclick:null},toasts=[],routes=[];
+  Object.assign(view,{children:[{}],innerHTML:'',querySelector:selector=>selector==='[data-agent-route-retry]'||selector==='[data-agent-route-failed]'?retry:null});
+  Object.assign(context,{state:{route:'agent'},toast:message=>toasts.push(message),navigate:route=>routes.push(route)});
+  vm.runInContext(app.slice(app.indexOf('function showAgentRouteFailure('),app.indexOf('// Opening a short-drama project')),context);
+  context.showAgentRouteFailure('agent',new Error('network'),'创作页加载失败');
+  assert.match(view.innerHTML,/创作页没有打开[\s\S]*重试/,'a failed download never leaves the page spinning');
+  assert.equal(toasts.length,0);retry.onclick();assert.deepEqual(routes,['agent']);
+  context.renderRouteLoadingShell('agent');
+  assert.match(view.innerHTML,/正在打开创作页/,'retrying replaces the failure with the loading state');
+  context.agentController={};context.showAgentRouteFailure('agent',new Error('x'),'创作页加载失败');
+  assert.deepEqual(toasts,['创作页加载失败：x'],'a loaded page reports later errors briefly');
   assert.match(app,/async function bootstrap\(\) \{\n  prefetchRouteModule\(routeFromPath\(window\.location\.pathname\)\);/);
   assert.match(app,/agentControllerPromise = importAgentWorkspace\(\)\.then/,'the creation page does not wait for canvas styles');
 });

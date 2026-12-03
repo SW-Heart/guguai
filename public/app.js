@@ -2394,9 +2394,18 @@ function renderRouteLoadingShell(route) {
   if (route === 'agent') {
     // The creation page draws itself once its module is ready; until then the
     // empty section would show as a blank page.
+    // A failed attempt is replaced as well, so returning to the page retries.
     const view = $('#agentView');
-    if (view && !agentController && !view.children.length) view.innerHTML = '<div class="agent-project-loading" role="status" aria-live="polite" aria-busy="true"><span class="button-spinner" aria-hidden="true"></span><strong>正在打开创作页…</strong></div>';
+    if (view && !agentController && (!view.children.length || view.querySelector('[data-agent-route-failed]'))) view.innerHTML = '<div class="agent-project-loading is-opening" role="status" aria-live="polite" aria-busy="true"><span class="button-spinner" aria-hidden="true"></span><strong>正在打开创作页…</strong><span>请稍候</span></div>';
   }
+}
+// Without the page's module the loading state above would spin forever, so a
+// failed download turns it into a message with a retry button.
+function showAgentRouteFailure(route, error, fallback) {
+  const view = $('#agentView');
+  if (agentController || !view || state.route !== route) { toast(`${fallback}：${error.message}`); return; }
+  view.innerHTML = '<div class="agent-project-loading is-opening" role="alert" data-agent-route-failed><strong>创作页没有打开</strong><span>请检查网络后重试</span><button class="secondary-button" type="button" data-agent-route-retry>重试</button></div>';
+  view.querySelector('[data-agent-route-retry]').onclick = () => navigate(route, { historyMode:'none' });
 }
 
 // Opening a short-drama project waits for its module and data. Cover the list
@@ -2440,7 +2449,7 @@ function scheduleRouteContentRender(route, routeChanged) {
         void ensureAgentController().then(controller=>{
           if(epoch!==routeRenderEpoch||state.route!=='agent')return;
           return controller.load();
-        }).catch(error=>toast(`创作页加载失败：${error.message}`));
+        }).catch(error=>showAgentRouteFailure('agent',error,'创作页加载失败'));
         return;
       }
       if (route === 'project') {
@@ -2448,7 +2457,7 @@ function scheduleRouteContentRender(route, routeChanged) {
         void ensureAgentController().then(controller=>{
           if(epoch!==routeRenderEpoch||state.route!=='project')return;
           return controller.loadProject(id);
-        }).catch(error=>toast(`项目打开失败：${error.message}`));
+        }).catch(error=>showAgentRouteFailure('project',error,'项目打开失败'));
         return;
       }
       if (route === 'drama') {
