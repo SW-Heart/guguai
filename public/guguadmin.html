@@ -9,7 +9,7 @@
   <title>GuGu 管理后台</title>
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/favicon.svg?v=2">
-  <link rel="stylesheet" href="/guguadmin.css?v=39">
+  <link rel="stylesheet" href="/guguadmin.css?v=40">
   <link rel="stylesheet" href="/guguadmin-routes.css?v=9">
 </head>
 <body>
@@ -71,7 +71,7 @@
         <div class="nav-group">
           <div class="nav-group-label">系统</div>
           <button class="nav" data-view="issues" type="button" aria-controls="view-issues"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg><span>异常中心</span></button>
-          <button class="nav" data-view="logs" type="button" aria-controls="view-logs"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>日志中心</span></button>
+          <button class="nav" data-view="logs" type="button" aria-controls="view-logs"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg><span>日志中心</span><span class="nav-badge" data-log-unread-total hidden></span></button>
         </div>
       </nav>
       <div class="sidebar-account">
@@ -124,6 +124,6 @@
     <footer class="log-drawer-footer"><button id="copyLogDrawer" class="btn btn-primary" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>复制完整记录</button></footer>
   </dialog>
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
-  <script type="module" src="/guguadmin.js?v=85"></script>
+  <script type="module" src="/guguadmin.js?v=86"></script>
 </body>
 </html>

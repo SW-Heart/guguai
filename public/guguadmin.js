@@ -17,6 +17,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     issuesCursors: [''],
     issuesServerTime: '',
     logCategory: 'generations',
+    logUnread: {},
     modelItems: [],
     routeData: null,
     modelsTab: 'routes',
@@ -708,7 +709,9 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     $('#adminAvatar').textContent = String(name).trim().slice(0, 1).toUpperCase() || 'A';
     $('#adminLogin').classList.add('hidden');
     $('#adminApp').classList.remove('hidden');
+    state.logUnread = {};
     showView(viewFromHash(), { force: true });
+    refreshLogUnread();
   }
 
   // 全局委托：复制、页面跳转。
@@ -2413,7 +2416,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const categories = Object.keys(logLabels);
     if (!categories.includes(state.logCategory)) state.logCategory = 'generations';
     root.innerHTML = pageHead('logsTitle', '日志中心', '按类型、用户、模型和时间范围查找记录，点击日志行展开摘要', refreshButton('logs')) + `
-      <div class="tabs" role="tablist" aria-label="日志类型">${categories.map(key => `<button class="tab" role="tab" type="button" data-log-tab="${key}" aria-selected="${String(key === state.logCategory)}" tabindex="${key === state.logCategory ? 0 : -1}" aria-controls="logPanel">${esc(logLabels[key])}</button>`).join('')}</div>
+      <div class="tabs" role="tablist" aria-label="日志类型">${categories.map(key => `<button class="tab" role="tab" type="button" data-log-tab="${key}" aria-selected="${String(key === state.logCategory)}" tabindex="${key === state.logCategory ? 0 : -1}" aria-controls="logPanel">${esc(logLabels[key])}${unreadLogCategories.includes(key) ? `<span class="tab-badge" data-log-unread="${key}" hidden></span>` : ''}</button>`).join('')}</div>
       <div class="panel" id="logPanel" role="tabpanel">
         <form id="logFilters" class="toolbar" role="search"></form>
         <div id="logTable" data-table>${skeletonMarkup()}</div>
@@ -2447,7 +2450,10 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     };
     const tabs = $$('[data-log-tab]', root);
     const selectCategory = key => {
-      if (key === state.logCategory) return;
+      if (key === state.logCategory) {
+        if (state.logUnread[key]) { resetPager('log'); fetchLogs(); }
+        return;
+      }
       state.logCategory = key;
       state.filters.logs.status = '';
       tabs.forEach(tab => { const active = tab.dataset.logTab === key; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1; });
@@ -2467,7 +2473,65 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     });
     renderFilters();
     bindRefresh($('[data-refresh="logs"]', root), fetchLogs);
+    renderLogUnread();
     await fetchLogs();
+    refreshLogUnread();
+  }
+
+  // 生成任务和客户端日志的未读角标（日志 tab 与左侧导航合计）：记住每位管理员看过的最新一条，之后新增的计为未读。
+  const unreadLogCategories = ['generations', 'client'];
+  const logSeenKey = () => `guguadmin.logSeen.${state.admin?.id || 'admin'}`;
+  function readLogSeen() {
+    try { return JSON.parse(localStorage.getItem(logSeenKey()) || '{}') || {}; } catch { return {}; }
+  }
+  function writeLogSeen(seen) {
+    try { localStorage.setItem(logSeenKey(), JSON.stringify(seen)); } catch {}
+  }
+  function renderLogUnread() {
+    $$('[data-log-unread]').forEach(badge => {
+      const count = Number(state.logUnread[badge.dataset.logUnread]) || 0;
+      badge.hidden = !count;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      if (count) badge.setAttribute('aria-label', `${count} 条未读`); else badge.removeAttribute('aria-label');
+    });
+    const total = unreadLogCategories.reduce((sum, key) => sum + (Number(state.logUnread[key]) || 0), 0);
+    const navBadge = $('[data-log-unread-total]');
+    if (navBadge) {
+      navBadge.hidden = !total;
+      navBadge.textContent = total > 99 ? '99+' : String(total);
+      if (total) navBadge.setAttribute('aria-label', `${total} 条未读`); else navBadge.removeAttribute('aria-label');
+    }
+  }
+  let logUnreadTimer;
+  async function refreshLogUnread() {
+    clearTimeout(logUnreadTimer);
+    if (!state.admin) return;
+    const seen = readLogSeen();
+    const params = new URLSearchParams();
+    unreadLogCategories.forEach(key => { if (seen[key]) params.set(key, seen[key]); });
+    try {
+      const data = await api(`/api/admin/logs/unread?${params}`);
+      // 首次使用时从现在开始计数，不把历史记录都算成未读。
+      const latest = readLogSeen();
+      let changed = false;
+      unreadLogCategories.forEach(key => {
+        if (!latest[key]) { latest[key] = data.serverTime; changed = true; return; }
+        // 统计期间刚标记过已读的类别，以本地结果为准。
+        if (latest[key] === seen[key]) state.logUnread[key] = Number(data.counts?.[key]) || 0;
+      });
+      if (changed) writeLogSeen(latest);
+      renderLogUnread();
+    } catch {}
+    if (state.admin) logUnreadTimer = setTimeout(refreshLogUnread, 30000);
+  }
+  // 只有看到未筛选的第一页时，才算看过了最新记录。
+  function markLogSeen(category, items, filtered) {
+    if (!unreadLogCategories.includes(category) || filtered || currentCursor('log')) return;
+    const newest = items[0]?.createdAt;
+    const seen = readLogSeen();
+    if (newest && (!seen[category] || newest > seen[category])) { seen[category] = newest; writeLogSeen(seen); }
+    state.logUnread[category] = 0;
+    renderLogUnread();
   }
 
   let logRefreshTimer;
@@ -2522,6 +2586,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       disposeLogHeader = bindLogStickyHeader(table);
       if (category === 'generations') bindGenerationControls(table, items);
       bindPageControls(table, 'log', fetchLogs, data.nextCursor);
+      markLogSeen(category, items, filtered);
       if (category === 'generations' && items.some(item => ['queued', 'running'].includes(item.status))) scheduleLogRefresh();
     } catch (error) {
       if (isStale('logs', token) || category !== state.logCategory || state.view !== 'logs') return;

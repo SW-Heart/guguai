@@ -80,8 +80,8 @@ test('sticky table header matches horizontal scrolling, mobile navigation and re
 
 test('new log presentation is reachable through fresh cached entries', () => {
   const read = path => readFileSync(new URL(`../public/${path}`, import.meta.url), 'utf8');
-  assert.match(read('guguadmin.html'), /\/guguadmin\.js\?v=85"/);
-  assert.match(read('guguadmin.html'), /\/guguadmin\.css\?v=39"/);
+  assert.match(read('guguadmin.html'), /\/guguadmin\.js\?v=86"/);
+  assert.match(read('guguadmin.html'), /\/guguadmin\.css\?v=40"/);
   assert.match(read('guguadmin.js'), /features\/admin\/log-details\.js\?v=1/);
   assert.match(read('guguadmin.html'), /id="logDetailDrawer"/);
   assert.match(read('guguadmin.js'), /data-log-full=/);

@@ -102,6 +102,7 @@ test('admin HTTP permissions and core workflows', async t => {
   sql(`INSERT INTO llm_usage(id, user_id, status, model, input_tokens, output_tokens, charged_micro, created_at, doc_json)
        VALUES('http-legacy-usage', :userId, 'settled', 'cache-test', 100, 20, 4200, :createdAt, '{}')`).run({userId:phoneUserId, createdAt});
   appendSystemEvent({ level: 'error', category: 'generation', userId: refundedUserId, generationId: taskId, message: '任务失败测试日志' });
+  appendSystemEvent({ level: 'info', category: 'client_log', userId: refundedUserId, message: '客户端日志测试', details: { size: 10 } });
   const paymentDoc = JSON.stringify({ source: 'admin-http-test' });
   sql(`INSERT INTO alipay_payment_orders(out_trade_no, user_id, status, subject, total_amount_fen, credits_micro, refunded_amount_fen, alipay_trade_no, paid_at, created_at, updated_at, doc_json)
        VALUES('ORDER-PAID-1', :userId, 'PAID', 'GuGu AI 50 积分', 500, 50000000, 0, 'ALI-PAID-1', '2026-08-20T10:00:00.000Z', '2026-08-20T09:59:00.000Z', '2026-08-20T10:00:00.000Z', :docJson),
@@ -129,7 +130,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=85/);
+  assert.match(adminHtml, /guguadmin\.js\?v=86/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -569,6 +570,17 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(audit.data.items.find(item => item.action === 'user.credit_adjustment').actorNickname, 'http_admin');
   const taskGenerations = await admin.call(`/api/admin/logs/generations?taskId=${taskId}`);
   assert.deepEqual(taskGenerations.data.items.map(item => item.id), [taskId]);
+  // 未读角标：只数给定时间之后新增的生成任务和客户端日志，缺少或非法时间不计数。
+  const totalGenerations = (await admin.call('/api/admin/logs/generations?limit=1')).data.total;
+  const totalClientLogs = (await admin.call('/api/admin/logs/client?limit=1')).data.total;
+  assert.ok(totalClientLogs >= 1);
+  const unreadAll = await admin.call('/api/admin/logs/unread?generations=2000-01-01T00:00:00.000Z&client=2000-01-01T00:00:00.000Z');
+  assert.equal(unreadAll.response.status, 200);
+  assert.deepEqual(unreadAll.data.counts, { generations: totalGenerations, client: totalClientLogs });
+  assert.ok(unreadAll.data.serverTime);
+  const unreadNone = await admin.call(`/api/admin/logs/unread?generations=${encodeURIComponent(unreadAll.data.serverTime)}&client=bad`);
+  assert.deepEqual(unreadNone.data.counts, { generations: 0, client: 0 });
+  assert.deepEqual((await admin.call('/api/admin/logs/unread')).data.counts, { generations: 0, client: 0 });
   const taskCredits = await admin.call(`/api/admin/logs/credits?taskId=${taskId}`);
   assert.equal(taskCredits.data.items.length, 2);
   assert.ok(taskCredits.data.items.every(item => item.generationId === taskId));
