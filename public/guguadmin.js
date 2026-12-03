@@ -1489,13 +1489,29 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
         : emptyMarkup(filters.status ? `没有${status(filters.status)}的公告` : '还没有公告', filters.status ? '切换到“全部”查看其他状态的公告。' : '新增一条公告，通知所有用户。', filters.status ? '' : `<button class="btn btn-primary btn-sm" type="button" data-empty-create>${icon('plus')}新增公告</button>`);
       doneLoading(table);
       $('[data-empty-create]', table)?.addEventListener('click', () => editAnnouncement());
-      $$('[data-edit-announcement]', table).forEach(button => button.onclick = () => editAnnouncement(items.find(item => item.id === button.dataset.editAnnouncement)));
+      $$('[data-edit-announcement]', table).forEach(button => button.onclick = () => openAnnouncement(button.dataset.editAnnouncement, button.closest('tr')?.querySelector('.btn[data-edit-announcement]')));
     } catch (error) {
       if (isStale('announcements', token)) return;
       doneLoading(table);
       table.innerHTML = errorMarkup(error.message, 'announcements');
       bindRetry(table, 'announcements', fetchAnnouncements);
     }
+  }
+
+  // The list only carries previews; load the full announcement (with pictures) when opening it.
+  async function openAnnouncement(id, button) {
+    if (!id || button?.dataset.busy) return;
+    setButtonBusy(button, true, '打开中…');
+    let announcement;
+    try {
+      announcement = (await api(`/api/admin/announcements/${encodeURIComponent(id)}`, { timeout: 60000 })).announcement;
+    } catch (error) {
+      toastError(error);
+      return;
+    } finally {
+      setButtonBusy(button, false);
+    }
+    await editAnnouncement(announcement);
   }
 
   /* ---------- 渠道与 Key ---------- */

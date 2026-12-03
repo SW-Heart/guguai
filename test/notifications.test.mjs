@@ -1,7 +1,7 @@
 import test, { afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
-import { createAnnouncement, getNotification, listAdminAnnouncements, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount, updateAnnouncement } from '../lib/notifications.mjs';
+import { createAnnouncement, getAdminAnnouncement, getNotification, listAdminAnnouncements, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount, updateAnnouncement } from '../lib/notifications.mjs';
 import { insertUser } from '../lib/store.mjs';
 
 const createdAt = new Date().toISOString();
@@ -87,4 +87,37 @@ test('announcement images are kept, image-only content is allowed, and unsavable
   const oversized = `<div>说明</div><img src="data:image/png;base64,${'A'.repeat(500_000)}">`;
   assert.throws(() => createAnnouncement({ title: '大图', content: oversized, status: 'draft' }, { actorUserId: 'notification-admin' }), /有图片无法保存/);
   assert.throws(() => updateAnnouncement(imageOnly.id, { content: '<div>说明</div><img src="blob:https://example.com/1">', expectedVersion: imageOnly.version }, { actorUserId: 'notification-admin' }), /有图片无法保存/);
+});
+
+test('admin announcement list leaves out full bodies and pictures; the detail view keeps them', () => {
+  const picture = `data:image/png;base64,${'A'.repeat(200_000)}`;
+  const longText = '长'.repeat(400);
+  const announcement = createAnnouncement({ title: '带图公告', content: `<p>${longText}</p><img src="${picture}">`, status: 'draft' }, { actorUserId: 'notification-admin' });
+
+  const [item] = listAdminAnnouncements();
+  assert.equal(item.id, announcement.id);
+  assert.equal(item.version, 1);
+  assert.equal(item.content, undefined);
+  assert.equal(item.contentHtml, undefined);
+  assert.ok(Array.from(item.contentText).length <= 241);
+  assert.ok(JSON.stringify(item).length < 2_000);
+
+  const detail = getAdminAnnouncement(announcement.id);
+  assert.ok(detail.contentHtml.includes(picture));
+  assert.equal(detail.version, 1);
+  assert.throws(() => getAdminAnnouncement('missing-announcement'), /公告不存在/);
+});
+
+test('list previews follow edits and stay short for both admin and user views', () => {
+  const announcement = createAnnouncement({ title: '预览', content: '<p>旧内容</p>', status: 'published' }, { actorUserId: 'notification-admin' });
+  assert.equal(listAdminAnnouncements()[0].contentText, '旧内容');
+  assert.equal(listNotifications('notification-user-a', { summary: true }).items[0].contentText, '旧内容');
+
+  updateAnnouncement(announcement.id, { content: `<p>${'新'.repeat(300)}</p>` }, { actorUserId: 'notification-admin', expectedVersion: 1 });
+  const [summary] = listNotifications('notification-user-a', { summary: true }).items;
+  assert.equal(summary.summary, true);
+  assert.equal(summary.contentHtml, undefined);
+  assert.equal(summary.contentText, `${'新'.repeat(240)}…`);
+  assert.equal(listAdminAnnouncements()[0].contentText, `${'新'.repeat(240)}…`);
+  assert.equal(listNotifications('notification-user-a').items[0].contentText, '新'.repeat(300));
 });
