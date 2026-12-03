@@ -23,7 +23,10 @@ for (const [version, quality] of [['wan-3.0', '480p'], ['wan-3.0', '720p'], ['wa
       assert.equal(value.label, version === 'wan-3.0' ? 'Wan 3.0 特价' : `Seedance ${version.replace('-fast', ' Fast').replace('-mini', ' Mini')} 特价`);
       assert.equal(value.iconKey, version === 'wan-3.0' ? 'wan' : 'bytedance');
       assert.equal(value.description, description);
-      assert.deepEqual(value.modes, catalog.find(model => model.id === baseId).modes);
+      // Only full-price Seedance 2.5 offers 4k; its value edition keeps 480p-1080p.
+      const withoutBaseOnly4k = modes => modes.map(mode => ({ ...mode, qualityOptions: mode.qualityOptions.filter(item => item !== '4k') }));
+      assert.deepEqual(value.modes, withoutBaseOnly4k(catalog.find(model => model.id === baseId).modes));
+      assert.ok(value.modes.every(mode => !mode.qualityOptions.includes('4k')));
       assert.equal(modelControl(modelId).enabled, true);
       assert.equal(listModelRoutes().filter(route => route.logicalModelId === modelId).length, 0);
       assert.ok(publicModelPrices().filter(price => price.modelId === modelId).every(price => !price.available));

@@ -10,7 +10,7 @@ const files = Object.freeze({
   'seedance-2.0-fast-value': 'bytedance-color',
   'seedance-2.0-mini-value': 'bytedance-color',
   'seedance-2.0-mini': 'bytedance-color',
-  'seedance-2.0': 'bytedance-color', 'seedance-2.5': 'bytedance-color', 'seedance-2.0-fast': 'bytedance-color',
+  'seedance-2.0': 'bytedance-color', 'seedance-2.5': 'bytedance-color', 'seedance-2.5-slow': 'bytedance-color', 'seedance-2.0-fast': 'bytedance-color',
 });
 const iconKeys = Object.freeze({ wan: 'qwen-color', kling: 'kling-color', openai: 'openai', midjourney: 'midjourney', grok: 'grok', minimax: 'minimax-color', google: 'gemini-color', gemini: 'gemini-color', bytedance: 'bytedance-color' });
 const url = file => `/icons/models/${file}.svg?v=1`;

@@ -8,10 +8,10 @@ export const maxGenerationRetries = 3;
 // channel. A new attempt may only start within this window after the job was
 // submitted; an attempt already running is never cut short by it.
 export const routedRetryWindowMs = 600_000;
-// Special-offer models run on slower, cheaper channels, so they keep trying
-// channels for an hour instead.
+// Special-offer and slow models run on slower channels, so they keep trying
+// channels for an hour instead and may wait up to the long poll limit.
 export const valueRoutedRetryWindowMs = 3_600_000;
-const valueVideoModelIds = new Set(Object.entries(VIDEO_MODEL_IDS).filter(([key]) => key.endsWith('_VALUE')).map(([, id]) => id));
+const valueVideoModelIds = new Set(Object.entries(VIDEO_MODEL_IDS).filter(([key]) => key.endsWith('_VALUE') || key.endsWith('_SLOW')).map(([, id]) => id));
 export function isValueVideoTask(task) {
   return valueVideoModelIds.has(task?.videoModelId || task?.modelId);
 }

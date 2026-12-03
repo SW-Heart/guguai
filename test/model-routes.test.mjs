@@ -486,3 +486,40 @@ test('catalog builds read the route table once instead of once per selection', (
     assert.equal(withModelRouteSnapshot(() => listModelRoutes().find(item => item.id === route.id).catalogStatus), 'missing');
   } finally { cleanupDb(); }
 });
+
+test('Seedance 2.5 offers 4k once an available route is configured', async t => {
+  t.beforeEach(freshDb);
+  t.afterEach(cleanupDb);
+
+  await t.test('4k route pool exists only for Seedance 2.5', () => {
+    assert.deepEqual(modelRouteQualities('seedance-2.5'), ['480p', '720p', '1080p', '4k']);
+    for (const modelId of ['seedance-2.5-value', 'seedance-2.0', 'seedance-2.0-fast', 'wan-3.0', 'minimax-h3-15s']) assert.ok(!modelRouteQualities(modelId).includes('4k'));
+    assert.throws(() => createModelRoute({ logicalModelId:'seedance-2.5-value', quality:'4k', credentialId:'diw-main', upstreamModelId:'x', priority:1, costYuan:1, salePriceYuan:2 }), { statusCode:400 });
+    assert.equal(sql("SELECT quality FROM model_route_policies WHERE logical_model_id='seedance-2.5' AND quality='4k'").get()?.quality, '4k');
+  });
+
+  await t.test('4k becomes selectable and priced after configuration', () => {
+    const textMode = () => publicVideoCapabilitiesWithControls().models.find(model => model.id === 'seedance-2.5').modes.find(mode => mode.generationType === 'TEXT');
+    assert.ok(!textMode().qualityOptions.includes('4k'));
+    assert.equal(publicModelPrices().find(item => item.modelId === 'seedance-2.5' && item.quality === '4k').available, false);
+    const route = createAvailableRoute({ logicalModelId:'seedance-2.5', quality:'4k', credentialId:'diw-main', upstreamModelId:'vd-seedance-2.5-4k', priority:1, costYuan:1, salePriceYuan:2, durations:[5, 10] });
+    assert.deepEqual(textMode().qualityOptions, ['480p', '720p', '4k']);
+    assert.deepEqual(textMode().durationsByQuality['4k']['16:9'], [5, 10]);
+    assert.equal(publicModelPrices().find(item => item.modelId === 'seedance-2.5' && item.quality === '4k').credits, 20);
+    assert.equal(selectModelRoute({ logicalModelId:'seedance-2.5', quality:'4k', duration:10, aspectRatio:'9:16' }).id, route.id);
+    assert.equal(selectModelRoute({ logicalModelId:'seedance-2.5', quality:'1080p', duration:10, aspectRatio:'9:16' })?.id === route.id, false);
+    const valueMode = publicVideoCapabilitiesWithControls().models.find(model => model.id === 'seedance-2.5-value')?.modes.find(mode => mode.generationType === 'TEXT');
+    assert.ok(!valueMode?.qualityOptions.includes('4k'));
+  });
+});
+
+test('existing route tables accept 4k after upgrade', () => {
+  resetForTests();
+  openDatabase({ file: ':memory:' });
+  try {
+    for (const name of ['model_routes', 'model_route_policies']) {
+      assert.match(sql("SELECT sql FROM sqlite_master WHERE type='table' AND name=:name").get({ name }).sql, /'1440p', '4k'/);
+    }
+    assert.ok(sql("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_model_routes_selection'").get());
+  } finally { closeDatabase({ checkpoint:false }); resetForTests(); }
+});

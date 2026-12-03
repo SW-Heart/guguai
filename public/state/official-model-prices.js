@@ -40,7 +40,7 @@ export function requestPricePerSecond(row) {
 }
 
 export function officialPriceDiscount(modelId, row) {
-  const baseModel = { 'wan-3.0-value':'wan-3.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5' }[modelId] || modelId;
+  const baseModel = { 'wan-3.0-value':'wan-3.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
   const reference = baseModel === 'wan-3.0' ? wanReference : baseModel === 'kling-4.0' ? klingReference : suppliedPrices[baseModel];
   const officialYuan = reference ? reference.prices[quality] : seedancePrices[baseModel]?.[quality];

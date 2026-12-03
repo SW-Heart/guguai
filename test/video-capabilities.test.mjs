@@ -16,7 +16,7 @@ test('video catalog exposes Minimax H3 as available in launch order', () => {
   const capabilities = publicVideoCapabilities();
   const models = capabilities.models;
   assert.deepEqual(models.map(model => model.label), [
-    'Wan 3.0', 'Wan 3.0 特价', 'Kling 4.0', 'Seedance 2.0', 'Seedance 2.0 Mini', 'Seedance 2.5', 'Seedance 2.0 Mini 特价', 'Seedance 2.0 特价', 'Seedance 2.0 Fast', 'Seedance 2.0 Fast 特价', 'Seedance 2.5 特价', 'Minimax H3', 'Omni Flash', 'Veo 3.1', 'Grok 1.5', 'Veo 3.1 Fast',
+    'Wan 3.0', 'Wan 3.0 特价', 'Kling 4.0', 'Seedance 2.0', 'Seedance 2.0 Mini', 'Seedance 2.5', 'Seedance 2.5 慢速', 'Seedance 2.0 Mini 特价', 'Seedance 2.0 特价', 'Seedance 2.0 Fast', 'Seedance 2.0 Fast 特价', 'Seedance 2.5 特价', 'Minimax H3', 'Omni Flash', 'Veo 3.1', 'Grok 1.5', 'Veo 3.1 Fast',
   ]);
   const minimaxH315s = models.find(model => model.id === VIDEO_MODEL_IDS.MINIMAX_H3_15S);
   assert.equal(minimaxH315s?.availability, 'available');
@@ -196,4 +196,11 @@ test('Seedance Mini validates text and reference requests through the shared rou
     assert.equal(validateVideoRequest({ modelId:request.modelId, duration:5 }).duration, 5);
   }
   assert.throws(() => validateVideoRequest({ modelId:VIDEO_MODEL_IDS.SEEDANCE_2_MINI, generationType:'FIRST&LAST' }, 2), /不支持首尾帧/);
+});
+
+test('Seedance 2.5 accepts 4k while its value edition does not', () => {
+  const accepted = validateVideoRequest({ modelId:'seedance-2.5', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' });
+  assert.equal(accepted.quality, '4k');
+  assert.throws(() => validateVideoRequest({ modelId:'seedance-2.5-value', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }), /不支持所选清晰度/);
+  assert.throws(() => validateVideoRequest({ modelId:'seedance-2.0', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }), /不支持所选清晰度/);
 });

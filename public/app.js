@@ -1,8 +1,8 @@
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=13';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=14';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=1';
-import { defaultVideoDuration } from './features/generation/video-defaults.js?v=5';
+import { defaultVideoDuration } from './features/generation/video-defaults.js?v=6';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=8';
+import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=9';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -2324,8 +2324,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=194');
-const importDramaStudio = () => import('./drama-studio.js?v=327');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=195');
+const importDramaStudio = () => import('./drama-studio.js?v=328');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4243,7 +4243,7 @@ bindRatioMoreToggle($('#imageTuziMoreRatios'), $$('.ratio-grid[data-select="imag
 bindRatioMoreToggle($('#imageMjMoreRatios'), $$('.ratio-grid[data-select="imageMjAspect"] .ratio-extra'));
 function ratioIcon(value) { const [width, height] = value.split(':').map(Number); const scale = Math.min(27 / width, 22 / height); return `<span class="select-ratio-icon" aria-hidden="true"><i style="width:${Math.round(width*scale)}px;height:${Math.round(height*scale)}px"></i></span>`; }
 function resolutionIcon(value) {
-  const lineCount = value === '1080p' ? 4 : value === '720p' ? 3 : 2;
+  const lineCount = value === '1080p' || value === '4k' ? 4 : value === '720p' ? 3 : 2;
   const detailLines = Array.from({ length: lineCount }, (_, index) => `<path d="M7 ${9 + index * 2.2}h10"/>`).join('');
   return `<span class="select-resolution-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="14" rx="2"/>${detailLines}<path d="M8 21h8"/></svg></span>`;
 }
@@ -4463,7 +4463,7 @@ function syncVideoModelParameters({ reset = false } = {}) {
   const qualities = parameters.qualityOptions;
   const preserveCurrent = !reset;
   setVideoSelectOptions('videoAspect', parameters.aspectRatios, value => value, '16:9', { preserveCurrent });
-  setVideoSelectOptions('videoResolution', qualities, value => value, modelId === 'minimax-h3-15s' || modelId === 'minimax-h3' ? '768p' : '720p', { preserveCurrent });
+  setVideoSelectOptions('videoResolution', qualities, value => value === '4k' ? '4K' : value, modelId === 'minimax-h3-15s' || modelId === 'minimax-h3' ? '768p' : '720p', { preserveCurrent });
   durations = parameters.durationsByQuality?.[$('#videoResolution').value]?.[$('#videoAspect').value] || durations;
   setVideoSelectOptions('videoDuration', durations, value => `${value} 秒`, defaultVideoDuration(modelId, durations, modelId === 'veo' || modelId === 'veo-31' ? 8 : 10), { preserveCurrent });
   setProductSelectEnabled('videoAspect', true); setProductSelectEnabled('videoDuration', true); setProductSelectEnabled('videoResolution', qualities.length > 0);
@@ -4631,7 +4631,7 @@ async function submitGeneration(type, form, payload, preparation) {
   // The click is the whole submission: the form is free again right away and
   // references, pricing and the request continue behind the progress card.
   preparation.release();
-  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
+  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
   let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
@@ -4946,7 +4946,7 @@ function updateVideoCost() {
   const sequence = ++videoQuoteSequence;
   const input = currentVideoQuoteInput();
   if (!input) { state.modelQuote = null; cost.textContent = '—'; return; }
-  const routed = ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
+  const routed = ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
   if (routed) {
     const signature = JSON.stringify(input);
     if (state.modelQuote?.signature === signature) { cost.textContent = creditText(state.modelQuote.credits); return; }

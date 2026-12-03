@@ -145,10 +145,10 @@ test('loading a project after returning home cannot remount its canvas',async()=
 
 test('navigation fixes reach both workspace imports and the versioned HTML entry',()=>{
   const html=read('index.html');
-  assert.ok(html.includes('/app.js?v=651'));assert.ok(html.includes('/styles.css?v=443'));
-  assert.ok(app.includes('./features/agent/workspace.js?v=194'));assert.ok(app.includes('./drama-studio.js?v=327'));
-  assert.ok(agent.includes('../drama/director-workspace.js?v=218'));
-  assert.ok(read('drama-studio.js').includes('./features/drama/director-workspace.js?v=218'));
+  assert.ok(html.includes('/app.js?v=652'));assert.ok(html.includes('/styles.css?v=443'));
+  assert.ok(app.includes('./features/agent/workspace.js?v=195'));assert.ok(app.includes('./drama-studio.js?v=328'));
+  assert.ok(agent.includes('../drama/director-workspace.js?v=219'));
+  assert.ok(read('drama-studio.js').includes('./features/drama/director-workspace.js?v=219'));
 });
 
 test('the creation route shows a loading state until its page is ready and starts downloading at startup',()=>{

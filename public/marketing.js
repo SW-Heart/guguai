@@ -1,7 +1,7 @@
 import { createApiClient } from './api-client.js?v=4';
 import { initSiteInteractions } from './site-interactions.js?v=5';
-import { modelLogoUrl } from './components/model-logo.js?v=13';
-import { escapeHtml, formatDateTime, renderPriceCatalog } from './price-catalog.js?v=1';
+import { modelLogoUrl } from './components/model-logo.js?v=14';
+import { escapeHtml, formatDateTime, renderPriceCatalog } from './price-catalog.js?v=2';
 
 initSiteInteractions();
 
