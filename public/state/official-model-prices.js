@@ -5,8 +5,10 @@ const seedancePrices = Object.freeze({
   'seedance-2.0': { '480p':0.46, '720p':0.99, '1080p':2.48 },
   'seedance-2.0-mini': { '480p':0.23, '720p':0.50 },
   'seedance-2.0-fast': { '480p':0.37, '720p':0.80 },
-  'seedance-2.5': { '480p':0.67, '720p':1.51, '1080p':3.74 },
+  'seedance-2.5': { '480p':0.67, '720p':1.51, '1080p':3.74, '4k':6.03 },
 });
+// Seedance 2.5 4K official price (¥6.03/s) supplied by the user on 2026-12-03.
+const seedanceCheckedAt = (model, quality) => model === 'seedance-2.5' && quality === '4k' ? '2026-12-03' : '2026-10-10';
 const source = 'https://docs.volcengine.com/docs/ark/model-pricing?lang=zh';
 // Alibaba Cloud's Beijing list prices in CNY, excluding limited-time offers.
 // Checked 2026-10-27: https://help.aliyun.com/zh/model-studio/wan3-0-video
@@ -56,7 +58,7 @@ export function officialPriceDiscount(modelId, row) {
     label:`${(100 - percent) / 10}折`,
     detail:(reference
       ? `比官方价格低${percent}%。按 ${reference.label} 官方参考价 ¥${officialYuan.toFixed(2)}/${unit === 'second' ? '秒' : '次'}计算。${reference.checkedAt ? `核对日期：${reference.checkedAt}。` : ''}`
-      : `比官方价格低${percent}%。按官方 16:9、无参考视频的参考价 ¥${officialYuan.toFixed(2)}/秒计算；实际费用随画幅和参考视频变化。核对日期：2026-10-10。`) + perRequest,
+      : `比官方价格低${percent}%。按官方 16:9、无参考视频的参考价 ¥${officialYuan.toFixed(2)}/秒计算；实际费用随画幅和参考视频变化。核对日期：${seedanceCheckedAt(baseModel, quality)}。`) + perRequest,
     source:reference ? reference.source || null : source,
   };
 }

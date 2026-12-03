@@ -14,7 +14,7 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=653', '/styles.css?v=444']],
+    ['index.html', ['/app.js?v=654', '/styles.css?v=444']],
     ['app.js', ['./drama-studio.js?v=328', './features/agent/workspace.js?v=195']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=219']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=219']],
@@ -34,7 +34,7 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=653'],
+    ['index.html', '/app.js?v=654'],
     ['index.html', '/styles.css?v=444'],
     ['app.js', './drama-studio.js?v=328'],
     ['app.js', './features/agent/workspace.js?v=195'],
@@ -74,7 +74,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=653'],
+    ['index.html', '/app.js?v=654'],
     ['app.js', './drama-studio.js?v=328'],
     ['app.js', './features/agent/workspace.js?v=195'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=219'],

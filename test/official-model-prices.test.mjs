@@ -9,6 +9,8 @@ test('discounts compare the selected resolution and map special offers to the sa
   assert.equal(officialPriceDiscount('seedance-2.0', row('480p', 0.40)).label, '8.7折');
   assert.equal(officialPriceDiscount('seedance-2.5', row('480p', 0.55)).label, '8.3折');
   assert.equal(officialPriceDiscount('seedance-2.5-value', row('720P', 0.18)).label, '1.2折');
+  assert.equal(officialPriceDiscount('seedance-2.5', row('4K', 3.00)).label, '5折');
+  assert.match(officialPriceDiscount('seedance-2.5-slow', row('4k', 3.00)).detail, /¥6\.03\/秒.*2026-12-03/);
   assert.equal(officialPriceDiscount('seedance-2.0-value', row('720p', 0.15)).label, '1.6折');
   assert.equal(officialPriceDiscount('seedance-2.0-fast', row('720p', 0.15)).label, '1.9折');
   assert.equal(officialPriceDiscount('seedance-2.0-fast-value', row('720p', 0.15)).label, '1.9折');
@@ -121,9 +123,9 @@ test('Kling 4.0 compares 720p and 1080p against its converted official list pric
 
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /\/app\.js\?v=653/);
+  assert.match(html, /\/app\.js\?v=654/);
   assert.match(html, /\/styles\.css\?v=444/);
-  assert.match(app, /official-model-prices\.js\?v=9/);
+  assert.match(app, /official-model-prices\.js\?v=10'/);
 });
 
 test('per-request video prices compare per second over the longest available length', () => {
