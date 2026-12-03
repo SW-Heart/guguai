@@ -109,7 +109,7 @@ export function createAgentRouteHandler({ repository: repo, runtime, gateway, sk
     const messageView = (id, role, text, input) => {
       if (role !== 'user') return {id, role, text};
       const {visibleText, references, documentNames} = attachmentParts(text);
-      const documents = (doc.documents || []).filter(item => item.source === 'attachment');
+      const documents = [...(doc.documents || []).filter(item => item.source === 'attachment'), ...(input?.documents_json ? JSON.parse(input.documents_json) : [])];
       const attachments = [...referencedFiles(references, session), ...documentNames.map((name, index) => {
         const matches = documents.filter(item => item.title === name);
         const document = input ? documents.find(item => item.id === `upload-${input.client_id}-${index+1}`) : matches.length === 1 ? matches[0] : null;

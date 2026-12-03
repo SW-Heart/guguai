@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
 CREATE INDEX IF NOT EXISTS idx_agent_sessions_scope ON agent_sessions(user_id, device_id, workspace_id, project_id);
 CREATE TABLE IF NOT EXISTS agent_inputs (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
- client_id TEXT NOT NULL, text TEXT NOT NULL, selection_json TEXT NOT NULL, model_preferences_json TEXT, created_at INTEGER NOT NULL,
+ client_id TEXT NOT NULL, text TEXT NOT NULL, selection_json TEXT NOT NULL, model_preferences_json TEXT, documents_json TEXT, created_at INTEGER NOT NULL,
  UNIQUE(session_id, client_id)
 );
 CREATE INDEX IF NOT EXISTS idx_agent_inputs_session ON agent_inputs(session_id, seq);
@@ -152,29 +152,27 @@ export function createAgentSessionRepository({ sql, tx }) {
       if (existing) {
         if (input.modelPreferences !== undefined && existing.model_preferences_json !== JSON.stringify(normalizeModelPreferences(input.modelPreferences))) throw Object.assign(new Error('同一消息不能使用不同模型偏好重试'), { statusCode: 409 });
         if (existing.text !== input.text || existing.selection_json !== JSON.stringify(input.selection || [])) throw Object.assign(new Error('同一消息不能使用不同内容重试'), { statusCode: 409 });
-        const savedDocuments=session.doc.documents.filter(item=>item.source==='attachment'&&item.id.startsWith(`upload-${input.clientId}-`));
+        // Older inputs kept their documents only in the session document.
+        const savedDocuments=existing.documents_json!=null?JSON.parse(existing.documents_json):session.doc.documents.filter(item=>item.source==='attachment'&&item.id.startsWith(`upload-${input.clientId}-`));
         if(savedDocuments.length!==incomingDocuments.length)throw Object.assign(new Error('同一消息不能使用不同文件重试'),{statusCode:409});
-        for(const document of incomingDocuments){const saved=session.doc.documents.find(item=>item.id===document.id);if(!saved||saved.text!==document.text||saved.title!==document.title)throw Object.assign(new Error('同一消息不能使用不同文件重试'),{statusCode:409});}
+        for(const document of incomingDocuments){const saved=savedDocuments.find(item=>item.id===document.id);if(!saved||saved.text!==document.text||saved.title!==document.title)throw Object.assign(new Error('同一消息不能使用不同文件重试'),{statusCode:409});}
         return;
       }
-      let documentsChanged=false;
-      for(const document of incomingDocuments){
-        const saved=session.doc.documents.find(item=>item.id===document.id);
-        if(saved){if(saved.text!==document.text||saved.title!==document.title)throw Object.assign(new Error('附带文件标识冲突，请重新添加'),{statusCode:409});continue;}
-        session.doc.documents.push({...document,revision:1,versions:[]});documentsChanged=true;
-      }
-      if(JSON.stringify(session.doc.documents).length>3_000_000)throw Object.assign(new Error('附带文件内容过多，请减少文件数量或选择较小的文件'),{statusCode:413});
+      // Documents travel with the input row. The session document belongs to the
+      // runner while it holds the lease, so writing it here could lose updates.
+      const storedDocuments=JSON.parse(sql("SELECT json_extract(doc_json,'$.documents') AS documents FROM agent_sessions WHERE id=:id").get({id:session.id})?.documents||'[]');
+      const pendingSize=sql('SELECT COALESCE(SUM(LENGTH(documents_json)),0) AS size FROM agent_inputs WHERE session_id=:id AND seq>:seq').get({id:session.id,seq:session.doc.lastInput||0}).size;
+      if(JSON.stringify(storedDocuments).length+pendingSize+JSON.stringify(incomingDocuments).length>3_000_000)throw Object.assign(new Error('附带文件内容过多，请减少文件数量或选择较小的文件'),{statusCode:413});
       // Store the turn's choices separately from mutable session settings.
       const savedSettings = JSON.parse(sql('SELECT settings_json FROM agent_sessions WHERE id=:id').get({id:session.id}).settings_json);
       const modelPreferences = normalizeModelPreferences(input.modelPreferences ?? userModelPreferences(session.userId));
-      sql('INSERT INTO agent_inputs(session_id,client_id,text,selection_json,model_preferences_json,created_at) VALUES(:id,:clientId,:text,:selection,:modelPreferences,:now)').run({ id: session.id, clientId: input.clientId, text: input.text, selection: JSON.stringify(input.selection || []), modelPreferences:JSON.stringify(modelPreferences), now: Date.now() });
+      sql('INSERT INTO agent_inputs(session_id,client_id,text,selection_json,model_preferences_json,documents_json,created_at) VALUES(:id,:clientId,:text,:selection,:modelPreferences,:documents,:now)').run({ id: session.id, clientId: input.clientId, text: input.text, selection: JSON.stringify(input.selection || []), modelPreferences:JSON.stringify(modelPreferences), documents:incomingDocuments.length?JSON.stringify(incomingDocuments):null, now: Date.now() });
       // A queued or retried message must not overwrite newer account preferences.
       if (input.modelPreferences !== undefined) sql('UPDATE agent_sessions SET settings_json=:settings WHERE id=:id').run({id:session.id,settings:JSON.stringify({...savedSettings,modelPreferences})});
       if(session.agentProjectId){
         const title=messageTitle(input.text);
         if(title)sql("UPDATE agent_projects SET title=:title WHERE id=:projectId AND user_id=:userId AND device_id=:deviceId AND workspace_id=:workspaceId AND title='新项目' AND (SELECT COUNT(*) FROM agent_inputs i JOIN agent_sessions s ON s.id=i.session_id WHERE s.agent_project_id=:projectId)=1").run({title,projectId:session.agentProjectId,userId:session.userId,deviceId:session.scope.deviceId,workspaceId:session.scope.workspaceId});
       }
-      if(documentsChanged)sql('UPDATE agent_sessions SET doc_json=:doc WHERE id=:id').run({id:session.id,doc:JSON.stringify(session.doc)});
       sql("UPDATE agent_sessions SET interrupted=0,state=CASE WHEN lease_until>:now THEN state ELSE 'queued' END,wake_at=0,updated_at=:now WHERE id=:id").run({ id: session.id, now: Date.now() });
     });
   }

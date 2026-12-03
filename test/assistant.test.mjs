@@ -270,7 +270,9 @@ test('runtime reads the full selected skill before answering and applies it agai
   gateway.complete=async options=>{
     assert.match(options.messages[0].content,/必须按 requiredSkill/);
     const context=options.messages.find(message=>typeof message.content==='string'&&message.content.includes('当前工作区资料'));
-    assert.match(context.content,/第一页：写出完整场景。第二页：保持可表演对白。/);
+    const required=options.messages.find(message=>typeof message.content==='string'&&message.content.startsWith('requiredSkill：'));
+    assert.match(required.content,/第一页：写出完整场景。第二页：保持可表演对白。/);
+    assert.doesNotMatch(context.content,/第一页：写出完整场景/,'the chosen skill is not presented as optional reference data');
     assert.match(context.content,/"selectedSkill":"script-writing"/);completions++;return answer('第一场：雨夜重逢。');
   };
   const tools=createAgentTools({skills});const billing={rates:llmRatesFromEnv(),reserve:async()=>({}),settle:async()=>{},release:async()=>{},reconcile:async()=>{}};
@@ -294,8 +296,8 @@ test('local skills are scoped to their conversation snapshot and references stay
   const foreign=create();assert.equal((await request(`/api/agent/sessions/${foreign.id}/settings`,'POST',{skill:name})).status,400);
   gateway.contextWindow=async()=>128000;let steps=0;
   gateway.complete=async options=>{
-    const context=options.messages.find(message=>typeof message.content==='string'&&message.content.includes('当前工作区资料'));
-    assert.match(context.content,/必须先明确人物的意图/);
+    const required=options.messages.find(message=>typeof message.content==='string'&&message.content.startsWith('requiredSkill：'));
+    assert.match(required.content,/必须先明确人物的意图/);
     assert.ok(!options.tools.some(tool=>/exec|shell/.test(tool.function.name)));
     if(steps++===0)return answer('我先结合你的写作要求梳理对白。',[call('skills_read',{name,resource:'references/对白.md'},'local-ref')]);
     const result=options.messages.find(message=>message.tool_call_id==='local-ref');assert.match(result.content,/可表演的行动/);
