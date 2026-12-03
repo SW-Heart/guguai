@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { FEEDBACK_CATEGORIES, feedbackContentError, feedbackHistoryMarkup } from '../public/features/feedback/controller.js';
+import { FEEDBACK_CATEGORIES as SERVER_CATEGORIES, FEEDBACK_MAX_LENGTH, FEEDBACK_MIN_LENGTH } from '../lib/feedback.mjs';
+
+test('feedback dialog categories and limits match the server', () => {
+  assert.deepEqual(Object.fromEntries(FEEDBACK_CATEGORIES.map(item => [item.value, item.label])), SERVER_CATEGORIES);
+  assert.match(feedbackContentError(''), /写下/);
+  assert.match(feedbackContentError('a'.repeat(FEEDBACK_MIN_LENGTH - 1)), /至少/);
+  assert.equal(feedbackContentError('a'.repeat(FEEDBACK_MIN_LENGTH)), '');
+  assert.match(feedbackContentError('a'.repeat(FEEDBACK_MAX_LENGTH + 1)), /不能超过/);
+});
+
+test('my feedback history escapes user text and shows replies', () => {
+  const html = feedbackHistoryMarkup([{ category: 'model', content: '<img src=x onerror=alert(1)>', status: 'planned', replied: true, createdAt: '2026-12-03T08:00:00.000Z' }]);
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /模型需求/);
+  assert.match(html, /已采纳/);
+  assert.match(html, /消息通知中查看/);
+  assert.match(feedbackHistoryMarkup([]), /还没有提交过/);
+});
+
+test('feedback entry is wired into the account menu and versioned imports', async () => {
+  const [html, app, admin, adminHtml] = await Promise.all(['public/index.html', 'public/app.js', 'public/guguadmin.js', 'public/guguadmin.html'].map(file => readFile(new URL(`../${file}`, import.meta.url), 'utf8')));
+  const menu = html.slice(html.indexOf('id="accountMenu"'), html.indexOf('id="logoutButton"'));
+  assert.ok(menu.includes('id="feedbackButton"'));
+  assert.ok(menu.indexOf('id="feedbackButton"') < menu.indexOf('id="accountSettingsButton"'));
+  assert.ok(html.includes('id="feedbackDialog"'));
+  assert.ok(html.includes('/app.js?v=655'));
+  assert.ok(html.includes('/styles.css?v=445'));
+  assert.ok(app.includes("./features/feedback/controller.js?v=1"));
+  assert.ok(adminHtml.includes('/guguadmin.js?v=89'));
+  assert.ok(adminHtml.includes('/guguadmin.css?v=41'));
+  assert.ok(adminHtml.includes('data-view="feedback"'));
+  assert.ok(admin.includes('feedback: loadFeedback'));
+});

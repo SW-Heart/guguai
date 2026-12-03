@@ -121,3 +121,42 @@ test('list previews follow edits and stay short for both admin and user views', 
   assert.equal(listAdminAnnouncements()[0].contentText, `${'新'.repeat(240)}…`);
   assert.equal(listNotifications('notification-user-a').items[0].contentText, '新'.repeat(300));
 });
+
+test('messages sent to specific users are only visible to and markable by those users', () => {
+  createAnnouncement({ title: '全员', content: '大家好', status: 'published' }, { actorUserId: 'notification-admin' });
+  const targeted = createAnnouncement({ title: '给 A', content: '只给你', status: 'published', audience: 'users', recipientIds: ['notification-user-a', 'notification-user-a'] }, { actorUserId: 'notification-admin' });
+  assert.deepEqual(targeted.recipientIds, ['notification-user-a']);
+
+  assert.equal(listNotifications('notification-user-a').unreadCount, 2);
+  assert.equal(listNotifications('notification-user-a', { summary: true }).items.length, 2);
+  assert.equal(listNotifications('notification-user-b').unreadCount, 1);
+  assert.deepEqual(listNotifications('notification-user-b').items.map(item => item.title), ['全员']);
+  assert.throws(() => getNotification('notification-user-b', targeted.id), /消息不存在/);
+  assert.throws(() => markNotificationRead('notification-user-b', targeted.id), /消息不存在/);
+  markAllNotificationsRead('notification-user-b');
+  assert.equal(listNotifications('notification-user-a').unreadCount, 2, 'B marking all read never touches A');
+  assert.equal(getNotification('notification-user-a', targeted.id).title, '给 A');
+
+  const admin = listAdminAnnouncements({ audience: 'users' });
+  assert.deepEqual(admin.map(item => [item.id, item.recipientCount]), [[targeted.id, 1]]);
+  assert.deepEqual(listAdminAnnouncements({ recipientId: 'notification-user-a' }).map(item => item.id), [targeted.id]);
+  assert.deepEqual(getAdminAnnouncement(targeted.id).recipients.map(item => item.id), ['notification-user-a']);
+
+  // Editing the text keeps the recipients; changing them moves visibility.
+  const edited = updateAnnouncement(targeted.id, { title: '给 A（更新）' }, { actorUserId: 'notification-admin' });
+  assert.deepEqual(edited.recipientIds, ['notification-user-a']);
+  updateAnnouncement(targeted.id, { recipientIds: ['notification-user-b'] }, { actorUserId: 'notification-admin' });
+  assert.throws(() => getNotification('notification-user-a', targeted.id), /消息不存在/);
+  assert.equal(getNotification('notification-user-b', targeted.id).title, '给 A（更新）');
+  updateAnnouncement(targeted.id, { audience: 'all' }, { actorUserId: 'notification-admin' });
+  assert.equal(getAdminAnnouncement(targeted.id).recipients.length, 0);
+  assert.equal(getNotification('notification-user-a', targeted.id).title, '给 A（更新）');
+});
+
+test('targeted messages require existing recipients', () => {
+  assert.throws(() => createAnnouncement({ title: '空', content: '内容', status: 'published', audience: 'users', recipientIds: [] }, { actorUserId: 'notification-admin' }), /至少选择一位/);
+  assert.throws(() => createAnnouncement({ title: '错', content: '内容', status: 'published', audience: 'users', recipientIds: ['ghost'] }, { actorUserId: 'notification-admin' }), /不存在/);
+  assert.throws(() => createAnnouncement({ title: '错', content: '内容', audience: 'some' }, { actorUserId: 'notification-admin' }), /发送对象无效/);
+  const broadcast = createAnnouncement({ title: '全员', content: '内容', status: 'draft' }, { actorUserId: 'notification-admin' });
+  assert.throws(() => updateAnnouncement(broadcast.id, { audience: 'users' }, { actorUserId: 'notification-admin' }), /至少选择一位/);
+});

@@ -27,14 +27,15 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       users: { query: '', status: '', role: '', sort: '' },
       orders: { query: '', from: '', to: '' },
       invites: { query: '', enabled: '' },
-      announcements: { status: '' },
+      announcements: { status: '', audience: '' },
+      feedback: { status: 'new', category: '', query: '' },
       logs: { taskId: '', userId: '', modelId: '', status: '', from: '', to: '' },
       issues: { status: 'open', source: '', level: '', query: '' },
     },
   };
   const { request: requestApi } = createApiClient({ scopeHeaders: () => state.csrf ? { 'X-CSRF-Token': state.csrf } : {}, responseShapeFor: () => 'object' });
 
-  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', announcements: '消息通知', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
+  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', announcements: '消息通知', feedback: '建议与需求', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
   const routeModelLabels = {
     'wan-3.0': 'Wan 3.0',
     'wan-3.0-value': 'Wan 3.0 特价',
@@ -668,7 +669,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     }
   }
 
-  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, announcements: loadAnnouncements, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
+  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, announcements: loadAnnouncements, feedback: loadFeedback, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
   const viewFromHash = () => { const name = location.hash.replace(/^#\/?/, ''); return loaders[name] ? name : 'overview'; };
   function scrollAdminToTop() {
     const scroller = document.scrollingElement || document.documentElement;
@@ -846,7 +847,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     root.innerHTML = pageHead('usersTitle', '用户管理', '查询账号、余额与消耗，处理积分调账和账号状态', refreshButton('users')) + `
       <div class="panel">
         <form id="userFilters" class="toolbar" role="search">
-          <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="userQuery" data-search value="${esc(filters.query)}" placeholder="用户名或完整用户 ID（按 / 快速聚焦）" autocomplete="off" spellcheck="false"></span></label>
+          <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="userQuery" data-search value="${esc(filters.query)}" placeholder="用户名、昵称、手机号或完整用户 ID（按 / 快速聚焦）" autocomplete="off" spellcheck="false"></span></label>
           <label class="field"><span class="field-label">账号状态</span><select id="userStatus"><option value="">全部状态</option><option value="active">正常</option><option value="disabled">已停用</option></select></label>
           <label class="field"><span class="field-label">角色</span><select id="userRole"><option value="">全部角色</option><option value="user">普通用户</option><option value="admin">管理员</option></select></label>
           <label class="field"><span class="field-label">排序</span><select id="userSort"><option value="">注册时间</option><option value="balance">当前余额</option><option value="spent">累计消耗</option><option value="active">最近活跃</option></select></label>
@@ -936,8 +937,11 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     try {
       const data = await api(`/api/admin/users/${encodeURIComponent(id)}`);
       const user = data.user;
-      const result = await showAdminDialog({ kicker: '用户详情', title: user.nickname || user.username, description: '', size: 'wide', html: userDetailHtml(user), submit: '积分调账', cancel: '关闭' });
-      if (result) showCreditAdjustment(id, user);
+      let sendMessage = false;
+      const result = await showAdminDialog({ kicker: '用户详情', title: user.nickname || user.username, description: '', size: 'wide', html: `${userDetailHtml(user)}<div class="user-detail-actions"><button class="btn" type="button" data-user-message>${icon('megaphone')}发送消息</button></div>`, submit: '积分调账', cancel: '关闭',
+        onRender: body => { $('[data-user-message]', body).onclick = () => { sendMessage = true; finishAdminDialog(null); }; } });
+      if (sendMessage) await editAnnouncement(null, { recipients: [user] });
+      else if (result) showCreditAdjustment(id, user);
     } catch (error) { toastError(error); }
   }
 
@@ -1277,7 +1281,81 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     node.innerHTML = String(html || '').replace(/<br\s*\/?>/gi, '\n');
     return String(node.textContent || '').replace(/\u00a0/g, ' ').trim();
   }
-  function announcementEditorMarkup() {
+  const announcementAudienceTabs = [['all', '全部用户'], ['users', '指定用户']];
+  const recipientLabel = user => {
+    const nickname = String(user?.nickname || '').trim();
+    const phone = String(user?.phoneNumber || '').trim();
+    const name = nickname || user?.username || phone || user?.id || '';
+    return phone && phone !== name ? `${name}（${phone}）` : name;
+  };
+  function announcementAudienceMarkup({ lockAudience = false } = {}) {
+    return `<div class="admin-dialog-field announcement-audience"><span id="adminAnnouncementAudienceLabel">发送对象</span>
+      ${lockAudience ? '' : `<div class="announcement-audience-tabs">${segmented('announcementAudience', announcementAudienceTabs, 'all', '选择发送对象')}</div>`}
+      <div class="recipient-picker" data-recipient-picker hidden>
+        ${lockAudience ? '' : `<div class="recipient-search">${icon('search')}<input type="search" data-recipient-search placeholder="搜索手机号、用户名或昵称" autocomplete="off" aria-label="搜索接收用户" aria-controls="adminRecipientResults"><div id="adminRecipientResults" class="recipient-results" data-recipient-results role="listbox" aria-label="搜索结果" hidden></div></div>`}
+        <div class="recipient-chips" data-recipient-chips aria-live="polite"></div>
+        <small data-recipient-summary></small>
+      </div>
+    </div>`;
+  }
+  // Selected recipients live in a Map so the dialog keeps them while searching.
+  function bindRecipientPicker(body, { audience = 'all', recipients = [], lockAudience = false } = {}) {
+    const selected = new Map(recipients.map(user => [user.id, { id: user.id, label: recipientLabel(user) }]));
+    const picker = $('[data-recipient-picker]', body);
+    const chips = $('[data-recipient-chips]', body);
+    const summary = $('[data-recipient-summary]', body);
+    const search = $('[data-recipient-search]', body);
+    const results = $('[data-recipient-results]', body);
+    const statusHint = $('#adminAnnouncementStatus option[value="published"]', body);
+    let current = audience;
+    let searchTimer;
+    let searchToken = 0;
+    const renderChips = () => {
+      chips.innerHTML = [...selected.values()].map(user => `<span class="recipient-chip"><span>${esc(user.label)}</span>${lockAudience ? '' : `<button type="button" data-remove-recipient="${esc(user.id)}" aria-label="移除 ${esc(user.label)}">${icon('x')}</button>`}</span>`).join('');
+      summary.textContent = lockAudience ? '仅这位用户能看到这条消息' : selected.size ? `已选 ${selected.size} 人，只有他们能看到这条消息` : '还没有选择用户';
+      $$('[data-remove-recipient]', chips).forEach(button => button.onclick = () => { selected.delete(button.dataset.removeRecipient); renderChips(); search?.focus(); });
+    };
+    const setAudience = value => {
+      current = value;
+      picker.hidden = value !== 'users';
+      $$('[data-seg="announcementAudience"]', body).forEach(button => button.setAttribute('aria-pressed', String(button.dataset.value === value)));
+      if (statusHint) statusHint.dataset.hint = value === 'users' ? '选中的用户能在消息通知中看到' : '所有用户都能在消息通知中看到';
+    };
+    const closeResults = () => { if (results) { results.hidden = true; results.innerHTML = ''; } };
+    const runSearch = async () => {
+      const query = search.value.trim();
+      const token = ++searchToken;
+      if (!query) { closeResults(); return; }
+      results.hidden = false;
+      results.innerHTML = '<div class="recipient-result-state">搜索中…</div>';
+      try {
+        const data = await api(`/api/admin/users?${new URLSearchParams({ query, limit: '8' })}`);
+        if (token !== searchToken) return;
+        const items = data.items || [];
+        results.innerHTML = items.length ? items.map(user => `<button type="button" role="option" data-pick-recipient="${esc(user.id)}" aria-selected="${String(selected.has(user.id))}"><span>${esc(recipientLabel(user))}</span><small>${selected.has(user.id) ? '已选择' : esc(user.username || user.id)}</small></button>`).join('') : '<div class="recipient-result-state">没有找到这位用户</div>';
+        $$('[data-pick-recipient]', results).forEach(button => button.onclick = () => {
+          const user = items.find(item => item.id === button.dataset.pickRecipient);
+          if (user) selected.set(user.id, { id: user.id, label: recipientLabel(user) });
+          renderChips();
+          search.value = '';
+          closeResults();
+          search.focus();
+        });
+      } catch (error) {
+        if (token === searchToken) results.innerHTML = `<div class="recipient-result-state">${esc(error.message || '搜索失败')}</div>`;
+      }
+    };
+    $$('[data-seg="announcementAudience"]', body).forEach(button => button.onclick = () => { setAudience(button.dataset.value); if (button.dataset.value === 'users') search?.focus(); });
+    search?.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); });
+    search?.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); clearTimeout(searchTimer); runSearch(); }
+      if (event.key === 'Escape' && results && !results.hidden) { event.preventDefault(); event.stopPropagation(); closeResults(); }
+    });
+    setAudience(lockAudience ? 'users' : audience);
+    renderChips();
+    return { audience: () => current, recipientIds: () => [...selected.keys()] };
+  }
+  function announcementEditorMarkup({ lockAudience = false } = {}) {
     const tool = (command, iconName, title, value = '') => `<button type="button" data-rich-command="${command}"${value ? ` data-rich-value="${value}"` : ''} title="${title}" aria-label="${title}">${icon(iconName)}</button>`;
     return `<div class="announcement-editor-field">
       <label class="admin-dialog-field" for="adminAnnouncementTitle"><span>标题<span class="required" aria-hidden="true">*</span></span><input id="adminAnnouncementTitle" data-admin-dialog-field="title" maxlength="120" placeholder="例如：视频模型维护通知" required autocomplete="off"><small>标题会显示在用户的通知列表和详情顶部。</small></label>
@@ -1295,7 +1373,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
           <div class="announcement-editor-meta"><small>图片会自动压缩后插入正文。</small><small><b data-rich-count>0</b> / 500,000 字</small></div>
         </div>
       </div>
-      <label class="admin-dialog-field" for="adminAnnouncementStatus" style="max-width:320px"><span>发布状态</span><select id="adminAnnouncementStatus" data-admin-dialog-field="status"><option value="draft" data-hint="仅管理员可见，可继续编辑">草稿</option><option value="published" data-hint="所有用户都能在消息通知中看到">发布</option><option value="archived" data-hint="从用户端撤下，保留历史记录">归档</option></select></label>
+      ${announcementAudienceMarkup({ lockAudience })}
+      ${lockAudience ? '' : `<label class="admin-dialog-field" for="adminAnnouncementStatus" style="max-width:320px"><span>发布状态</span><select id="adminAnnouncementStatus" data-admin-dialog-field="status"><option value="draft" data-hint="仅管理员可见，可继续编辑">草稿</option><option value="published" data-hint="所有用户都能在消息通知中看到">发布</option><option value="archived" data-hint="从用户端撤下，保留历史记录">归档</option></select></label>`}
     </div>`;
   }
   function announcementPlainToHtml(value) { return esc(String(value || '')).replace(/\n/g, '<br>'); }
@@ -1430,40 +1509,56 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     });
     updateCount();
   }
-  async function editAnnouncement(announcement = null) {
+  // reply: { title, recipients, send(body) } sends a message to fixed people right away (used for feedback replies).
+  async function editAnnouncement(announcement = null, { recipients = [], reply = null } = {}) {
     const editing = Boolean(announcement);
+    const lockAudience = Boolean(reply);
+    let picker = null;
     const dialog = showAdminDialog({
       kicker: '消息通知',
-      title: editing ? '编辑公告' : '新增公告',
-      description: editing ? '保存后用户端会立即显示最新内容，用户的已读状态会保留。' : '发布后所有用户都能在消息通知中看到这条公告。',
-      submit: editing ? '保存' : '创建',
-      busyLabel: '保存中…',
+      title: reply ? '回复用户' : editing ? '编辑消息' : '新增消息',
+      description: reply ? '发送后只有这位用户能在消息通知中看到。' : editing ? '保存后用户端会立即显示最新内容，用户的已读状态会保留。' : '可以发给所有用户，也可以只发给指定用户。',
+      submit: reply ? '发送' : editing ? '保存' : '创建',
+      busyLabel: reply ? '发送中…' : '保存中…',
       size: 'wide',
-      html: announcementEditorMarkup(),
-      validate: values => values.title.trim() ? (richTextPlainText(values.content) || /<img\b/i.test(values.content) ? null : '请填写公告正文。') : '请填写公告标题。',
+      html: announcementEditorMarkup({ lockAudience }),
+      onRender: body => {
+        const initialRecipients = editing ? (announcement.recipients || []) : recipients;
+        picker = bindRecipientPicker(body, { audience: editing ? (announcement.audience || 'all') : recipients.length ? 'users' : 'all', recipients: initialRecipients, lockAudience });
+      },
+      validate: values => {
+        if (!values.title.trim()) return '请填写消息标题。';
+        if (!richTextPlainText(values.content) && !/<img\b/i.test(values.content)) return '请填写消息正文。';
+        if (picker?.audience() === 'users' && !picker.recipientIds().length) return '请至少选择一位接收用户。';
+        return null;
+      },
       onSubmit: async values => {
         const editor = $('#adminAnnouncementEditor');
         if (editor) { await normalizeAnnouncementImages(editor); values.content = editor.innerHTML; }
-        const body = { title: values.title, content: values.content, status: values.status };
+        if (reply) { await reply.send({ title: values.title, content: values.content }); toast('回复已发送'); return; }
+        const audience = picker?.audience() || 'all';
+        const body = { title: values.title, content: values.content, status: values.status, audience, ...(audience === 'users' ? { recipientIds: picker.recipientIds() } : {}) };
         if (editing) await api(`/api/admin/announcements/${encodeURIComponent(announcement.id)}`, { method: 'PATCH', body: JSON.stringify({ ...body, expectedVersion: announcement.version }) });
         else await api('/api/admin/announcements', { method: 'POST', body: JSON.stringify(body) });
-        toast(editing ? '公告已保存' : `公告已创建${values.status === 'published' ? '并发布' : ''}`);
-        await fetchAnnouncements();
+        toast(editing ? '消息已保存' : `消息已创建${values.status === 'published' ? '并发布' : ''}`);
+        if (state.view === 'announcements') await fetchAnnouncements();
       },
     });
-    $('#adminAnnouncementTitle').value = announcement?.title || '';
-    $('#adminAnnouncementStatus').value = announcement?.status || 'draft';
+    $('#adminAnnouncementTitle').value = announcement?.title || reply?.title || '';
+    if ($('#adminAnnouncementStatus')) $('#adminAnnouncementStatus').value = announcement?.status || (recipients.length ? 'published' : 'draft');
     bindAnnouncementEditor(announcement?.contentHtml || announcement?.content || '');
-    await dialog;
+    return dialog;
   }
 
   const announcementStatusTabs = [['', '全部'], ['published', '已发布'], ['draft', '草稿'], ['archived', '已归档']];
+  const announcementAudienceFilterTabs = [['', '全部对象'], ['all', '全部用户'], ['users', '指定用户']];
+  const audienceText = item => item.audience === 'users' ? `指定 ${money(item.recipientCount || 0)} 人` : '全部用户';
   async function loadAnnouncements() {
     const root = $('#view-announcements');
     const filters = state.filters.announcements;
-    root.innerHTML = pageHead('announcementsTitle', '消息通知', '编辑并发布公告，已发布内容会显示在用户的消息通知中', `${refreshButton('announcements')}<button class="btn btn-primary" id="addAnnouncement" type="button">${icon('plus')}新增公告</button>`) + `
+    root.innerHTML = pageHead('announcementsTitle', '消息通知', '发给所有用户或指定用户，已发布内容会显示在用户的消息通知中', `${refreshButton('announcements')}<button class="btn btn-primary" id="addAnnouncement" type="button">${icon('plus')}新增消息</button>`) + `
       <div class="panel">
-        <div class="toolbar">${segmented('announcementStatus', announcementStatusTabs, filters.status, '按发布状态筛选')}</div>
+        <div class="toolbar">${segmented('announcementStatus', announcementStatusTabs, filters.status, '按发布状态筛选')}${segmented('announcementAudienceFilter', announcementAudienceFilterTabs, filters.audience || '', '按发送对象筛选')}</div>
         <div id="announcementTable" data-table>${skeletonMarkup()}</div>
       </div>`;
     $('#addAnnouncement').onclick = () => editAnnouncement();
@@ -1471,6 +1566,11 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     $$('[data-seg="announcementStatus"]', root).forEach(button => button.onclick = () => {
       filters.status = button.dataset.value;
       $$('[data-seg="announcementStatus"]', root).forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      fetchAnnouncements();
+    });
+    $$('[data-seg="announcementAudienceFilter"]', root).forEach(button => button.onclick = () => {
+      filters.audience = button.dataset.value;
+      $$('[data-seg="announcementAudienceFilter"]', root).forEach(item => item.setAttribute('aria-pressed', String(item === button)));
       fetchAnnouncements();
     });
     await fetchAnnouncements();
@@ -1482,11 +1582,14 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const token = nextRequest('announcements');
     markLoading(table);
     try {
-      const data = await api(`/api/admin/announcements${filters.status ? `?status=${encodeURIComponent(filters.status)}` : ''}`);
+      const query = new URLSearchParams();
+      if (filters.status) query.set('status', filters.status);
+      if (filters.audience) query.set('audience', filters.audience);
+      const data = await api(`/api/admin/announcements${query.size ? `?${query}` : ''}`);
       if (isStale('announcements', token)) return;
       const items = data.items || [];
-      table.innerHTML = items.length ? `<div class="table-wrap"><table aria-label="公告列表"><thead><tr><th>公告</th><th>状态</th><th>发布时间</th><th>最近更新</th><th class="is-actions">操作</th></tr></thead><tbody>${items.map(item => `<tr><td style="white-space:normal;min-width:320px"><button class="link-button" type="button" data-edit-announcement="${esc(item.id)}">${esc(item.title)}</button><div class="announcement-preview">${esc(item.contentText || richTextPlainText(item.content))}</div></td><td>${badge(item.status, announcementStatusKind(item.status))}</td><td>${date(item.publishedAt)}</td><td>${date(item.updatedAt)}</td><td class="is-actions"><div class="actions"><button class="btn btn-sm" data-edit-announcement="${esc(item.id)}" type="button">${icon('pencil')}编辑</button></div></td></tr>`).join('')}</tbody></table></div><div class="pagination"><span>共 ${money(items.length)} 条公告</span></div>`
-        : emptyMarkup(filters.status ? `没有${status(filters.status)}的公告` : '还没有公告', filters.status ? '切换到“全部”查看其他状态的公告。' : '新增一条公告，通知所有用户。', filters.status ? '' : `<button class="btn btn-primary btn-sm" type="button" data-empty-create>${icon('plus')}新增公告</button>`);
+      table.innerHTML = items.length ? `<div class="table-wrap"><table aria-label="公告列表"><thead><tr><th>消息</th><th>发送对象</th><th>状态</th><th>发布时间</th><th>最近更新</th><th class="is-actions">操作</th></tr></thead><tbody>${items.map(item => `<tr><td style="white-space:normal;min-width:320px"><button class="link-button" type="button" data-edit-announcement="${esc(item.id)}">${esc(item.title)}</button><div class="announcement-preview">${esc(item.contentText || richTextPlainText(item.content))}</div></td><td>${item.audience === 'users' ? `<span class="tag is-brand">${audienceText(item)}</span>` : `<span class="tag">${audienceText(item)}</span>`}</td><td>${badge(item.status, announcementStatusKind(item.status))}</td><td>${date(item.publishedAt)}</td><td>${date(item.updatedAt)}</td><td class="is-actions"><div class="actions"><button class="btn btn-sm" data-edit-announcement="${esc(item.id)}" type="button">${icon('pencil')}编辑</button></div></td></tr>`).join('')}</tbody></table></div><div class="pagination"><span>共 ${money(items.length)} 条消息</span></div>`
+        : emptyMarkup(filters.status || filters.audience ? '没有符合条件的消息' : '还没有消息', filters.status || filters.audience ? '切换筛选条件查看其他消息。' : '新增一条消息，通知所有用户或指定用户。', filters.status || filters.audience ? '' : `<button class="btn btn-primary btn-sm" type="button" data-empty-create>${icon('plus')}新增消息</button>`);
       doneLoading(table);
       $('[data-empty-create]', table)?.addEventListener('click', () => editAnnouncement());
       $$('[data-edit-announcement]', table).forEach(button => button.onclick = () => openAnnouncement(button.dataset.editAnnouncement, button.closest('tr')?.querySelector('.btn[data-edit-announcement]')));
@@ -1512,6 +1615,130 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       setButtonBusy(button, false);
     }
     await editAnnouncement(announcement);
+  }
+
+  /* ---------- 建议与需求 ---------- */
+  const feedbackCategoryLabels = { suggestion: '功能建议', feature: '新功能需求', model: '模型需求', bug: '问题反馈' };
+  const feedbackStatusLabels = { new: '待处理', reviewing: '评估中', planned: '已采纳', done: '已上线', declined: '暂不考虑' };
+  const feedbackStatusKinds = { new: 'warn', reviewing: 'info', planned: 'ok', done: 'ok', declined: 'muted' };
+  const feedbackStatusBadge = value => pill(feedbackStatusLabels[value] || value, feedbackStatusKinds[value] || 'muted');
+  const feedbackCategoryTag = value => `<span class="tag${value === 'model' ? ' is-brand' : ''}">${esc(feedbackCategoryLabels[value] || value)}</span>`;
+  const feedbackUser = item => userIdentity({ nickname: item.nickname, phoneNumber: item.phoneNumber, username: item.username || item.userId });
+
+  function renderFeedbackBadge(count) {
+    const navBadge = $('[data-feedback-new]');
+    if (!navBadge) return;
+    navBadge.hidden = !count;
+    navBadge.textContent = count > 99 ? '99+' : String(count);
+    if (count) navBadge.setAttribute('aria-label', `${count} 条待处理`); else navBadge.removeAttribute('aria-label');
+  }
+  async function refreshFeedbackBadge() {
+    if (!state.admin) return;
+    try { renderFeedbackBadge(Number((await api('/api/admin/feedback/unread')).newCount) || 0); } catch {}
+  }
+
+  async function loadFeedback() {
+    const root = $('#view-feedback');
+    const filters = state.filters.feedback;
+    root.innerHTML = pageHead('feedbackTitle', '建议与需求', '用户提交的功能建议、新功能需求、模型需求和问题反馈', refreshButton('feedback')) + `
+      <div class="panel">
+        <form id="feedbackFilters" class="toolbar" role="search">
+          <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="feedbackQuery" data-search value="${esc(filters.query)}" placeholder="内容、联系方式、用户名或手机号" autocomplete="off" spellcheck="false"></span></label>
+          <label class="field"><span class="field-label">处理状态</span><select id="feedbackStatus"><option value="">全部状态</option>${Object.entries(feedbackStatusLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
+          <label class="field"><span class="field-label">类型</span><select id="feedbackCategory"><option value="">全部类型</option>${Object.entries(feedbackCategoryLabels).map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
+          <div class="toolbar-actions"><button class="btn btn-ghost" type="button" data-reset>${icon('rotate')}重置</button><button class="btn btn-primary" type="submit">${icon('search')}查询</button></div>
+        </form>
+        <div id="feedbackTable" data-table>${skeletonMarkup()}</div>
+      </div>`;
+    $('#feedbackStatus').value = filters.status;
+    $('#feedbackCategory').value = filters.category;
+    const apply = () => { filters.query = $('#feedbackQuery').value.trim(); filters.status = $('#feedbackStatus').value; filters.category = $('#feedbackCategory').value; fetchFeedback(); };
+    $('#feedbackFilters').onsubmit = event => { event.preventDefault(); apply(); };
+    $('#feedbackQuery').addEventListener('input', debounce(apply, 400));
+    $('#feedbackStatus').onchange = $('#feedbackCategory').onchange = apply;
+    $('[data-reset]', root).onclick = () => { $('#feedbackQuery').value = ''; $('#feedbackStatus').value = ''; $('#feedbackCategory').value = ''; apply(); };
+    bindRefresh($('[data-refresh="feedback"]', root), fetchFeedback);
+    await fetchFeedback();
+  }
+
+  async function fetchFeedback() {
+    const table = $('#feedbackTable'); if (!table) return;
+    const filters = state.filters.feedback;
+    const token = nextRequest('feedback');
+    markLoading(table);
+    try {
+      const query = new URLSearchParams();
+      for (const key of ['status', 'category', 'query']) if (filters[key]) query.set(key, filters[key]);
+      const data = await api(`/api/admin/feedback${query.size ? `?${query}` : ''}`);
+      if (isStale('feedback', token)) return;
+      renderFeedbackBadge(Number(data.newCount) || 0);
+      const items = data.items || [];
+      const filtered = Boolean(filters.category || filters.query || (filters.status && filters.status !== 'new'));
+      table.innerHTML = items.length ? `<div class="table-wrap"><table aria-label="建议与需求列表"><thead><tr><th>内容</th><th>用户</th><th>状态</th><th>提交时间</th><th class="is-actions">操作</th></tr></thead><tbody>${items.map(item => `<tr>
+          <td style="white-space:normal;min-width:360px"><div class="feedback-row-head">${feedbackCategoryTag(item.category)}${item.replied ? '<span class="tag">已回复</span>' : ''}</div><button class="link-button feedback-row-content" type="button" data-open-feedback="${esc(item.id)}">${esc(item.content)}</button></td>
+          <td>${feedbackUser(item)}</td>
+          <td>${feedbackStatusBadge(item.status)}</td>
+          <td>${date(item.createdAt)}</td>
+          <td class="is-actions"><div class="actions"><button class="btn btn-sm" type="button" data-open-feedback="${esc(item.id)}">${icon('pencil')}处理</button></div></td>
+        </tr>`).join('')}</tbody></table></div><div class="pagination"><span>${items.length < data.total ? `显示最近 ${money(items.length)} 条，共 ${money(data.total)} 条` : `共 ${money(data.total)} 条`}</span></div>`
+        : emptyMarkup(filtered ? '没有符合条件的反馈' : filters.status === 'new' ? '没有待处理的反馈' : '还没有反馈', filtered ? '换个关键词或类型再试。' : '用户提交的建议与需求会显示在这里。');
+      doneLoading(table);
+      $$('[data-open-feedback]', table).forEach(button => button.onclick = () => openFeedback(button.dataset.openFeedback));
+    } catch (error) {
+      if (isStale('feedback', token)) return;
+      doneLoading(table);
+      table.innerHTML = errorMarkup(error.message, 'feedback');
+      bindRetry(table, 'feedback', fetchFeedback);
+    }
+  }
+
+  function feedbackDetailMarkup(item) {
+    const client = [item.client?.platform, item.client?.appVersion && `v${item.client.appVersion}`].filter(Boolean).join(' · ');
+    return `<div class="feedback-detail">
+      <div class="feedback-detail-meta">${feedbackCategoryTag(item.category)}<span>${date(item.createdAt)}</span>${client ? `<span>${esc(client)}</span>` : ''}</div>
+      <p class="feedback-detail-content">${esc(item.content)}</p>
+      <dl class="feedback-detail-facts">
+        <div><dt>用户</dt><dd><button class="link-button" type="button" data-feedback-user="${esc(item.userId)}">${feedbackUser(item)}</button></dd></div>
+        <div><dt>联系方式</dt><dd>${plain(item.contact)}</dd></div>
+        <div><dt>回复</dt><dd>${item.replyAnnouncementId ? '已通过消息通知回复' : '<span class="muted">尚未回复</span>'}</dd></div>
+      </dl>
+      <div class="feedback-detail-form">
+        <label class="admin-dialog-field" for="adminFeedbackStatus"><span>处理状态</span><select id="adminFeedbackStatus" data-admin-dialog-field="status">${Object.entries(feedbackStatusLabels).map(([value, label]) => `<option value="${value}"${item.status === value ? ' selected' : ''}>${label}</option>`).join('')}</select><small>用户能在“我的反馈”里看到处理状态。</small></label>
+        <label class="admin-dialog-field" for="adminFeedbackNote"><span>内部备注</span><textarea id="adminFeedbackNote" data-admin-dialog-field="adminNote" rows="3" maxlength="2000" placeholder="仅管理员可见，例如排期、负责人">${esc(item.adminNote)}</textarea></label>
+      </div>
+      <div class="user-detail-actions"><button class="btn" type="button" data-feedback-reply>${icon('megaphone')}${item.replyAnnouncementId ? '再次回复' : '回复用户'}</button></div>
+    </div>`;
+  }
+
+  async function openFeedback(id) {
+    let item;
+    try { item = (await api(`/api/admin/feedback/${encodeURIComponent(id)}`)).feedback; } catch (error) { toastError(error); return; }
+    let next = '';
+    await showAdminDialog({
+      kicker: '建议与需求',
+      title: `${feedbackCategoryLabels[item.category] || '反馈'}`,
+      size: 'wide',
+      html: feedbackDetailMarkup(item),
+      submit: '保存',
+      cancel: '关闭',
+      onRender: body => {
+        $('[data-feedback-reply]', body).onclick = () => { next = 'reply'; finishAdminDialog(null); };
+        $('[data-feedback-user]', body).onclick = () => { next = 'user'; finishAdminDialog(null); };
+      },
+      onSubmit: async values => {
+        const data = await api(`/api/admin/feedback/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status: values.status, adminNote: values.adminNote, expectedVersion: item.version }) });
+        item = data.feedback;
+        toast('已保存');
+      },
+    });
+    if (next === 'user') { await showUser(item.userId); return; }
+    if (next === 'reply') {
+      await editAnnouncement(null, { recipients: [{ id: item.userId, username: item.username, nickname: item.nickname, phoneNumber: item.phoneNumber }], reply: {
+        title: '关于你的建议',
+        send: async body => { item = (await api(`/api/admin/feedback/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(body) })).feedback; },
+      } });
+    }
+    if (state.view === 'feedback') await fetchFeedback(); else refreshFeedbackBadge();
   }
 
   /* ---------- 渠道与 Key ---------- */
@@ -2523,6 +2750,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   async function refreshLogUnread() {
     clearTimeout(logUnreadTimer);
     if (!state.admin) return;
+    void refreshFeedbackBadge();
     const seen = readLogSeen();
     const params = new URLSearchParams();
     unreadLogCategories.forEach(key => { if (seen[key]) params.set(key, seen[key]); });

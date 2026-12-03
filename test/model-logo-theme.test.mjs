@@ -79,7 +79,7 @@ test('generator hover and selection override local light tokens and remain disti
 
 test('logo and parameter fixes reach all current versioned frontend entries', () => {
   const entries = [
-    ['index.html', ['/app.js?v=654', '/styles/theme.css?v=3']],
+    ['index.html', ['/app.js?v=655', '/styles/theme.css?v=3']],
     ['app.js', ['./components/model-logo.js?v=14', './drama-studio.js?v=328', './features/agent/workspace.js?v=195']],
     ['drama-studio.js', ['./components/model-logo.js?v=14', './features/drama/director-workspace.js?v=219']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=219', './model-preference-picker.js?v=27']],

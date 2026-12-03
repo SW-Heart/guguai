@@ -29,6 +29,7 @@ import { mediaRatio, rememberMediaRatio } from './features/media/media-ratio.js?
 import { createOffscreenImages } from './features/media/offscreen-images.js?v=1';
 import { imageThumbnailUrl } from './features/media/thumbnail-url.js?v=2';
 import { createSupportLogController } from './features/support/controller.js?v=3';
+import { createFeedbackController } from './features/feedback/controller.js?v=1';
 import { createDesktopUpdateExit } from './platform/desktop-update-exit.js?v=3';
 import { createProjectLibrary, openProjectTypeDialog } from './features/projects/library.js?v=5';
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';
@@ -211,6 +212,8 @@ const dramaCreateDialog = createDramaStyleDialog({ api, esc, toast, isCurrent:re
   },
 });
 const { load:loadNotifications, render:renderNotifications, setPanelOpen:setNotificationPanelOpen, schedulePanelClose:scheduleNotificationPanelClose, markRead:markNotificationRead, markAllRead:markAllNotificationsRead } = notificationController;
+const feedbackController = createFeedbackController({ api, toast, closeNotifications:() => setNotificationPanelOpen(false), getClientInfo:() => desktopClientInfo });
+feedbackController.init();
 const supportLogController = createSupportLogController({ api, toast, closeNotifications:() => setNotificationPanelOpen(false), getClientInfo:() => desktopClientInfo, getSyncInfo:() => desktopSyncInfo });
 const generationPresentation = createGenerationPresentation({ escapeHtml:esc });
 const { taskProgress, videoProgressLabel, videoProgressMarkup, generationPreparationMarkup } = generationPresentation;

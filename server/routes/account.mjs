@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { redeemCreditCode } from '../../lib/ledger.mjs';
 import { publicPromotion } from '../../lib/promotions.mjs';
 import { createLoginAttemptLimiter } from '../../lib/auth.mjs';
+import { createFeedback, listMyFeedback } from '../../lib/feedback.mjs';
+import { dispatchFeedbackNotification } from '../../lib/feishu.mjs';
 import { createWechatOrder, queryWechatOrder, wechatOrderForUser, handleWechatNotification, refundWechatOrder } from '../../lib/wechat-payments.mjs';
 
 const redemptionLimiter = createLoginAttemptLimiter({ maxAttempts:10, windowMs:10 * 60_000 });
@@ -198,6 +200,21 @@ export function createAccountRouteHandler({
       if (!user) return true;
       markNotificationRead(user.id, notificationReadMatch[1]);
       sendJson(res, 200, { ok:true, unreadCount:unreadNotificationCount(user.id) });
+      return true;
+    }
+    if (url.pathname === '/api/feedback' && req.method === 'POST') {
+      const user = requireUser(req, res);
+      if (!user) return true;
+      const input = await bodyJson(req, 20_000);
+      const feedback = createFeedback(user.id, input);
+      dispatchFeedbackNotification({ user, feedback });
+      sendJson(res, 201, { feedback });
+      return true;
+    }
+    if (url.pathname === '/api/feedback/mine' && req.method === 'GET') {
+      const user = requireUser(req, res);
+      if (!user) return true;
+      sendJson(res, 200, { items:listMyFeedback(user.id) });
       return true;
     }
     if (url.pathname === '/api/notifications/read-all' && req.method === 'POST') {

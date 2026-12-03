@@ -130,7 +130,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=88/);
+  assert.match(adminHtml, /guguadmin\.js\?v=89/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -407,6 +407,51 @@ test('admin HTTP permissions and core workflows', async t => {
     const credits = await redeemer.call('/api/credits');
     assert.ok(credits.data.transactions.some(entry => entry.type === 'code_redemption' && entry.amount === 12.5));
   });
+  await t.test('feedback reaches admins and replies are only visible to the submitter', async () => {
+    const headers = { Origin:base, 'X-CSRF-Token':csrf };
+    assert.equal((await client(base).call('/api/feedback', { method:'POST', body:{ category:'model', content:'希望接入新的视频模型' } })).response.status, 401);
+    const submitted = await userClient.call('/api/feedback', { method:'POST', body:{ category:'model', content:'希望接入新的视频模型', client:{ platform:'web' } } });
+    assert.equal(submitted.response.status, 201);
+    assert.equal((await userClient.call('/api/feedback', { method:'POST', body:{ category:'model', content:'希望接入新的视频模型' } })).response.status, 409);
+    assert.equal((await userClient.call('/api/admin/feedback')).response.status, 401);
+
+    const list = await admin.call('/api/admin/feedback?status=new&category=model');
+    assert.equal(list.response.status, 200);
+    const item = list.data.items.find(entry => entry.id === submitted.data.feedback.id);
+    assert.equal(item.username, 'http_user');
+    assert.ok(list.data.newCount >= 1);
+    assert.equal((await admin.call(`/api/admin/feedback/${item.id}`, { method:'PATCH', body:{ status:'planned' } })).response.status, 403);
+    const updated = await admin.call(`/api/admin/feedback/${item.id}`, { method:'PATCH', headers, body:{ status:'planned', adminNote:'排期中', expectedVersion:item.version } });
+    assert.equal(updated.response.status, 200);
+    assert.equal(updated.data.feedback.status, 'planned');
+
+    const reply = await admin.call(`/api/admin/feedback/${item.id}/reply`, { method:'POST', headers, body:{ title:'关于你的建议', content:'已经安排上了' } });
+    assert.equal(reply.response.status, 200);
+    assert.equal(reply.data.announcement.audience, 'users');
+    const mine = await userClient.call('/api/feedback/mine');
+    assert.equal(mine.data.items[0].status, 'planned');
+    assert.equal(mine.data.items[0].replied, true);
+    assert.equal(mine.data.items[0].adminNote, undefined);
+    const notifications = await userClient.call('/api/notifications');
+    assert.ok(notifications.data.items.some(entry => entry.id === reply.data.announcement.id));
+
+    // A targeted message created from the announcements page is hidden from everyone else.
+    const other = await fetch(`${base}/api/auth/register`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ username:'feedback_other_user', password:'other-password-123' }) });
+    const otherClient = client(base); otherClient.cookie = other.headers.get('set-cookie').split(';')[0];
+    assert.equal((await otherClient.call(`/api/notifications/${reply.data.announcement.id}`)).response.status, 404);
+    assert.equal((await otherClient.call(`/api/notifications/${reply.data.announcement.id}/read`, { method:'POST', body:{} })).response.status, 404);
+    const missing = await admin.call('/api/admin/announcements', { method:'POST', headers, body:{ title:'单发', content:'内容', status:'published', audience:'users', recipientIds:[] } });
+    assert.equal(missing.response.status, 400);
+    const searched = await admin.call('/api/admin/users?query=feedback_other');
+    const targeted = await admin.call('/api/admin/announcements', { method:'POST', headers, body:{ title:'单发', content:'内容', status:'published', audience:'users', recipientIds:[searched.data.items[0].id] } });
+    assert.equal(targeted.response.status, 201);
+    assert.ok((await otherClient.call('/api/notifications')).data.items.some(entry => entry.id === targeted.data.announcement.id));
+    assert.ok(!(await userClient.call('/api/notifications')).data.items.some(entry => entry.id === targeted.data.announcement.id));
+    const adminList = await admin.call('/api/admin/announcements?audience=users');
+    assert.ok(adminList.data.items.every(entry => entry.audience === 'users'));
+    assert.equal((await admin.call(`/api/admin/announcements/${targeted.data.announcement.id}`)).data.announcement.recipients[0].username, 'feedback_other_user');
+  });
+
   const quote = await userClient.call('/api/model-quote', { method:'POST', body:{ modelId:'grok', generationType:'TEXT', quality:'720p', duration:10, aspectRatio:'16:9' } });
   assert.equal(quote.response.status, 200);
   assert.equal(quote.data.credits, 27.5);

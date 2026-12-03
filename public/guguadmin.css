@@ -828,3 +828,38 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity:
 .log-table .log-elapsed.is-red { color: #dc2626; }
 
 #view-textModels .model-logo{display:inline-grid;width:20px;height:20px;vertical-align:middle;margin-right:6px}#view-textModels .model-logo img{grid-area:1/1;width:100%;height:100%;object-fit:contain}#view-textModels .model-logo-night{display:none}#view-textModels .text-muted{padding:12px 18px;color:var(--muted);font-size:12px}
+
+/* 消息通知：发送对象 */
+.announcement-audience-tabs { display: flex; }
+.recipient-picker { display: grid; gap: 8px; margin-top: 2px; }
+.recipient-picker[hidden] { display: none; }
+.recipient-search { position: relative; }
+.recipient-search > .icon { position: absolute; top: 50%; left: 12px; width: 16px; height: 16px; color: var(--subtle); transform: translateY(-50%); pointer-events: none; }
+.admin-dialog-field .recipient-search input { padding-left: 38px; }
+.recipient-results { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; left: 0; display: grid; max-height: 260px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-md); }
+.recipient-results[hidden] { display: none; }
+.recipient-results button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; color: var(--text); background: transparent; font-size: 13px; font-weight: 500; text-align: left; }
+.recipient-results button:hover, .recipient-results button:focus-visible { background: var(--brand-soft); outline: 0; }
+.recipient-results button[aria-selected="true"] { color: var(--muted); }
+.recipient-results small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.recipient-result-state { padding: 10px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.recipient-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 140px; overflow-y: auto; }
+.recipient-chips:empty { display: none; }
+.recipient-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 4px 0 9px; border: 1px solid var(--brand-line); border-radius: 999px; color: var(--brand-strong); background: var(--brand-soft); font-size: 12px; font-weight: 550; }
+.recipient-chip:not(:has(button)) { padding-right: 9px; }
+.recipient-chip button { display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; color: inherit; background: transparent; }
+.recipient-chip button:hover { background: rgba(79, 70, 229, .14); }
+.recipient-chip .icon { width: 12px; height: 12px; }
+
+/* 用户详情、建议与需求 */
+.user-detail-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.feedback-row-head { display: flex; gap: 6px; margin-bottom: 4px; }
+.feedback-row-content { display: -webkit-box; max-width: 560px; overflow: hidden; color: var(--text); font-weight: 400; line-height: 1.5; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.feedback-detail { display: grid; gap: 14px; }
+.feedback-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.feedback-detail-content { max-height: 280px; margin: 0; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); background: var(--surface-muted); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback-detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.feedback-detail-facts dt { color: var(--muted); font-size: 12px; }
+.feedback-detail-facts dd { margin: 3px 0 0; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.feedback-detail-form { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 720px) { .feedback-detail-facts, .feedback-detail-form { grid-template-columns: 1fr; } }

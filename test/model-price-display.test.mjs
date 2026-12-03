@@ -60,7 +60,7 @@ test('Minimax price changes refresh both versioned frontend entries', async () =
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const drama = await readFile(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-  assert.match(html, /src="\/app\.js\?v=654"/);
+  assert.match(html, /src="\/app\.js\?v=655"/);
   assert.match(app, /import\('\.\/drama-studio\.js\?v=328'\)/);
   assert.doesNotMatch(html, /app\.js\?v=462\b/);
   assert.doesNotMatch(app, /drama-studio\.js\?v=205\b/);
@@ -147,7 +147,7 @@ test('per-request video prices reach cards and preserve credit units', () => {
 test('video billing changes refresh the admin and workspace cache entries', async () => {
   const { readFile } = await import('node:fs/promises');
   const admin = await readFile(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.match(admin, /guguadmin\.js\?v=88/);
+  assert.match(admin, /guguadmin\.js\?v=89/);
 });
 
 test('Nano Banana costs 1 credit at 1K and 2 credits at 2K/4K regardless of the generic image price', () => {
