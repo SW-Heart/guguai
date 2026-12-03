@@ -2,7 +2,7 @@ import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gp
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
 import { modelRouteCharge } from '../../lib/model-routes.mjs';
-import { modelPrice, videoBillingUnit } from '../../lib/pricing.mjs';
+import { modelPrice, videoBillingUnit, NANO_BANANA_CREDITS } from '../../lib/pricing.mjs';
 import { publicPrecheckHits } from './prompt-precheck.mjs';
 import { applyDramaStyle, projectDramaStyleSnapshot } from '../../lib/drama-style.mjs';
 
@@ -393,7 +393,7 @@ export function createGenerationRouteHandler({
       : isSeedream
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(seedream.credits) }
       : isNanoBanana
-        ? { ...pricing, imagePerRequestMicro:creditsToMicro(1) }
+        ? { ...pricing, imagePerRequestMicro:creditsToMicro(NANO_BANANA_CREDITS[imageQuality]) }
       : isGptImage26
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(GPT_IMAGE_26_CREDITS) }
       : isTuziImage

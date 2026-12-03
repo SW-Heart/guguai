@@ -85,7 +85,7 @@ import { buildApiModelCatalog } from './lib/api-catalog.mjs';
 import { handleAdminRequest } from './lib/admin-api.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
-import { currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
+import { currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates, NANO_BANANA_CREDITS } from './lib/pricing.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
@@ -717,7 +717,7 @@ function publicPlatformPrices(pricing, videoCapabilities) {
     for (const quality of qualities) {
       const credits = modelPrice(pricing, imageModel.id, quality, imageModel.id === imageModelIds.gptImage25
         ? tuziImageCredits[quality.toLowerCase()]
-        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : [imageModelIds.nanoBanana21, imageModelIds.gptImage26].includes(imageModel.id) ? 1 : imageModel.id === imageModelIds.midjourney ? midjourneyImageCredits : pricing.imagePerRequest);
+        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : imageModel.id === imageModelIds.nanoBanana21 ? NANO_BANANA_CREDITS[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : imageModel.id === imageModelIds.midjourney ? midjourneyImageCredits : pricing.imagePerRequest);
       items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }

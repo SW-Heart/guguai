@@ -150,9 +150,9 @@ test('video billing changes refresh the admin and workspace cache entries', asyn
   assert.match(admin, /guguadmin\.js\?v=86/);
 });
 
-test('Nano Banana costs one credit at every resolution regardless of the generic image price', () => {
+test('Nano Banana costs 1 credit at 1K and 2 credits at 2K/4K regardless of the generic image price', () => {
   const pricing = { imagePerRequest:9, videoPerSecond:1, version:1 };
   const prices = __test.publicPlatformPrices(pricing, { models:[] }).filter(item => item.modelId === 'nano-banana-2.1');
-  assert.deepEqual(prices.map(item => [item.quality,item.credits]), [['1K',1],['2K',1],['4K',1]]);
-  assert.deepEqual(modelPriceFields(pricing).filter(item => item.modelId === 'nano-banana-2.1').map(item => item.amount), [1,1,1]);
+  assert.deepEqual(prices.map(item => [item.quality,item.credits]), [['1K',1],['2K',2],['4K',2]]);
+  assert.deepEqual(modelPriceFields(pricing).filter(item => item.modelId === 'nano-banana-2.1').map(item => item.amount), [1,2,2]);
 });

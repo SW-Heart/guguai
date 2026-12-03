@@ -258,12 +258,12 @@ test('style application keeps precheck hit positions relative to visible content
   assert.deepEqual(response.body.precheck.hits,[{start:0,end:3,level:'banned',label:'涉及国家领导人'}]);
 });
 
-test('Nano Banana preview bills one credit per image for every tier and rejects unsupported quality', async () => {
-  for (const quality of ['1K','2K','4K']) {
+test('Nano Banana preview bills 1 credit at 1K and 2 credits at 2K/4K per image and rejects unsupported quality', async () => {
+  for (const [quality, unit] of [['1K',1],['2K',2],['4K',2]]) {
     const fixture = generationFixture({ input:{} });
     const result = await fixture.handler.submit({ user:{id:'user-1'}, scope:{deviceId:'device-1',workspaceId:'workspace-1'}, input:{type:'image',modelId:'nano-banana-2.1',prompt:'猫',size:'1:1',quality,quantity:3}, previewOnly:true });
     assert.equal(result.status, 200);
-    assert.equal(result.data.costMicro, 3_000_000);
+    assert.equal(result.data.costMicro, unit * 3_000_000);
     assert.equal(result.data.quality, quality.toLowerCase());
     assert.equal(fixture.charges(), 0);
   }
