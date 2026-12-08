@@ -1,6 +1,6 @@
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=14';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=15';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=1';
-import { defaultVideoDuration } from './features/generation/video-defaults.js?v=6';
+import { defaultVideoDuration } from './features/generation/video-defaults.js?v=7';
 import { createConfigSync } from './state/config-sync.js?v=2';
 import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=10';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
@@ -2327,8 +2327,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=195');
-const importDramaStudio = () => import('./drama-studio.js?v=328');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=196');
+const importDramaStudio = () => import('./drama-studio.js?v=329');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4643,7 +4643,7 @@ async function submitGeneration(type, form, payload, preparation) {
   // The click is the whole submission: the form is free again right away and
   // references, pricing and the request continue behind the progress card.
   preparation.release();
-  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
+  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
   let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
@@ -4947,10 +4947,45 @@ function currentVideoFormInput() {
   if (!parameters.aspectRatios.includes(aspectRatio) || !Number.isFinite(duration) || !parameters.durations.includes(duration) || !parameters.qualityOptions.includes(quality)) return null;
   return { modelId, aspectRatio, duration, quality, generationType:mode };
 }
+// Models whose price also counts the length of reference videos. The quote
+// uses the length read from the selected files; the final charge is measured
+// again when the generation is submitted.
+const referenceVideoBilledModelIds = new Set(['happywan']);
+const referenceVideoSecondsBySource = new Map();
+function readVideoSeconds(src) {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    const finish = seconds => { clearTimeout(timer); video.removeAttribute('src'); video.load(); resolve(seconds); };
+    const timer = setTimeout(() => finish(null), 15000);
+    video.preload = 'metadata'; video.muted = true;
+    video.onloadedmetadata = () => finish(Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null);
+    video.onerror = () => finish(null);
+    video.src = src;
+  });
+}
+function referenceVideoSeconds(ids) {
+  let total = 0;
+  for (const id of new Set(ids || [])) {
+    const file = referenceFileById(id);
+    if (file?.kind !== 'video') continue;
+    const src = String(file.previewUrl || file.url || '');
+    if (!src) continue;
+    const known = referenceVideoSecondsBySource.get(src);
+    if (known === undefined) {
+      referenceVideoSecondsBySource.set(src, null);
+      readVideoSeconds(src).then(seconds => { referenceVideoSecondsBySource.set(src, seconds || 0); updateVideoCost(); });
+    }
+    total += Number(known) || 0;
+  }
+  return total > 0 ? Math.ceil(Math.round(total * 1000) / 1000) : 0;
+}
 function currentVideoQuoteInput() {
   const input = currentVideoFormInput();
   const referenceIds = currentVideoReferenceIds();
-  return input ? { ...input, referenceAssetIds:[], referenceCounts:referenceCountsForIds(referenceIds) } : null;
+  if (!input) return null;
+  const referenceCounts = referenceCountsForIds(referenceIds);
+  const referenceSeconds = referenceVideoBilledModelIds.has(input.modelId) && referenceCounts.video ? referenceVideoSeconds(referenceIds) : 0;
+  return { ...input, referenceAssetIds:[], referenceCounts, ...(referenceSeconds ? { referenceVideoSeconds:referenceSeconds } : {}) };
 }
 function updateVideoCost() {
   const cost = $('#videoCost'); const duration = $('#videoDuration'); if (!cost || !duration) return;
@@ -4958,7 +4993,7 @@ function updateVideoCost() {
   const sequence = ++videoQuoteSequence;
   const input = currentVideoQuoteInput();
   if (!input) { state.modelQuote = null; cost.textContent = '—'; return; }
-  const routed = ['wan-3.0','wan-3.0-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
+  const routed = ['wan-3.0','wan-3.0-value','happywan','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
   if (routed) {
     const signature = JSON.stringify(input);
     if (state.modelQuote?.signature === signature) { cost.textContent = creditText(state.modelQuote.credits); return; }
@@ -4973,7 +5008,9 @@ function updateVideoCost() {
 // Credits from the configured price list, the same prices the price cards show.
 function configuredVideoCredits(input) {
   const parameters = videoModelParameters(input.modelId, input.generationType); const selectedPricing = videoPricingFor(input.modelId, parameters, input.quality); const fixedPrice = selectedPricing?.unit === 'request' ? Number(selectedPricing.amount) / (selectedPricing.currency === 'credit' ? 1 : Number(state.pricing.yuanPerCredit || 0.1)) : null; const perSecondPrice = selectedPricing?.unit === 'second' ? Number(selectedPricing.amount) : null;
-  return fixedPrice ?? input.duration * (perSecondPrice ?? state.pricing.videoPerSecond);
+  const referenceSeconds = Number(input.referenceVideoSeconds) || 0;
+  if (fixedPrice !== null) return fixedPrice * (1 + referenceSeconds / Math.max(1, Number(input.duration) || 1));
+  return (input.duration + referenceSeconds) * (perSecondPrice ?? state.pricing.videoPerSecond);
 }
 $('#videoModel').onchange = () => {
   const hadFirstLast = state.videoGenerationType === 'FIRST&LAST';

@@ -25,6 +25,8 @@ export function createGenerationRouteHandler({
   validateReferenceAssets,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
+  billedReferenceVideoSeconds = async () => 0,
+  billsReferenceVideoSeconds = () => false,
   normalizeQuoteReferenceCounts,
   assertReferenceCountsWithinLimits,
   selectModelRoute,
@@ -122,6 +124,14 @@ export function createGenerationRouteHandler({
       tile: Boolean(input.tile), raw: Boolean(input.raw), draft: Boolean(input.draft),
     };
   }
+  // A quote may come before the reference videos are uploaded; the client then
+  // passes the length it read locally. Submissions always measure the files.
+  function quotedReferenceVideoSeconds(value) {
+    if (value === undefined || value === null || value === '') return 0;
+    const seconds = Number(value);
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds > 36_000) throw Object.assign(new Error('参考视频时长无效'), { statusCode:400 });
+    return Math.ceil(Math.round(seconds * 1000) / 1000);
+  }
   function isMidjourneyOutputChild(task) {
     return task?.modelId === midjourneyModelId && Number(task.midjourneyOutputIndex) > 0;
   }
@@ -152,8 +162,11 @@ export function createGenerationRouteHandler({
       : null;
     if (request.provider === 'route' && !route) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     if (route) {
-      const visiblePrice = modelRouteCharge(route, request.duration);
-      return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits:visiblePrice.total, yuan:visiblePrice.salePriceYuan, priceVersion:publicRoutePriceVersion(route) }), true;
+      const referenceVideoSeconds = !billsReferenceVideoSeconds(request.modelId) || !quotedReferenceCounts.video ? 0
+        : referenceAssetIds.length ? await billedReferenceVideoSeconds(user.id, request.modelId, referenceAssetIds, scope)
+        : quotedReferenceVideoSeconds(input.referenceVideoSeconds);
+      const visiblePrice = modelRouteCharge(route, request.duration, { referenceVideoSeconds });
+      return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits:visiblePrice.total, yuan:visiblePrice.salePriceYuan, ...(visiblePrice.referenceVideoSeconds ? { referenceVideoSeconds:visiblePrice.referenceVideoSeconds, referenceVideoCredits:visiblePrice.referenceVideoCredits } : {}), priceVersion:publicRoutePriceVersion(route) }), true;
     }
     const selectedPricing = request.pricingByQuality?.[request.quality] || request.pricing;
     const pricing = currentPricing();
@@ -366,6 +379,9 @@ export function createGenerationRouteHandler({
     const referenceAssetIds = deferredReferences ? [] : await validateReferenceAssets(user.id, input.referenceAssetIds, videoRequest?.referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
     const referenceCounts = deferredReferences ? suppliedReferenceCounts : referenceAssetCounts(user.id, referenceAssetIds, scope);
     assertReferenceCountsWithinLimits(referenceCounts, videoRequest?.referenceLimits);
+    const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;
+    if (referenceVideoBilled && deferredReferences) return sendJson(res, 409, { error:'请先添加完参考视频再生成' }), true;
+    const referenceVideoSeconds = referenceVideoBilled ? await billedReferenceVideoSeconds(user.id, videoRequest.modelId, referenceAssetIds, scope) : 0;
     if (referenceCounts.image && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
     const modelId = type === 'image' ? requestedImageModelId : videoRequest.modelId;
     if (!isModelEnabled(modelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
@@ -412,7 +428,7 @@ export function createGenerationRouteHandler({
       ? { ...pricingForTask, videoBillingUnit:videoBillingUnit(pricing, modelId), videoPerSecondMicro:creditsToMicro(modelPrice(pricing, modelId, videoRequest.quality, pricingForTask.videoPerSecondMicro / 1_000_000)) }
       : { ...pricingForTask, imagePerRequestMicro:creditsToMicro(modelPrice(pricing, modelId, (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准', pricingForTask.imagePerRequestMicro / 1_000_000)) };
     const pricingSnapshotValue = routeSelection
-      ? { version:pricing.version, contentType:type, ...modelRouteCharge(routeSelection, videoRequest.duration), routeId:routeSelection.id, routeVersion:routeSelection.version, upstreamModelId:routeSelection.upstreamModelId, markupPercent:20, priceVersion:publicRoutePriceVersion(routeSelection) }
+      ? { version:pricing.version, contentType:type, ...modelRouteCharge(routeSelection, videoRequest.duration, { referenceVideoSeconds }), routeId:routeSelection.id, routeVersion:routeSelection.version, upstreamModelId:routeSelection.upstreamModelId, markupPercent:20, priceVersion:publicRoutePriceVersion(routeSelection) }
       : pricingSnapshot(pricingForTask, type, type === 'video' ? duration : 1);
     if (routeSelection && input.expectedPriceVersion && input.expectedPriceVersion !== pricingSnapshotValue.priceVersion) return sendJson(res, 409, { error:'当前价格已变化，请刷新价格后重试', code:'PRICE_CHANGED', price:{ credits:pricingSnapshotValue.total, yuan:pricingSnapshotValue.total / 10, priceVersion:pricingSnapshotValue.priceVersion } }), true;
     const batchId = quantity > 1 ? randomId() : '';

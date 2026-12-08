@@ -35,7 +35,7 @@ import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, co
 import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
 import { normalizeMotionPlan, normalizeProductionScenes, productionQualitySummary, STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
 import { callLlm, isLlmConfigured, llmConfigFromEnv } from './lib/llm-client.mjs';
-import { buildVideoPayload, publicVideoCapabilities, VIDEO_MODEL_IDS, LEGACY_VIDEO_MODEL_IDS, MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY } from './lib/video-capabilities.mjs';
+import { buildVideoPayload, publicVideoCapabilities, billsReferenceVideoSeconds, VIDEO_MODEL_IDS, LEGACY_VIDEO_MODEL_IDS, MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY } from './lib/video-capabilities.mjs';
 import { createProviderAdapterRegistry } from './lib/provider-adapters.mjs';
 import { generationRequestFingerprint } from './lib/generation-service.mjs';
 import { createProjectService } from './services/projects.mjs';
@@ -689,7 +689,7 @@ function publicPlatformPrices(pricing, videoCapabilities) {
     dynamicByModel.set(item.modelId, group);
   }
   const seedanceIds = [VIDEO_MODEL_IDS.SEEDANCE_2_MINI, VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE, VIDEO_MODEL_IDS.SEEDANCE_2, VIDEO_MODEL_IDS.SEEDANCE_2_FAST, VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE, VIDEO_MODEL_IDS.SEEDANCE_25, VIDEO_MODEL_IDS.SEEDANCE_2_VALUE, VIDEO_MODEL_IDS.SEEDANCE_25_VALUE, VIDEO_MODEL_IDS.SEEDANCE_25_SLOW];
-  const modelOrder = { [VIDEO_MODEL_IDS.WAN_3]: 42, [VIDEO_MODEL_IDS.WAN_3_VALUE]: 43, [VIDEO_MODEL_IDS.KLING_4]: 44, [VIDEO_MODEL_IDS.SEEDANCE_2_MINI]: 32, [VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE]: 33, [VIDEO_MODEL_IDS.MINIMAX_H3_15S]: 10, [VIDEO_MODEL_IDS.GROK]: 20, [VIDEO_MODEL_IDS.SEEDANCE_2]: 30, [VIDEO_MODEL_IDS.SEEDANCE_25]: 40, [VIDEO_MODEL_IDS.SEEDANCE_2_FAST]: 50, [VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE]: 51, [VIDEO_MODEL_IDS.SEEDANCE_2_VALUE]: 31, [VIDEO_MODEL_IDS.SEEDANCE_25_VALUE]: 41, [VIDEO_MODEL_IDS.SEEDANCE_25_SLOW]: 40.5 };
+  const modelOrder = { [VIDEO_MODEL_IDS.WAN_3]: 42, [VIDEO_MODEL_IDS.WAN_3_VALUE]: 43, [VIDEO_MODEL_IDS.HAPPYWAN]: 43.5, [VIDEO_MODEL_IDS.KLING_4]: 44, [VIDEO_MODEL_IDS.SEEDANCE_2_MINI]: 32, [VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE]: 33, [VIDEO_MODEL_IDS.MINIMAX_H3_15S]: 10, [VIDEO_MODEL_IDS.GROK]: 20, [VIDEO_MODEL_IDS.SEEDANCE_2]: 30, [VIDEO_MODEL_IDS.SEEDANCE_25]: 40, [VIDEO_MODEL_IDS.SEEDANCE_2_FAST]: 50, [VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE]: 51, [VIDEO_MODEL_IDS.SEEDANCE_2_VALUE]: 31, [VIDEO_MODEL_IDS.SEEDANCE_25_VALUE]: 41, [VIDEO_MODEL_IDS.SEEDANCE_25_SLOW]: 40.5 };
   const models = [...(videoCapabilities.models || [])].sort((a, b) => (modelOrder[a.id] ?? 100) - (modelOrder[b.id] ?? 100));
   const items = [];
   for (const model of models) {
@@ -1599,7 +1599,7 @@ async function resolveImageRefs(userId, ids, task = {}) {
   });
 }
 async function resolveRefs(userId, ids, task = {}) {
-  const mixed = task.routeId || task.videoModelId === VIDEO_MODEL_IDS.WAN_3 || task.videoModelId === VIDEO_MODEL_IDS.WAN_3_VALUE || task.videoModelId === VIDEO_MODEL_IDS.KLING_4 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_SLOW || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE || task.videoModelId === VIDEO_MODEL_IDS.MINIMAX_H3 || task.provider === 'autodl';
+  const mixed = task.routeId || task.videoModelId === VIDEO_MODEL_IDS.WAN_3 || task.videoModelId === VIDEO_MODEL_IDS.WAN_3_VALUE || task.videoModelId === VIDEO_MODEL_IDS.HAPPYWAN || task.videoModelId === VIDEO_MODEL_IDS.KLING_4 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_SLOW || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE || task.videoModelId === VIDEO_MODEL_IDS.MINIMAX_H3 || task.provider === 'autodl';
   const scope = { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
   const refs = mixed ? { images: [], videos: [], audios: [] } : [];
   // Image references use the dedicated reference bucket; video and audio
@@ -1653,6 +1653,34 @@ async function validateReferenceAssets(userId, value, limits = null, { requireRe
     }
   }
   return ids;
+}
+// Reference videos are billed by their real length, read from our own copy of
+// the file, never from what the client says. A file's length does not change,
+// so one reading per stored file is enough.
+const referenceVideoDurationCache = new Map();
+async function referenceVideoDurationSeconds(userId, asset) {
+  const cacheKey = `${asset.id}:${asset.storageName || ''}:${asset.objectKey || ''}:${asset.size || ''}`;
+  if (referenceVideoDurationCache.has(cacheKey)) return referenceVideoDurationCache.get(cacheKey);
+  const permanentFile = asset.storageName ? path.join(assetFilesDir(userId), asset.storageName) : '';
+  const local = permanentFile && await fs.access(permanentFile).then(() => true).catch(() => false);
+  if (!local && !(asset.objectKey && r2Configured)) throw referenceNotReady(asset);
+  const source = local ? permanentFile : await signedAssetUrl(asset.objectKey, 600);
+  let seconds = null;
+  try { seconds = (await probeVideo(source)).durationSeconds; } catch (error) { console.warn('[reference-video] 时长读取失败', { assetId:asset.id, message:error.message }); }
+  if (!Number.isFinite(seconds) || seconds <= 0) throw Object.assign(new Error(`无法读取参考视频“${asset.name || '未命名文件'}”的时长，请换一个视频后重试`), { statusCode:400 });
+  if (referenceVideoDurationCache.size > 2000) referenceVideoDurationCache.delete(referenceVideoDurationCache.keys().next().value);
+  referenceVideoDurationCache.set(cacheKey, seconds);
+  return seconds;
+}
+async function billedReferenceVideoSeconds(userId, modelId, ids, scope = {}) {
+  if (!billsReferenceVideoSeconds(modelId)) return 0;
+  let total = 0;
+  for (const id of new Set(ids || [])) {
+    const asset = findAsset(userId, id, scope);
+    if (asset?.kind === 'video') total += await referenceVideoDurationSeconds(userId, asset);
+  }
+  // Round the combined length up to whole seconds, ignoring float noise.
+  return total > 0 ? Math.ceil(Math.round(total * 1000) / 1000) : 0;
 }
 function referenceAssetCounts(userId, ids, scope = {}) {
   const counts = { image: 0, video: 0, audio: 0 };
@@ -2967,6 +2995,8 @@ const generationRoute = createGenerationRouteHandler({
   validateReferenceAssets,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
+  billedReferenceVideoSeconds,
+  billsReferenceVideoSeconds,
   normalizeQuoteReferenceCounts,
   assertReferenceCountsWithinLimits,
   selectModelRoute,
