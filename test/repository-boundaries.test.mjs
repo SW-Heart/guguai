@@ -51,7 +51,7 @@ test('asset repository exposes a direct factory while the legacy store keeps its
 test('upload repository exposes a direct factory while the legacy store keeps its exports', () => {
   assert.equal(typeof createUploadRepository, 'function');
   for (const name of [
-    'createUploadIntent', 'findUploadIntent', 'countActiveUploadIntents', 'claimUploadIntent',
+    'createUploadIntent', 'findUploadIntent', 'countActiveUploadIntents', 'cancelUploadIntent', 'claimUploadIntent',
     'markUploadIntentFailed', 'completeUploadIntentWithAsset', 'expireUploadIntent',
     'expireUploadIntents', 'listRecoverableUploadIntents',
   ]) assert.equal(typeof store[name], 'function', `${name} should remain exported from lib/store.mjs`);

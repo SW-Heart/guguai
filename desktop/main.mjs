@@ -37,6 +37,7 @@ import { createIpcRegistrar, ipcId, ipcIdList, ipcRecord, ipcText } from './ipc/
 import { normalizeControlledUrl } from './remote-settings.mjs';
 import { installResponseHeaderGuard } from './response-headers.mjs';
 import { fetchWithTimeout } from './network.mjs';
+import { createConcurrencyLimit, uploadFailedMessage, uploadToCloud } from './cloud-upload.mjs';
 import { downloadUpdateToFile } from './update-download.mjs';
 import { runDesktopAction, sendToWindow } from './window-events.mjs';
 import { openWindowsUpdateInstaller } from './windows-update.mjs';
@@ -617,32 +618,9 @@ async function cloudRequest(pathname, options = {}) {
   } });
 }
 
-async function completeCloudUpload(uploadId) {
-  let response = await cloudRequest(`/api/files/uploads/${encodeURIComponent(uploadId)}/complete`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: '{}',
-  });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null);
-    throw new Error(detail?.error || `上传校验失败（${response.status}）`);
-  }
-  let result = await response.json();
-  if (response.status !== 202 && result.status !== 'verifying') return result;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, Math.min(1500, 300 * (attempt + 1))));
-    response = await cloudRequest(`/api/files/uploads/${encodeURIComponent(uploadId)}`);
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      throw new Error(`上传状态查询失败（${response.status}）`);
-    }
-    result = await response.json();
-    if (result.status === 'completed' && result.asset) return result.asset;
-    if (result.status === 'failed') throw new Error('文件验证失败，请重新选择文件');
-    if (result.status === 'expired') throw new Error('上传凭证已过期，请重新选择文件');
-  }
-  throw new Error('文件仍在验证中，请稍后重试');
-}
+// The server allows only a few unfinished uploads per account, so this
+// device sends at most two files at a time.
+const runCloudUpload = createConcurrencyLimit(2);
 
 async function syncLocalAsset({ assetId, uploadForReference = false }) {
   const targetWorkspace = workspace;
@@ -678,43 +656,23 @@ async function syncLocalAsset({ assetId, uploadForReference = false }) {
       return { ...asset, cloudAsset, url: localMediaUrl(asset.id), reused: true };
     }
     await verifyResponse.body?.cancel().catch(() => {});
-    if (verifyResponse.status !== 404) throw new Error(`云端素材校验失败（${verifyResponse.status}）`);
+    if (verifyResponse.status !== 404) {
+      console.warn('[media] 云端素材校验失败', { assetId: asset.id, status: verifyResponse.status });
+      throw new Error(uploadFailedMessage);
+    }
     assertActiveWorkspace(targetWorkspace, targetEpoch);
     asset.cloudAssetId = '';
     asset.remoteStatus = 'pending';
     upsertLocalAsset(asset);
   }
-  const initResponse = await cloudRequest('/api/files/uploads/init', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload });
-  if (!initResponse.ok) {
-    const detail = await initResponse.json().catch(() => ({}));
-    throw new Error(`上传初始化失败（${initResponse.status}）：${String(detail.error || '请稍后重试').slice(0, 300)}`);
-  }
-  const intent = await initResponse.json();
-  assertActiveWorkspace(targetWorkspace, targetEpoch);
-  if (intent.mode === 'reuse' && intent.asset) {
-    if (!uploadForReference) {
-      asset.cloudAssetId = intent.asset.id;
-      asset.remoteStatus = 'ready';
-      asset.localStatus = 'saved';
-      upsertLocalAsset(asset);
-    }
-    return { ...asset, cloudAsset: intent.asset, url: localMediaUrl(asset.id), reused: true };
-  }
-  if (String(intent.method || '').toUpperCase() !== 'PUT' || !intent.uploadUrl || !intent.uploadId) {
-    throw new Error('上传协议无效，仅支持 PUT');
-  }
-  assertActiveWorkspace(targetWorkspace, targetEpoch);
-  const storageResponse = await fetchWithTimeout((...args) => net.fetch(...args), intent.uploadUrl, {
-    timeoutMs: 300_000,
-    credentials: 'omit',
-    method: 'PUT',
-    headers: intent.headers || {},
+  const { asset: cloudAsset, reused } = await runCloudUpload(() => uploadToCloud({
+    payload,
     body: sourceBlob,
-  });
-  await storageResponse.body?.cancel().catch(() => {});
-  if (!storageResponse.ok) throw new Error(`云端上传失败（${storageResponse.status}）`);
-  const cloudAsset = await completeCloudUpload(intent.uploadId);
-  if (!cloudAsset?.id) throw new Error('云端素材记录创建失败');
+    request: cloudRequest,
+    put: (url, init) => fetchWithTimeout((...args) => net.fetch(...args), url, { ...init, timeoutMs: 300_000, credentials: 'omit' }),
+    checkActive: () => assertActiveWorkspace(targetWorkspace, targetEpoch),
+    log: (message, detail) => console.warn(`[media] ${message}`, { assetId: asset.id, ...detail }),
+  }));
   assertActiveWorkspace(targetWorkspace, targetEpoch);
   if (!uploadForReference) {
     asset.cloudAssetId = cloudAsset.id;
@@ -722,7 +680,7 @@ async function syncLocalAsset({ assetId, uploadForReference = false }) {
     asset.localStatus = 'saved';
     upsertLocalAsset(asset);
   }
-  return { ...asset, cloudAsset, url: localMediaUrl(asset.id), reused: false };
+  return { ...asset, cloudAsset, url: localMediaUrl(asset.id), reused };
 }
 
 async function downloadRemoteAssetInternal({ assetId, url, name, kind, mimeType }) {

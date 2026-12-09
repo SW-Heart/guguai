@@ -33,6 +33,7 @@ export function createFilesRouteHandler({
   uploadUrlExpiresSeconds,
   uploadInitRateAllowed,
   countActiveUploadIntents,
+  cancelUploadIntent,
   normalizeUploadMime,
   imageTypes,
   videoTypes,
@@ -161,7 +162,7 @@ export function createFilesRouteHandler({
       }
       // Reusing an existing file creates no upload, so only new uploads count toward the limits.
       if (!uploadInitRateAllowed(user.id)) { sendJson(res, 429, { error:'上传请求过于频繁，请稍后再试' }); return true; }
-      if (countActiveUploadIntents(user.id) >= uploadMaxPendingPerUser) { sendJson(res, 429, { error:'未完成上传数量过多，请先完成或稍后重试' }); return true; }
+      if (countActiveUploadIntents(user.id, now()) >= uploadMaxPendingPerUser) { sendJson(res, 429, { error:'未完成上传数量过多，请先完成或稍后重试' }); return true; }
       const uploadId = randomId();
       const assetId = randomId();
       const createdAt = now();
@@ -180,6 +181,22 @@ export function createFilesRouteHandler({
       if (!intent) { sendJson(res, 404, { error:'上传任务不存在' }); return true; }
       const asset = intent.status === 'completed' ? findAsset(user.id, intent.assetId, scope) : null;
       sendJson(res, 200, { uploadId:intent.id, assetId:intent.assetId, status:intent.status, expiresAt:intent.expiresAt, asset:asset ? publicAsset(asset) : null });
+      return true;
+    }
+    const uploadCancelMatch = url.pathname.match(/^\/api\/files\/uploads\/([\w-]+)\/cancel$/);
+    if (uploadCancelMatch && req.method === 'POST') {
+      const user = await requireUser(req, res); if (!user) return true;
+      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
+      const uploadId = uploadCancelMatch[1];
+      const cancelled = cancelUploadIntent(user.id, uploadId, now());
+      if (cancelled) {
+        await deleteObject(cancelled.temporaryObjectKey).catch(error => console.warn(`[upload] 清理已取消的 pending 失败 uploadId=${uploadId}`, error.message));
+        sendJson(res, 200, { uploadId, status:'cancelled' });
+        return true;
+      }
+      const current = findUploadIntent(user.id, uploadId);
+      if (!current) { sendJson(res, 404, { error:'上传任务不存在' }); return true; }
+      sendJson(res, 200, { uploadId, status:current.status });
       return true;
     }
     const uploadCompleteMatch = url.pathname.match(/^\/api\/files\/uploads\/([\w-]+)\/complete$/);

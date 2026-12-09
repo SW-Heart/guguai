@@ -126,11 +126,10 @@ async function startR2Stub() {
   return { server, objects, endpoint: `http://127.0.0.1:${server.address().port}` };
 }
 
-test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempotently', async t => {
+async function startUploadServer(t, { username, extraEnv = {} }) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'r2-upload-http-'));
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
-  const username = 'r2_upload_http_user';
   const password = 'r2-upload-http-password-123';
   const r2Stub = await startR2Stub();
 
@@ -138,7 +137,7 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
   openDatabase({ file: path.join(dataDir, 'studio.db') });
   const createdAt = new Date().toISOString();
   insertUser({
-    id: 'r2-upload-http-user',
+    id: `${username}-id`,
     username,
     role: 'user',
     status: 'active',
@@ -166,6 +165,7 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
       R2_BUCKET: 'test-private-media',
       R2_REGION: 'auto',
       UPLOAD_INIT_LIMIT_PER_MINUTE: '2',
+      ...extraEnv,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -184,6 +184,12 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
   });
   assert.equal(login.status, 200);
   const cookie = login.headers.get('set-cookie').split(';')[0];
+
+  return { base, cookie, r2Stub };
+}
+
+test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempotently', async t => {
+  const { base, cookie, r2Stub } = await startUploadServer(t, { username: 'r2_upload_http_user' });
 
   const configResponse = await fetch(`${base}/api/config`, { headers: { Cookie: cookie } });
   assert.equal(configResponse.status, 200);
@@ -286,4 +292,35 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
   });
   assert.equal(deletion.status, 200);
   assert.equal(r2Stub.objects.size, 0);
+});
+
+test('cancelling an unfinished upload frees its slot at once', async t => {
+  const { base, cookie, r2Stub } = await startUploadServer(t, { username: 'r2_upload_cancel_user', extraEnv: { UPLOAD_MAX_PENDING_PER_USER: '1', UPLOAD_INIT_LIMIT_PER_MINUTE: '10' } });
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('cancel-upload')]);
+  const init = sha256 => fetch(`${base}/api/files/uploads/init`, {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'sample.png', mimeType: 'image/png', size: png.length, sha256 }),
+  });
+  const cancel = uploadId => fetch(`${base}/api/files/uploads/${uploadId}/cancel`, { method: 'POST', headers: { Cookie: cookie } });
+
+  const first = await init('d'.repeat(64));
+  assert.equal(first.status, 201);
+  const firstIntent = await first.json();
+  // The file reached storage but the client gave up before confirming it.
+  assert.equal((await fetch(firstIntent.uploadUrl, { method: 'PUT', headers: firstIntent.headers, body: png })).status, 200);
+  assert.equal((await init('e'.repeat(64))).status, 429);
+
+  const cancelled = await cancel(firstIntent.uploadId);
+  assert.equal(cancelled.status, 200);
+  assert.equal((await cancelled.json()).status, 'cancelled');
+  assert.equal([...r2Stub.objects.keys()].some(value => value.includes('/pending/')), false);
+  const again = await cancel(firstIntent.uploadId);
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).status, 'failed');
+  const completeCancelled = await fetch(`${base}/api/files/uploads/${firstIntent.uploadId}/complete`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(completeCancelled.status, 422);
+
+  assert.equal((await init('e'.repeat(64))).status, 201);
+  assert.equal((await cancel('missing-upload')).status, 404);
 });

@@ -11,6 +11,7 @@ import {
   claimUploadIntent,
   completeUploadIntentWithAsset,
   countActiveUploadIntents,
+  cancelUploadIntent,
   createUploadIntent,
   expireUploadIntent,
   expireUploadIntents,
@@ -483,6 +484,8 @@ test('expired upload intents return object keys without a storage provider', () 
     updatedAt: createdAt,
   };
   createUploadIntent(intent);
+  // An expired upload can no longer finish, so it stops counting before the sweep runs.
+  assert.equal(countActiveUploadIntents(userId), 0);
   const expired = expireUploadIntents(new Date().toISOString());
   assert.deepEqual(expired, [{
     id: intent.id,
@@ -492,6 +495,36 @@ test('expired upload intents return object keys without a storage provider', () 
   }]);
   assert.equal(findUploadIntent(userId, intent.id).status, 'expired');
   assert.equal('storageProvider' in expired[0], false);
+});
+
+test('cancelling a pending upload frees its slot and only affects that user', () => {
+  const owner = makeUser('cancel_owner');
+  const other = makeUser('cancel_other');
+  const intent = {
+    id: randomUUID(),
+    userId: owner.id,
+    assetId: randomUUID(),
+    temporaryObjectKey: `model-studio/pending/${owner.id}/cancel.png`,
+    finalObjectKey: `model-studio/assets/${owner.id}/cancel.png`,
+    name: 'cancel.png',
+    kind: 'image',
+    mimeType: 'image/png',
+    expectedSize: 12,
+    status: 'pending',
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    createdAt: owner.createdAt,
+    updatedAt: owner.createdAt,
+  };
+  createUploadIntent(intent);
+  assert.equal(countActiveUploadIntents(owner.id), 1);
+  assert.equal(cancelUploadIntent(other.id, intent.id, new Date().toISOString()), null);
+  assert.equal(countActiveUploadIntents(owner.id), 1);
+  assert.deepEqual(cancelUploadIntent(owner.id, intent.id, new Date().toISOString()), { id: intent.id, userId: owner.id, temporaryObjectKey: intent.temporaryObjectKey });
+  assert.equal(countActiveUploadIntents(owner.id), 0);
+  const cancelled = findUploadIntent(owner.id, intent.id);
+  assert.equal(cancelled.status, 'failed');
+  assert.equal(cancelled.errorCode, 'UPLOAD_CANCELLED');
+  assert.equal(cancelUploadIntent(owner.id, intent.id, new Date().toISOString()), null);
 });
 
 test('targeted expiration cannot expire another user intent', () => {

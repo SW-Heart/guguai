@@ -79,10 +79,30 @@ export function createUploadRepository({ sql, tx, findAsset, saveAssetRecord } =
     return parseUploadIntentRow(uploadIntentRow(userId, id));
   }
 
-  function countActiveUploadIntents(userId) {
+  // A pending upload whose link has expired can no longer finish, so it stops
+  // counting at once instead of waiting for the periodic sweep.
+  function countActiveUploadIntents(userId, nowIso = new Date().toISOString()) {
     return sql(`
       SELECT COUNT(*) AS count FROM upload_intents
-      WHERE user_id = :userId AND status IN ('pending', 'verifying')`).get({ userId }).count;
+      WHERE user_id = :userId
+        AND (status = 'verifying' OR (status = 'pending' AND expires_at > :now))`).get({ userId, now: nowIso }).count;
+  }
+
+  // The client gave up before sending the file; free the slot right away.
+  function cancelUploadIntent(userId, id, nowIso) {
+    const row = sql(`
+      SELECT id, user_id AS userId, temporary_object_key AS temporaryObjectKey
+      FROM upload_intents
+      WHERE user_id = :userId AND id = :id AND status = 'pending'
+    `).get({ userId, id });
+    if (!row) return null;
+    const changed = sql(`
+      UPDATE upload_intents
+      SET status = 'failed', updated_at = :now, error_code = 'UPLOAD_CANCELLED',
+          doc_json = json_set(doc_json, '$.status', 'failed', '$.updatedAt', :now, '$.errorCode', 'UPLOAD_CANCELLED')
+      WHERE user_id = :userId AND id = :id AND status = 'pending'
+    `).run({ userId, id, now: nowIso }).changes;
+    return changed === 1 ? { ...row } : null;
   }
 
   function claimUploadIntent(userId, id, nowIso) {
@@ -186,6 +206,7 @@ export function createUploadRepository({ sql, tx, findAsset, saveAssetRecord } =
     createUploadIntent,
     findUploadIntent,
     countActiveUploadIntents,
+    cancelUploadIntent,
     claimUploadIntent,
     markUploadIntentFailed,
     completeUploadIntentWithAsset,

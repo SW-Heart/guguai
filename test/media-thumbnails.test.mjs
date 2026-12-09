@@ -114,9 +114,11 @@ test('desktop upload passes a file-backed Blob without reading the full source i
       fs:{ stat:fs.stat, readFile:() => { throw new Error('full-file buffering is forbidden'); } },
       libraryAsset:() => ({id:'a',name:'a.mp4',relativePath:'a.mp4',size:10,mimeType:'video/mp4'}),
       isInside:() => true, assertActiveWorkspace:() => {},
-      cloudRequest:async () => ({ok:true,json:async () => ({method:'PUT',uploadUrl:'https://storage.invalid/a',uploadId:'a'})}),
+      cloudRequest:async () => assert.fail('the upload module talks to the server'),
       fetchWithTimeout:async (_fetch, _url, options) => { body=options.body; return {ok:true}; },
-      completeCloudUpload:async () => ({id:'cloud-a'}), upsertLocalAsset:() => {}, localMediaUrl:() => 'gugu-media://asset/a',
+      runCloudUpload:task => task(),
+      uploadToCloud:async ({ body:source, put }) => { await put('https://storage.invalid/a', { method:'PUT', headers:{}, body:source }); return { asset:{id:'cloud-a'}, reused:false }; },
+      upsertLocalAsset:() => {}, localMediaUrl:() => 'gugu-media://asset/a',
     });
     vm.runInContext(main.slice(main.indexOf('async function syncLocalAsset('), main.indexOf('async function downloadRemoteAssetInternal(')), context);
     await context.syncLocalAsset({assetId:'a'});
