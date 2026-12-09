@@ -7,13 +7,16 @@ import { createModelRoute, ensureDefaultModelRoutes, listModelRoutes, modelRoute
 import { officialPriceDiscount } from '../public/state/official-model-prices.js';
 import { modelLogoUrl } from '../public/components/model-logo.js';
 import { defaultVideoDuration } from '../public/features/generation/video-defaults.js';
+import { isValueVideoTask, routedRetryWindowFor, valueRoutedRetryWindowMs } from '../services/generation-retry.mjs';
 
 const models = [
   { id:'seedance-2.5-flash', label:'Seedance 2.5 Flash', iconKey:'bytedance', logo:'bytedance-color' },
   { id:'magi-2', label:'MAGI 2', iconKey:'sandai', logo:'sandai' },
+  { id:'seedance-2.5-flash-value', label:'Seedance 2.5 Flash 特价', iconKey:'bytedance', logo:'bytedance-color' },
+  { id:'magi-2-value', label:'MAGI 2 特价', iconKey:'sandai', logo:'sandai' },
 ];
 
-test('Seedance 2.5 Flash and MAGI 2 use admin routes at 480p, 720p and 1080p', () => {
+test('Seedance 2.5 Flash, MAGI 2 and their special offers use admin routes at 480p, 720p and 1080p', () => {
   const originalKey = process.env.DIW_KEY;
   resetForTests();
   openDatabase({ file: ':memory:' });
@@ -63,4 +66,16 @@ test('price cards compare Seedance 2.5 Flash and MAGI 2 with their official pric
   assert.equal(magi.label, '5折');
   assert.match(magi.detail, /MAGI 2 官方美元价.*¥0\.57\/秒/);
   assert.equal(officialPriceDiscount('magi-2', row('1080p', 0.6)), null);
+  // Special offers compare against the same official price as the full model.
+  assert.equal(officialPriceDiscount('seedance-2.5-flash-value', row('720p', 0.495)).label, '5折');
+  assert.equal(officialPriceDiscount('seedance-2.5-flash-value', row('1080p', 0.1)), null);
+  assert.equal(officialPriceDiscount('magi-2-value', row('1080p', 0.285)).label, '5折');
+});
+
+test('special offers of Seedance 2.5 Flash and MAGI 2 keep trying channels as long as other offers', () => {
+  for (const videoModelId of ['seedance-2.5-flash-value', 'magi-2-value']) {
+    assert.equal(isValueVideoTask({ videoModelId }), true);
+    assert.equal(routedRetryWindowFor({ videoModelId }), valueRoutedRetryWindowMs);
+  }
+  for (const videoModelId of ['seedance-2.5-flash', 'magi-2']) assert.equal(isValueVideoTask({ videoModelId }), false);
 });

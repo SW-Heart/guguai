@@ -52,6 +52,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     'seedance-2.5-slow': 'Seedance 2.5 慢速',
     'seedance-2.5-flash': 'Seedance 2.5 Flash',
     'magi-2': 'MAGI 2',
+    'seedance-2.5-flash-value': 'Seedance 2.5 Flash 特价',
+    'magi-2-value': 'MAGI 2 特价',
     'minimax-h3-15s': 'Minimax H3',
   };
   const routeModelQualities = { 'seedance-2.5': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-slow': ['480p', '720p', '1080p', '4k'], 'seedance-2.0-fast': ['480p', '720p'], 'seedance-2.0-fast-value': ['480p', '720p'], 'minimax-h3-15s': ['480p', '768p', '1088p', '1440p'] };
@@ -2114,7 +2116,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   // 这样空分组（例如尚未配置的 1080p 线路池）也能稳定渲染“新增线路”和选路策略。
   function renderRoutePanel(data) {
     const root = $('#routePanel'); if (!root) return;
-    const families = ['wan-3.0', 'wan-3.0-value', 'happywan', 'kling-4.0', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'magi-2', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s'];
+    const families = ['wan-3.0', 'wan-3.0-value', 'happywan', 'kling-4.0', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'magi-2', 'magi-2-value', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s'];
     const normalizeModelId = id => /^seedance-?2\.0(?:[-_](?:text|img))$/.test(id) ? 'seedance-2.0' : id;
     const uniqueRoutes = new Map();
     const replacements = new Map();
@@ -2205,7 +2207,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       { name: 'credentialId', label: '渠道 / API Key', type: 'select', value: selectedChannel, options: channelDialogOptions(channels), required: true, help: '未配置 Key 的渠道保存后会显示“密钥异常”。', span: 'full' },
       { name: 'upstreamModelId', label: selectedModelId === 'minimax-h3-15s' ? '上游模型 ID（AutoDL 工作流 ID）' : '上游模型 ID', type: 'text', value: route?.upstreamModelId || '', placeholder: selectedModelId === 'minimax-h3-15s' ? '例如 minimax_h3_zm_u24' : ['wan-3.0', 'wan-3.0-value'].includes(selectedModelId) ? '例如 wd-wan-3.0-720p' : selectedModelId === 'kling-4.0' ? '例如 kling-4.0-720p' : '例如 seedance2.0-select-full-720p', required: true, help: selectedModelId === 'minimax-h3-15s' ? '填写 AutoDL 工作流 ID，需支持当前分辨率。' : '需与该渠道模型列表中的 ID 完全一致。', span: 'full' },
       { name: 'priority', label: '优先级', type: 'number', value: String(route?.priority || nextPriority), min: 1, max: 1000, step: 1, inputmode: 'numeric', required: true, help: '数字越小越优先；与已有线路相同时，原线路依次后移。' },
-      { name: 'durations', label: '可选时长（秒）', type: 'text', value: (route?.durations || (selectedModelId === 'minimax-h3-15s' ? Array.from({ length: 15 }, (_, index) => index + 1) : [['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-value', 'magi-2'].includes(selectedModelId) ? 30 : 15])).join(', '), placeholder: '例如 5, 10, 15', required: true, presets: [[4, 30], [4, 15]].map(([start, end]) => ({ label: `${start}–${end} 秒`, value: Array.from({ length: end - start + 1 }, (_, index) => start + index).join(', ') })), help: '填写整数秒，多个用逗号分隔，也可以点击快捷按钮填入。' },
+      { name: 'durations', label: '可选时长（秒）', type: 'text', value: (route?.durations || (selectedModelId === 'minimax-h3-15s' ? Array.from({ length: 15 }, (_, index) => index + 1) : [['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'seedance-2.5-value', 'magi-2', 'magi-2-value'].includes(selectedModelId) ? 30 : 15])).join(', '), placeholder: '例如 5, 10, 15', required: true, presets: [[4, 30], [4, 15]].map(([start, end]) => ({ label: `${start}–${end} 秒`, value: Array.from({ length: end - start + 1 }, (_, index) => start + index).join(', ') })), help: '填写整数秒，多个用逗号分隔，也可以点击快捷按钮填入。' },
       { name: 'aspectRatios', type: 'multiselect', label: '可选画面比例', value: route?.capabilities?.ratios || (selectedModelId === 'minimax-h3-15s' ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1']), options: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], span: 'full', help: '可选择多个画面比例。' },
       ...[['image', '图像'], ['video', '视频'], ['audio', '音频']].map(([kind, label]) => ({ name: `${kind}ReferenceCount`, label, group: 'referenceCounts', groupLabel: '参考素材数量', groupHelp: '0 表示不支持该类参考素材。', type: 'number', value: route?.capabilities?.[kind] ?? (['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-value'].includes(selectedModelId) ? (kind === 'image' ? 30 : 10) : selectedModelId === 'minimax-h3-15s' && kind === 'video' ? 0 : kind === 'image' ? 9 : 3), min: 0, step: 1, inputmode: 'numeric', required: true })),
       { name: 'textPlaceholderImage', type: 'checkbox', label: '文生视频自动补图', checked: Boolean(route?.textPlaceholderImage), help: '用于只支持图生视频的模型。开启后，没有参考图的请求会自动附带一张纯黑图片，让该线路也能处理文生视频。', span: 'full' },

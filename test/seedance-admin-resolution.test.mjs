@@ -52,8 +52,8 @@ test('historical route data renders only supported Seedance models and deduplica
     routeModelQualities: runInNewContext(`(${source.match(/const routeModelQualities = (.*);/)[1]})`),
     routeRowMarkup: (route, selected) => { rowIds.push([route.id, selected]); return ''; },
   });
-  assert.deepEqual([...root.innerHTML.matchAll(/data-route-filter="([^"]*)"/g)].map(match => match[1]), ['', 'wan-3.0', 'wan-3.0-value', 'happywan', 'kling-4.0', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'magi-2', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s']);
-  assert.ok(root.innerHTML.includes('全部 16'));
+  assert.deepEqual([...root.innerHTML.matchAll(/data-route-filter="([^"]*)"/g)].map(match => match[1]), ['', 'wan-3.0', 'wan-3.0-value', 'happywan', 'kling-4.0', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'magi-2', 'magi-2-value', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s']);
+  assert.ok(root.innerHTML.includes('全部 18'));
   assert.ok(!root.innerHTML.includes('seedance-2.0-img'));
   assert.ok(!root.innerHTML.includes('seedance-2.0-text'));
   assert.deepEqual(rowIds.map(([id]) => id), ['route-2', 'route-3', 'route-4']);
@@ -72,6 +72,6 @@ test('Seedance route forms no longer require a creation type', () => {
 
 test('admin HTML loads the updated model configuration script cache key', () => {
   const html = readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.match(html, /\/guguadmin\.js\?v=91\b/);
+  assert.match(html, /\/guguadmin\.js\?v=92\b/);
   assert.doesNotMatch(html, /\/guguadmin\.js\?v=26\b/);
 });

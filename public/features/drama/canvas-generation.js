@@ -1,6 +1,6 @@
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=2';
-import { modelLogoUrl } from '../../components/model-logo.js?v=16';
-import { defaultVideoDuration } from '../generation/video-defaults.js?v=8';
+import { modelLogoUrl } from '../../components/model-logo.js?v=17';
+import { defaultVideoDuration } from '../generation/video-defaults.js?v=9';
 import { replaceAssetMentions } from '../../video-prompt.js?v=6';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];
 const imageRatiosFor=modelId=>modelId==='gpt-image-2.6'?imageRatios.filter(ratio=>!['1:2','2:1'].includes(ratio)):imageRatios;

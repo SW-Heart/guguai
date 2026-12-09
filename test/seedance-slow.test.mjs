@@ -51,7 +51,7 @@ test('Seedance 2.5 慢速 tasks wait as long as value tasks', () => {
 test('admin and client list Seedance 2.5 慢速 as a routed model', () => {
   const admin = readFileSync(new URL('../public/guguadmin.js', import.meta.url), 'utf8');
   assert.match(admin, /'seedance-2\.5-slow': 'Seedance 2\.5 慢速'/);
-  assert.match(admin, /'seedance-2\.5', 'seedance-2\.5-slow', 'seedance-2\.5-flash', 'magi-2', 'seedance-2\.0-fast'/);
+  assert.match(admin, /'seedance-2\.5', 'seedance-2\.5-slow', 'seedance-2\.5-flash', 'seedance-2\.5-flash-value', 'magi-2', 'magi-2-value', 'seedance-2\.0-fast'/);
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.equal(app.match(/'seedance-2\.5-slow'/g).length, 2);
   assert.match(readFileSync(new URL('../public/drama-studio.js', import.meta.url), 'utf8'), /'seedance-2\.5-slow'/);
