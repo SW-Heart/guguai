@@ -9,6 +9,8 @@ const modelDurations = Object.freeze({
   'seedance-2.5-value': 30,
   'seedance-2.5': 30,
   'seedance-2.5-slow': 30,
+  'seedance-2.5-flash': 30,
+  'magi-2': 30,
 });
 
 export function defaultVideoDuration(modelId, durations = [], fallback = durations[0] || 0) {

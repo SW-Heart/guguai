@@ -17,7 +17,7 @@ const contrast = (a, b) => {
 
 test('every model brand has local light and dark assets with matching geometry and readable dark colors', () => {
   const urls = [...new Set(Object.values(modelLogoUrls))];
-  assert.equal(urls.length, 8);
+  assert.equal(urls.length, 9);
   for (const src of urls) {
     assert.match(src, /^\/icons\/models\/[\w-]+\.svg\?v=1$/);
     const path = src.split('?')[0].slice(1);
@@ -79,15 +79,15 @@ test('generator hover and selection override local light tokens and remain disti
 
 test('logo and parameter fixes reach all current versioned frontend entries', () => {
   const entries = [
-    ['index.html', ['/app.js?v=657', '/styles/theme.css?v=3']],
-    ['app.js', ['./components/model-logo.js?v=15', './drama-studio.js?v=329', './features/agent/workspace.js?v=196']],
-    ['drama-studio.js', ['./components/model-logo.js?v=15', './features/drama/director-workspace.js?v=220']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=220', './model-preference-picker.js?v=28']],
-    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=28', '../agent/model-preference-picker.js?v=28', '../../components/model-logo.js?v=15']],
-    ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=15']],
-    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=28']],
-    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=28', './canvas-generation-references.js?v=20']],
-    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=28', '../../components/model-logo.js?v=15']],
+    ['index.html', ['/app.js?v=658', '/styles/theme.css?v=3']],
+    ['app.js', ['./components/model-logo.js?v=16', './drama-studio.js?v=330', './features/agent/workspace.js?v=197']],
+    ['drama-studio.js', ['./components/model-logo.js?v=16', './features/drama/director-workspace.js?v=221']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=221', './model-preference-picker.js?v=29']],
+    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=29', '../agent/model-preference-picker.js?v=29', '../../components/model-logo.js?v=16']],
+    ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=16']],
+    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=29']],
+    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=29', './canvas-generation-references.js?v=21']],
+    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=29', '../../components/model-logo.js?v=16']],
   ];
   for (const [path, urls] of entries) for (const url of urls) assert.ok(read(path).includes(url), `${path}: ${url}`);
 });

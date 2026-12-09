@@ -6,9 +6,12 @@ const seedancePrices = Object.freeze({
   'seedance-2.0-mini': { '480p':0.23, '720p':0.50 },
   'seedance-2.0-fast': { '480p':0.37, '720p':0.80 },
   'seedance-2.5': { '480p':0.67, '720p':1.51, '1080p':3.74, '4k':6.03 },
+  // Checked 2026-12-08 on the same page. Volcengine sells Flash only at
+  // 480p and 720p, so 1080p has no official reference and shows no badge.
+  'seedance-2.5-flash': { '480p':0.44, '720p':0.99 },
 });
 // Seedance 2.5 4K official price (¥6.03/s) supplied by the user on 2026-12-03.
-const seedanceCheckedAt = (model, quality) => model === 'seedance-2.5' && quality === '4k' ? '2026-12-03' : '2026-10-10';
+const seedanceCheckedAt = (model, quality) => model === 'seedance-2.5-flash' ? '2026-12-08' : model === 'seedance-2.5' && quality === '4k' ? '2026-12-03' : '2026-10-10';
 const source = 'https://docs.volcengine.com/docs/ark/model-pricing?lang=zh';
 // Alibaba Cloud's Beijing list prices in CNY, excluding limited-time offers.
 // Checked 2026-10-27: https://help.aliyun.com/zh/model-studio/wan3-0-video
@@ -21,6 +24,12 @@ const wanReference = Object.freeze({
 const klingReference = Object.freeze({
   unit:'second', prices:{ '720p':1.11, '1080p':1.67 },
   label:'Kling 4.0 官方美元价（按 1 美元 ≈ 7.1 元折算）', source:'https://fal.ai/models/kling/v4/image-to-video', checkedAt:'2026-10-27',
+});
+// Sand AI lists MAGI 2 at $0.08/s and renders it only at 1080p; converted at
+// 7.1 CNY/USD like Kling. 480p and 720p have no official reference. Checked 2026-12-08.
+const magiReference = Object.freeze({
+  unit:'second', prices:{ '1080p':0.57 },
+  label:'MAGI 2 官方美元价（按 1 美元 ≈ 7.1 元折算）', source:'https://sand.ai/', checkedAt:'2026-12-08',
 });
 // Official reference prices supplied by the user on 2026-10-10.
 // H3 cards use the supplied MiniMax-H3-Max reference for matching resolutions.
@@ -44,7 +53,7 @@ export function requestPricePerSecond(row) {
 export function officialPriceDiscount(modelId, row) {
   const baseModel = { 'wan-3.0-value':'wan-3.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
-  const reference = baseModel === 'wan-3.0' ? wanReference : baseModel === 'kling-4.0' ? klingReference : suppliedPrices[baseModel];
+  const reference = baseModel === 'wan-3.0' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : suppliedPrices[baseModel];
   const officialYuan = reference ? reference.prices[quality] : seedancePrices[baseModel]?.[quality];
   const unit = reference?.unit || 'second';
   const perSecond = unit === 'second' ? requestPricePerSecond(row) : null;

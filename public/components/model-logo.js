@@ -1,6 +1,7 @@
 const files = Object.freeze({
   'wan-3.0': 'qwen-color', 'wan-3.0-value': 'qwen-color', 'happywan': 'qwen-color',
   'kling-4.0': 'kling-color',
+  'magi-2': 'sandai',
   'seedream-5.0': 'bytedance-color', 'seedream-5.5': 'bytedance-color',
   'nano-banana-2.1': 'gemini-color',
   'gpt-image-2': 'openai', 'gpt-image-2.5': 'openai', 'gpt-image-2.6': 'openai', midjourney: 'midjourney', grok: 'grok',
@@ -10,9 +11,9 @@ const files = Object.freeze({
   'seedance-2.0-fast-value': 'bytedance-color',
   'seedance-2.0-mini-value': 'bytedance-color',
   'seedance-2.0-mini': 'bytedance-color',
-  'seedance-2.0': 'bytedance-color', 'seedance-2.5': 'bytedance-color', 'seedance-2.5-slow': 'bytedance-color', 'seedance-2.0-fast': 'bytedance-color',
+  'seedance-2.0': 'bytedance-color', 'seedance-2.5': 'bytedance-color', 'seedance-2.5-slow': 'bytedance-color', 'seedance-2.5-flash': 'bytedance-color', 'seedance-2.0-fast': 'bytedance-color',
 });
-const iconKeys = Object.freeze({ wan: 'qwen-color', kling: 'kling-color', openai: 'openai', midjourney: 'midjourney', grok: 'grok', minimax: 'minimax-color', google: 'gemini-color', gemini: 'gemini-color', bytedance: 'bytedance-color' });
+const iconKeys = Object.freeze({ wan: 'qwen-color', kling: 'kling-color', openai: 'openai', midjourney: 'midjourney', grok: 'grok', minimax: 'minimax-color', google: 'gemini-color', gemini: 'gemini-color', bytedance: 'bytedance-color', sandai: 'sandai' });
 const url = file => `/icons/models/${file}.svg?v=1`;
 export const modelLogoUrls = Object.freeze(Object.fromEntries(Object.entries(files).map(([id, file]) => [id, url(file)])));
 export function modelLogoUrl(modelId, iconKey = '') {

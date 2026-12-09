@@ -148,5 +148,5 @@ test('every module shares the API wrapper that reacts to a short wallet', () => 
   assert.equal((app.match(/createApiClient\(/g) || []).length, 1, 'no second client bypasses the wrapper');
   assert.match(app, /onInsufficientCredits:message => creditShortage\.notify\(message\)/);
   assert.match(app, /features\/generation\/upscale-controller\.js\?v=3'/);
-  assert.match(html, /\/app\.js\?v=657"/);
+  assert.match(html, /\/app\.js\?v=658"/);
 });

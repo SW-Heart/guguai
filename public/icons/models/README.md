@@ -24,3 +24,9 @@ deep blue gradient stop for contrast while preserving its geometry.
 Text model marks (DeepSeek, Claude, Kimi, Zhipu) use the Lobe Icons MIT
 `*-color.svg` assets, preserving their original brand colors in both themes.
 The earlier monochrome files remain available for cached clients.
+
+MAGI 2 uses the Sand AI "S" mark taken from the official site favicon
+(https://sand.ai/migrated/assets/svg/favicon.svg), checked 2026-12-08. Lobe
+Icons has no Sand AI mark. The white rounded tile is removed so the mark sits
+on the surface like the other monochrome logos: #252a42 for light surfaces and
+#eceef6 in `sandai-dark.svg`, preserving the original geometry.

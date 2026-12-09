@@ -1,7 +1,7 @@
 import { createApiClient } from './api-client.js?v=4';
 import { initSiteInteractions } from './site-interactions.js?v=5';
-import { modelLogoUrl } from './components/model-logo.js?v=15';
-import { escapeHtml, formatDateTime, renderPriceCatalog } from './price-catalog.js?v=3';
+import { modelLogoUrl } from './components/model-logo.js?v=16';
+import { escapeHtml, formatDateTime, renderPriceCatalog } from './price-catalog.js?v=4';
 
 initSiteInteractions();
 
@@ -28,7 +28,7 @@ initSiteInteractions();
   // Homepage model families follow the live price list; the static list stays if it cannot load.
   const modelStrip = document.querySelector('[data-model-strip]');
   if (modelStrip) {
-    const families = [['bytedance', 'Seedance'], ['kling', 'Kling'], ['minimax', 'MiniMax'], ['openai', 'GPT Image'], ['midjourney', 'Midjourney'], ['qwen', 'Wan'], ['gemini', 'Nano Banana'], ['grok', 'Grok']];
+    const families = [['bytedance', 'Seedance'], ['kling', 'Kling'], ['sandai', 'MAGI'], ['minimax', 'MiniMax'], ['openai', 'GPT Image'], ['midjourney', 'Midjourney'], ['qwen', 'Wan'], ['gemini', 'Nano Banana'], ['grok', 'Grok']];
     api('/api/public/model-prices', { responseShape: data => Boolean(data && Array.isArray(data.models)) }).then(payload => {
       const logos = new Set(payload.models.map(model => modelLogoUrl(model.id)).filter(Boolean));
       const items = families.map(([key, name]) => [[...logos].find(logo => logo.includes(`/${key}`)), name]).filter(([logo]) => logo);
