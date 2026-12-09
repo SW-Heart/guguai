@@ -205,6 +205,21 @@ export function createApiPlatformRepository({ sql, tx, now = () => new Date().to
     });
     return { tasks:rows.slice(0, limit).map(taskFromRow), hasMore:rows.length > limit };
   }
+  // Every API task of one user across both kinds, newest first, for the
+  // console's task history. Deleted tasks stay out, like in /v1 listings.
+  function listConsoleTasks(userId, { kind = '', keyId = '', modelId = '', limit = 20, before = null } = {}) {
+    const where = ['user_id = :userId', 'deleted_at IS NULL'];
+    const params = { userId, limit:limit + 1 };
+    if (kind) { where.push('kind = :kind'); params.kind = kind; }
+    if (keyId) { where.push('key_id = :keyId'); params.keyId = keyId; }
+    if (modelId) { where.push('model_id = :modelId'); params.modelId = modelId; }
+    if (before) {
+      const anchor = sql('SELECT created_at, id FROM api_tasks WHERE id = :before AND user_id = :userId').get({ before, userId });
+      if (anchor) { where.push('(created_at < :anchorAt OR (created_at = :anchorAt AND id < :anchorId))'); params.anchorAt = anchor.created_at; params.anchorId = anchor.id; }
+    }
+    const rows = sql(`SELECT * FROM api_tasks WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT :limit`).all(params);
+    return { tasks:rows.slice(0, limit).map(taskFromRow), hasMore:rows.length > limit };
+  }
   // Credits currently spent by one key: every charge made through it, minus
   // generations whose charge was refunded after a failure.
   function keyUsageMicro(keyId) {
@@ -251,13 +266,34 @@ export function createApiPlatformRepository({ sql, tx, now = () => new Date().to
       FROM api_request_logs WHERE user_id = :userId AND created_at >= :since`).get({ userId, since });
     return { requests:row.requests, errors:row.errors, costMicro:row.costMicro };
   }
+  // Daily usage in China Standard Time, split by model and key. Requests and
+  // failures come from the request log; credits are what tasks actually cost
+  // after refunds, so a failed generation never counts as spending.
+  function usageBreakdown(userId, since) {
+    const day = column => `substr(datetime(${column}, '+8 hours'), 1, 10)`;
+    const requests = sql(`SELECT ${day('created_at')} AS day, COALESCE(model_id, '') AS modelId, COALESCE(key_id, '') AS keyId,
+        COUNT(*) AS requests, SUM(CASE WHEN status_code >= 400 THEN 1 ELSE 0 END) AS errors
+      FROM api_request_logs WHERE user_id = :userId AND created_at >= :since
+      GROUP BY day, modelId, keyId`).all({ userId, since });
+    const spending = sql(`SELECT ${day('t.created_at')} AS day, t.model_id AS modelId, t.key_id AS keyId,
+        COUNT(DISTINCT t.id) AS tasks,
+        COALESCE(SUM(CASE WHEN COALESCE(g.credit_status, '') != 'refunded' THEN g.credit_cost_micro ELSE 0 END), 0) AS costMicro
+      FROM api_tasks t, json_each(t.generation_ids) j
+      LEFT JOIN generations g ON g.id = j.value AND g.user_id = t.user_id
+      WHERE t.user_id = :userId AND t.created_at >= :since
+      GROUP BY day, t.model_id, t.key_id`).all({ userId, since });
+    return {
+      requests:requests.map(row => ({ day:row.day, modelId:row.modelId, keyId:row.keyId, requests:Number(row.requests), errors:Number(row.errors) })),
+      spending:spending.map(row => ({ day:row.day, modelId:row.modelId, keyId:row.keyId, tasks:Number(row.tasks), costMicro:Number(row.costMicro) })),
+    };
+  }
   function pruneLogs(before) {
     return sql('DELETE FROM api_request_logs WHERE created_at < :before').run({ before }).changes;
   }
 
   return Object.freeze({
     listKeys, findKey, findKeyByHash, createKey, updateKey, deleteKey, touchKey,
-    createTask, removeTask, findTask, findTaskByIdempotencyKey, markTaskDeleted, listTasks, keyUsageMicro, staleReferenceAssets,
-    insertLog, listLogs, usageSince, pruneLogs,
+    createTask, removeTask, findTask, findTaskByIdempotencyKey, markTaskDeleted, listTasks, listConsoleTasks, keyUsageMicro, staleReferenceAssets,
+    insertLog, listLogs, usageSince, usageBreakdown, pruneLogs,
   });
 }

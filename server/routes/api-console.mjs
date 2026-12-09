@@ -5,6 +5,9 @@ import { API_LOG_RETENTION_DAYS } from '../../repositories/api-platform.mjs';
 
 const credits = micro => Number((Number(micro || 0) / 1_000_000).toFixed(6));
 
+// Calendar day (YYYY-MM-DD) in China Standard Time.
+const shanghaiDay = value => new Date(new Date(value).getTime() + 8 * 3600_000).toISOString().slice(0, 10);
+
 function startOfToday() {
   const date = new Date();
   // Day boundaries follow China Standard Time, where all customers are.
@@ -21,6 +24,8 @@ export function createApiConsoleRoute({
   sendJson,
   walletOf,
   taskStatus,
+  consoleTask = () => null,
+  sendTaskContent = async () => false,
   now = () => new Date().toISOString(),
 } = {}) {
   function keyView(key) {
@@ -167,6 +172,83 @@ export function createApiConsoleRoute({
       });
       return true;
     }
+    if (url.pathname === '/api/console/usage' && req.method === 'GET') {
+      const days = [7, 14, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 30;
+      const todayStart = Date.parse(startOfToday());
+      const since = new Date(todayStart - (days - 1) * 86400_000).toISOString();
+      const dates = Array.from({ length:days }, (_, index) => shanghaiDay(Date.parse(since) + index * 86400_000));
+      const usage = repo.usageBreakdown(user.id, since);
+      const keyNames = new Map(repo.listKeys(user.id).map(key => [key.id, key.name]));
+      const empty = () => ({ requests:0, errors:0, tasks:0, costMicro:0 });
+      const byDay = new Map(dates.map(date => [date, empty()]));
+      const byModel = new Map();
+      const byKey = new Map();
+      const bucket = (map, id) => { if (!map.has(id)) map.set(id, empty()); return map.get(id); };
+      for (const row of usage.requests) {
+        for (const target of [byDay.get(row.day), row.modelId && bucket(byModel, row.modelId), row.keyId && bucket(byKey, row.keyId)]) {
+          if (!target) continue;
+          target.requests += row.requests;
+          target.errors += row.errors;
+        }
+      }
+      for (const row of usage.spending) {
+        for (const target of [byDay.get(row.day), bucket(byModel, row.modelId), bucket(byKey, row.keyId)]) {
+          if (!target) continue;
+          target.tasks += row.tasks;
+          target.costMicro += row.costMicro;
+        }
+      }
+      const view = item => ({ requests:item.requests, errors:item.errors, tasks:item.tasks, credits:credits(item.costMicro) });
+      const ranked = (map, label) => [...map.entries()].map(([id, item]) => ({ id, name:label(id), ...view(item) }))
+        .sort((a, b) => b.credits - a.credits || b.requests - a.requests);
+      const totals = [...byDay.values()].reduce((sum, item) => ({ requests:sum.requests + item.requests, errors:sum.errors + item.errors, tasks:sum.tasks + item.tasks, costMicro:sum.costMicro + item.costMicro }), empty());
+      sendJson(res, 200, {
+        days, from:dates[0], to:dates.at(-1),
+        totals:view(totals),
+        daily:dates.map(date => ({ date, ...view(byDay.get(date)) })),
+        models:ranked(byModel, id => id),
+        keys:ranked(byKey, id => keyNames.get(id) || '已删除的密钥'),
+      });
+      return true;
+    }
+
+    if (url.pathname === '/api/console/tasks' && req.method === 'GET') {
+      const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 20));
+      const kind = ['image', 'video'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : '';
+      const keys = new Map(repo.listKeys(user.id).map(key => [key.id, key.name]));
+      const page = repo.listConsoleTasks(user.id, {
+        kind, limit,
+        keyId:String(url.searchParams.get('key') || '').slice(0, 80),
+        modelId:String(url.searchParams.get('model') || '').slice(0, 80),
+        before:String(url.searchParams.get('before') || '').slice(0, 80) || null,
+      });
+      sendJson(res, 200, {
+        hasMore:page.hasMore,
+        nextCursor:page.hasMore ? page.tasks.at(-1)?.id || null : null,
+        tasks:page.tasks.map(task => ({ ...consoleTask(user.id, task), keyName:keys.get(task.keyId) || '已删除的密钥' })),
+      });
+      return true;
+    }
+    const taskMatch = url.pathname.match(/^\/api\/console\/tasks\/((?:img|video)_[a-f0-9]{8,64})(\/content)?$/);
+    if (taskMatch && req.method === 'GET') {
+      if (taskMatch[2]) {
+        const index = Number(url.searchParams.get('index') || 0);
+        if (!Number.isSafeInteger(index) || index < 0) { sendJson(res, 400, { error:'index 需为非负整数' }); return true; }
+        try { await sendTaskContent(res, user.id, taskMatch[1], index); }
+        catch (error) {
+          if (res.headersSent) { res.end(); return true; }
+          if (!error.status) throw error;
+          sendJson(res, error.status, { error:error.message });
+        }
+        return true;
+      }
+      const task = repo.findTask(user.id, taskMatch[1]);
+      if (!task) { sendJson(res, 404, { error:'任务不存在' }); return true; }
+      const keyName = repo.listKeys(user.id).find(key => key.id === task.keyId)?.name || '已删除的密钥';
+      sendJson(res, 200, { task:{ ...consoleTask(user.id, task), keyName } });
+      return true;
+    }
+
     sendJson(res, 404, { error:'接口不存在' });
     return true;
   };

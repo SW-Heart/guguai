@@ -549,5 +549,32 @@ export function createOpenAiCompatRoute({
     return { status:state.status, credits:state.credits, refunded:state.refunded };
   }
 
-  return Object.assign(handle, { sweepReferences, taskStatus });
+  // Console view of one task: the same state the API reports, plus which
+  // result files can still be opened.
+  function consoleTask(userId, task) {
+    const state = taskState(userId, task);
+    const completedAt = state.status === 'completed' ? state.finishedAt : null;
+    const outputs = task.generationIds.map((generationId, index) => {
+      const generation = state.completed.find(item => item.id === generationId);
+      return { index, ready:Boolean(generation?.assetId), mediaType:task.kind };
+    });
+    const expiresAt = completedAt ? new Date(Date.parse(completedAt) + RESULT_RETENTION_SECONDS * 1000).toISOString() : null;
+    return {
+      id:task.id, kind:task.kind, model:task.modelId, keyId:task.keyId, requestId:task.requestId,
+      status:state.status, progress:state.progress, credits:state.credits, refunded:state.refunded, error:state.error,
+      params:task.params, createdAt:task.createdAt, completedAt, expiresAt,
+      expired:Boolean(expiresAt && Date.parse(expiresAt) <= Date.now()),
+      outputs,
+    };
+  }
+
+  // Sends one result file to a signed-in console user. Errors carry the
+  // API's status code and message so the console can show them as they are.
+  async function sendTaskContent(res, userId, taskId, index) {
+    const task = repo.findTask(userId, taskId);
+    if (!task) throw new ApiError(404, '任务不存在', { code:'not_found' });
+    return sendContent(res, userId, task, index);
+  }
+
+  return Object.assign(handle, { sweepReferences, taskStatus, consoleTask, sendTaskContent });
 }

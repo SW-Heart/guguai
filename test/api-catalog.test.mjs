@@ -100,18 +100,33 @@ test('reference downloads refuse private networks and detect media by content', 
   assert.throws(() => decodeDataUrl(`data:image/png;base64,${Buffer.alloc(4096).toString('base64')}`, { maxBytes:1024 }), /MB/);
 });
 
-test('API console entry and marketing pages use current cache keys', async () => {
-  const { readFile, access } = await import('node:fs/promises');
-  const html = await readFile(new URL('../public/api-console.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('/api-console.js?v=1'));
-  assert.ok(html.includes('/api-console.css?v=2'));
-  assert.ok(html.includes('/marketing.css?v=22'));
-  for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`../public${match[1]}`, import.meta.url));
+test('API platform is a standalone front end with matching cache keys', async () => {
+  const { readFile, access, readdir } = await import('node:fs/promises');
+  const site = new URL('../api-site/', import.meta.url);
+  const html = await readFile(new URL('index.html', site), 'utf8');
+  assert.ok(html.includes('/js/app.js?v=1'));
+  assert.ok(html.includes('/styles/base.css?v=1'));
+  assert.ok(html.includes('/styles/console.css?v=1'));
+  assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
+  for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
+  // Every module imports its siblings with one cache key, so a browser never
+  // mixes a new entry with an old dependency (or loads a module twice).
+  const keys = new Map();
+  for (const file of await readdir(new URL('js/', site))) {
+    const source = await readFile(new URL(`js/${file}`, site), 'utf8');
+    for (const match of source.matchAll(/from '\.\/([\w-]+\.js)\?v=(\d+)'/g)) {
+      await access(new URL(`js/${match[1]}`, site));
+      if (keys.has(match[1])) assert.equal(keys.get(match[1]), match[2], `${match[1]} is imported with one cache key`);
+      keys.set(match[1], match[2]);
+    }
+  }
+  assert.equal(keys.get('core.js'), '1');
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /nav-api|api\.guguai\.xyz|使用 API/, `${page} has no API entry`);
   }
+  await assert.rejects(access(new URL('../public/api-console.html', import.meta.url)), 'the website no longer carries the API console');
 });
 
 test('cloud copies of API results follow the six-day retention', async () => {
@@ -128,4 +143,19 @@ test('Nano Banana API exposes and validates three resolution tiers', () => {
   assert.deepEqual(entry.parameters.find(p => p.name === 'quality').values, ['1k','2k','4k']);
   for (const quality of ['1K','2K','4K']) assert.deepEqual(normalizeImageRequest(entry, { prompt:'猫', size:'16:9', quality, n:2 }).input, { type:'image', modelId:'nano-banana-2.1', prompt:'猫', size:'16:9', quality:quality.toLowerCase(), quantity:2 });
   assert.throws(() => normalizeImageRequest(entry, { prompt:'猫', quality:'high' }), error => error.apiParam === 'quality');
+});
+
+test('Minimax API publishes the exact frame sizes and the client default duration', () => {
+  const durations = Array.from({ length:15 }, (_, index) => index + 1);
+  const minimaxMode = generationType => ({ generationType, aspectRatios:['16:9', '9:16'], durations, qualityOptions:['768p', '480p', '1088p', '1440p'], referenceLimits:{ image:9, video:0, audio:3, total:12 }, minImages:generationType === 'TEXT' ? 0 : 1, maxImages:generationType === 'TEXT' ? 0 : 9 });
+  const [minimax] = buildApiModelCatalog({ videoModels:[{ id:'minimax-h3-15s', label:'Minimax H3', availability:'available', enabled:true, modes:[minimaxMode('TEXT'), minimaxMode('REFERENCE')] }] });
+  assert.deepEqual(minimax.modes[0].sizes.map(item => item.size), ['1376x768', '768x1376', '864x480', '480x864', '1920x1088', '1088x1920', '2560x1440', '1440x2560']);
+  assert.equal(minimax.parameters.find(item => item.name === 'seconds').default, '5');
+  assert.equal(minimax.parameters.find(item => item.name === 'size').default, '1376x768');
+  const defaults = normalizeVideoRequest(minimax, { prompt:'海浪' });
+  assert.deepEqual([defaults.input.duration, defaults.input.quality, defaults.params.size], [5, '768p', '1376x768']);
+  const sharp = normalizeVideoRequest(minimax, { prompt:'海浪', size:'1440x2560', seconds:'15' });
+  assert.deepEqual([sharp.input.aspectRatio, sharp.input.quality, sharp.input.duration], ['9:16', '1440p', 15]);
+  assert.equal(normalizeVideoRequest(minimax, { prompt:'海浪', aspect_ratio:'16:9', resolution:'1088p' }).params.size, '1920x1088');
+  assert.throws(() => normalizeVideoRequest(minimax, { prompt:'海浪', size:'1366x768' }), error => error.apiParam === 'size');
 });

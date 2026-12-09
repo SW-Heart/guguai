@@ -40,6 +40,6 @@
 ## 前端线上缓存发布规则
 
 - 生产环境对带 `?v=` 的 `.js`、`.css` 资源使用长期 immutable 缓存；任何前端资源内容变更都必须同步递增对应缓存键。
-- 修改入口脚本或动态 import 的模块时，必须同时更新所有引用它的 HTML 入口和 import URL；重点核对 `index.html` 的 `app.js`、官网页面的 `marketing.js`、管理后台的 `guguadmin.js`，不能只更新被修改模块自身的版本号。
+- 修改入口脚本或动态 import 的模块时，必须同时更新所有引用它的 HTML 入口和 import URL；重点核对 `index.html` 的 `app.js`、官网页面的 `marketing.js`、管理后台的 `guguadmin.js`、API 开放平台 `api-site/index.html` 的 `js/app.js` 及其模块间 import，不能只更新被修改模块自身的版本号。
 - 本地开发通常返回 `no-cache`，本地测试通过不代表线上缓存链路正确。推送前必须用 `rg` 全量检查旧缓存键，确认 HTML、入口脚本和动态 import 的版本一致；部署后还要核对实际请求 URL 已使用新 `?v=`，必要时清理 CDN/反向代理缓存。
 - 缓存键回归测试必须覆盖每个本次变更的版本化入口；发现“新版 HTML + 旧版 JS”错配时，优先按缓存键问题排查，禁止把它当成客户端安装包版本问题。

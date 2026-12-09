@@ -3074,7 +3074,18 @@ const apiSiteHosts = new Set(String(process.env.API_SITE_HOSTS || 'api.guguai.xy
 const apiSitePort = process.env.API_SITE_PORT !== undefined && process.env.API_SITE_PORT !== ''
   ? Number(process.env.API_SITE_PORT) || 0
   : process.env.NODE_ENV === 'production' ? 0 : port + 1;
-const apiConsolePages = new Set(['/', '/models', '/keys', '/logs', '/docs', '/billing']);
+// The API platform is its own front end (api-site/), served only on the API
+// host; the website's public/ files are never reachable there, and the
+// platform's files are never reachable on the website.
+const apiSiteDir = path.join(here, 'api-site');
+async function serveApiSite(req, res, url) {
+  if (!['GET', 'HEAD'].includes(req.method)) return sendJson(res, 405, { error:'不支持的请求方式' });
+  const pathname = url.pathname.replace(/(.)\/+$/, '$1');
+  // Page routes have no file extension; the platform's router decides what
+  // they show, including its own "page not found" view.
+  const file = /\.[a-z0-9]+$/i.test(pathname) ? pathname : '/index.html';
+  return await serveStatic(res, file, req, { publicDir:apiSiteDir, appOnly:false, sendJson });
+}
 function isApiSiteRequest(req) {
   if (apiSitePort && req.socket?.localPort === apiSitePort) return true;
   const host = String(req.headers.host || '').trim().toLowerCase();
@@ -3142,6 +3153,8 @@ const apiConsoleRoute = createApiConsoleRoute({
   sendJson,
   walletOf,
   taskStatus:openAiRoute.taskStatus,
+  consoleTask:openAiRoute.consoleTask,
+  sendTaskContent:openAiRoute.sendTaskContent,
   now,
 });
 let apiPlatformSweeper = null;
@@ -3319,9 +3332,9 @@ const server = http.createServer(async (req, res) => {
       return sendText(res, 503, apiPausedMessage);
     }
     if (isApiSiteRequest(req)) {
-      if (url.pathname.startsWith('/api/') && !apiSiteApiAllowed(url.pathname)) return sendJson(res, 404, { error: '接口不存在' });
+      if (!url.pathname.startsWith('/api/')) return await serveApiSite(req, res, url);
+      if (!apiSiteApiAllowed(url.pathname)) return sendJson(res, 404, { error: '接口不存在' });
       if (await apiConsoleRoute(req, res, url)) return;
-      if (apiConsolePages.has(url.pathname.replace(/(.)\/+$/, '$1')) && req.method === 'GET') return await serveStatic(res, '/api-console.html', req, { publicDir, appOnly:false, sendJson });
     }
     if (url.pathname.startsWith('/api/admin/')) return await handleAdminRequest(req, res, { generationControl:generationAdminControl });
     // 前端错误上报不要求登录，网页端和客户端都会调用，因此放在客户端限定检查之前。

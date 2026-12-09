@@ -134,14 +134,25 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
     localSite = await rawRequest(`http://127.0.0.1:${apiSitePort}`, '/keys', { host:`localhost:${apiSitePort}` }).catch(() => null);
     if (!localSite) await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.match(localSite.body, /<title>GuGu AI API<\/title>/, 'the local API port serves the console without a domain');
+  assert.match(localSite.body, /<title>GuGu AI 开放平台<\/title>/, 'the local API port serves the console without a domain');
   const mainHome = await rawRequest(base, '/', { host:`localhost:${port}` });
-  assert.doesNotMatch(mainHome.body, /<title>GuGu AI API<\/title>/);
+  assert.doesNotMatch(mainHome.body, /<title>GuGu AI 开放平台<\/title>/);
 
   const page = await call('GET', '/');
   assert.equal(page.status, 200);
-  assert.match(page.body, /<title>GuGu AI API<\/title>/);
+  assert.match(page.body, /<title>GuGu AI 开放平台<\/title>/);
   assert.equal((await call('GET', '/api/generations')).status, 404, 'creator workspace APIs stay off the API site');
+  // The platform is its own front end: website pages and files never show
+  // up on the API host, and platform files never show up on the website.
+  for (const pathname of ['/tasks', '/usage', '/pricing', '/help']) {
+    const view = await call('GET', pathname);
+    assert.equal(view.status, 200, pathname);
+    assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
+  }
+  assert.equal((await call('GET', '/styles/console.css?v=1')).status, 200);
+  for (const pathname of ['/marketing.css', '/home.html', '/app.js', '/guguadmin.html']) assert.equal((await call('GET', pathname)).status, 404, `${pathname} is a website file`);
+  for (const pathname of ['/styles/console.css', '/js/app.js', '/api-console.html']) assert.equal((await rawRequest(base, pathname, { host:`localhost:${port}` })).status, 404, `${pathname} is not served by the website`);
+  assert.notEqual((await rawRequest(base, '/api/console/overview', { host:`localhost:${port}` })).status, 200, 'console APIs stay on the API host');
 
   const catalog = await call('GET', '/api/public/api-models');
   assert.equal(catalog.status, 200);
@@ -268,6 +279,32 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const overview = await call('GET', '/api/console/overview');
   assert.equal(overview.status, 200, JSON.stringify(overview.body));
   assert.equal(overview.body.keys.active, 1);
+
+  const taskList = await call('GET', '/api/console/tasks');
+  assert.equal(taskList.status, 200, JSON.stringify(taskList.body));
+  const consoleTask = taskList.body.tasks.find(item => item.id === task.body.id);
+  assert.ok(consoleTask, 'API tasks appear in the console');
+  assert.equal(consoleTask.status, 'completed');
+  assert.equal(consoleTask.keyName, '生产环境');
+  assert.deepEqual(consoleTask.outputs, [{ index:0, ready:true, mediaType:'image' }]);
+  assert.equal((await call('GET', '/api/console/tasks?kind=video')).body.tasks.length, 0);
+  assert.equal((await call('GET', `/api/console/tasks/${task.body.id}`)).body.task.model, 'gpt-image-2');
+  const consoleContent = await call('GET', `/api/console/tasks/${task.body.id}/content?index=0`);
+  assert.ok([200, 302].includes(consoleContent.status), 'results open with the console session');
+  assert.equal((await call('GET', `/api/console/tasks/${task.body.id}/content?index=3`)).status, 400);
+  assert.equal((await call('GET', '/api/console/tasks/img_0000000000000000')).status, 404);
+
+  const usage = await call('GET', '/api/console/usage?days=7');
+  assert.equal(usage.status, 200, JSON.stringify(usage.body));
+  assert.equal(usage.body.daily.length, 7);
+  assert.equal(usage.body.totals.credits, finished.credits, 'usage counts what was actually spent');
+  assert.equal(usage.body.totals.tasks, 1);
+  assert.ok(usage.body.totals.errors > 0, 'failed requests are counted');
+  assert.equal(usage.body.daily.at(-1).credits, finished.credits, 'today carries today\'s spending');
+  assert.equal(usage.body.models[0].id, 'gpt-image-2', 'models rank by spending');
+  assert.equal(usage.body.models[0].credits, finished.credits);
+  assert.ok(usage.body.models.some(row => row.id === 'no-such-model' && row.errors > 0 && row.credits === 0), 'failed calls count under the model they named');
+  assert.ok(usage.body.keys.some(row => row.name === '生产环境' && row.credits === finished.credits));
 
   const desktopList = await rawRequest(base, '/api/generations?limit=50', { host:`localhost:${port}`, headers:{ Cookie:cookie, 'X-GuGu-Desktop':'1', 'X-GuGu-Device-Id':'desktop-device-1', 'X-GuGu-Workspace-Id':'desktop-workspace-1' } });
   assert.equal(desktopList.status, 200, desktopList.body);

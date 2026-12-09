@@ -1,4 +1,5 @@
 import { minimaxH3SubmitModel } from './minimax-h3.mjs';
+import { MINIMAX_H3_DIMENSIONS } from '../lib/video-capabilities.mjs';
 
 export function createAutodlProvider({
   baseUrl,
@@ -54,9 +55,9 @@ export function createAutodlProvider({
   function autodlResolution(task, textOnly) {
     const quality = task.quality || '768p';
     const portrait = task.aspectRatio === '9:16';
-    const sizes = { '480p': ['480*864', '864*480'], '768p': ['768*1376', '1376*768'], '1088p': ['1088*1920', '1920*1088'], '1440p': ['1440*2560', '2560*1440'] };
-    const size = textOnly || ['1088p', '1440p'].includes(quality) ? sizes[quality] : null;
-    return `${quality}${portrait ? '竖' : '横'}${size ? `(${portrait ? size[0] : size[1]})` : ''}`;
+    const frame = MINIMAX_H3_DIMENSIONS[quality]?.[portrait ? '9:16' : '16:9'];
+    const size = frame && (textOnly || ['1088p', '1440p'].includes(quality)) ? frame.replace('x', '*') : null;
+    return `${quality}${portrait ? '竖' : '横'}${size ? `(${size})` : ''}`;
   }
   function defaultPayload(task, refs) {
     const groups = Array.isArray(refs) ? { images: refs, audios: [] } : (refs || { images: [], audios: [] });
