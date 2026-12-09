@@ -32,6 +32,7 @@ export function createFilesRouteHandler({
   uploadIntentExpiresSeconds,
   uploadUrlExpiresSeconds,
   uploadInitRateAllowed,
+  uploadInitRetryAfterSeconds,
   countActiveUploadIntents,
   cancelUploadIntent,
   normalizeUploadMime,
@@ -161,8 +162,9 @@ export function createFilesRouteHandler({
         if (existingAsset && existingAsset.kind === uploadKind(mimeType)) { sendJson(res, 200, { mode:'reuse', asset:publicAsset(existingAsset), sha256:suppliedHash }); return true; }
       }
       // Reusing an existing file creates no upload, so only new uploads count toward the limits.
-      if (!uploadInitRateAllowed(user.id)) { sendJson(res, 429, { error:'上传请求过于频繁，请稍后再试' }); return true; }
-      if (countActiveUploadIntents(user.id, now()) >= uploadMaxPendingPerUser) { sendJson(res, 429, { error:'未完成上传数量过多，请先完成或稍后重试' }); return true; }
+      // A request turned away because earlier uploads are unfinished must not use up the per-minute allowance.
+      if (countActiveUploadIntents(user.id, now()) >= uploadMaxPendingPerUser) { sendJson(res, 429, { error:'正在上传的素材较多，请稍后重试' }, { 'Retry-After':'3' }); return true; }
+      if (!uploadInitRateAllowed(user.id)) { sendJson(res, 429, { error:'上传请求过于频繁，请稍后再试' }, { 'Retry-After':String(uploadInitRetryAfterSeconds(user.id)) }); return true; }
       const uploadId = randomId();
       const assetId = randomId();
       const createdAt = now();

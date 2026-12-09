@@ -244,7 +244,9 @@ const assetUrlExpiresSeconds = Math.max(60, Number(process.env.R2_ASSET_URL_EXPI
 const modelInputUrlExpiresSeconds = Math.max(60, Number(process.env.R2_MODEL_INPUT_URL_EXPIRES_SECONDS || 7200));
 const assetPreviewCacheSeconds = Math.max(30, Math.min(300, assetUrlExpiresSeconds - 30));
 const uploadMaxPendingPerUser = Math.max(1, Number(process.env.UPLOAD_MAX_PENDING_PER_USER || 3));
-const uploadInitLimitPerMinute = Math.max(1, Number(process.env.UPLOAD_INIT_LIMIT_PER_MINUTE || 10));
+// Only guards against runaway clients: a single generation can carry dozens of
+// references, and the unfinished-upload cap already bounds concurrency.
+const uploadInitLimitPerMinute = Math.max(1, Number(process.env.UPLOAD_INIT_LIMIT_PER_MINUTE || 60));
 const uploadInitAttempts = new Map();
 // 诊断日志上传是人工触发的排查动作，一小时几次足够，限流只为挡住异常重试。
 const supportLogWindowMs = 60 * 60_000;
@@ -1401,6 +1403,11 @@ function uploadInitRateAllowed(userId, timestamp = Date.now()) {
   if (current.count >= uploadInitLimitPerMinute) return false;
   current.count += 1;
   return true;
+}
+function uploadInitRetryAfterSeconds(userId, timestamp = Date.now()) {
+  const current = uploadInitAttempts.get(String(userId));
+  if (!current) return 1;
+  return Math.max(1, Math.ceil((current.startedAt + 60_000 - timestamp) / 1000));
 }
 function supportLogRateAllowed(userId, timestamp = Date.now()) {
   const key = String(userId);
@@ -2913,6 +2920,7 @@ const filesRoute = createFilesRouteHandler({
   directUploadEnabled,
   r2Configured,
   uploadInitRateAllowed,
+  uploadInitRetryAfterSeconds,
   uploadMaxPendingPerUser,
   uploadIntentExpiresSeconds,
   uploadUrlExpiresSeconds,

@@ -124,3 +124,32 @@ test('image generation refuses references of 10 MB or more before charging, from
   assert.match(routes, /validateReferenceAssets\(user\.id, input\.referenceAssetIds, videoRequest\?\.referenceLimits, \{ scope, \.\.\.\(type === 'image' \? \{ maxImageBytes:maxImageGenerationReferenceBytes \} : \{\}\) \}\)/);
   assert.ok(routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes') < routes.indexOf('chargeGenerationBatchMicro(', routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes')));
 });
+
+test('ten references upload two at a time, keep their order, and stop starting new uploads after a failure', async () => {
+  const source = frontend.slice(frontend.indexOf('async function resolveReferenceAssetIds('), frontend.indexOf('function referenceCountsForIds(', frontend.indexOf('async function resolveReferenceAssetIds(')));
+  let active = 0, peak = 0;
+  const started = [];
+  const context = vm.createContext({
+    state:{ files:[] }, pendingReferenceJob:id => ({ id }),
+    uploadPendingReferenceJob:async job => {
+      started.push(job.id);
+      active += 1; peak = Math.max(peak, active);
+      // Later references finish first, so order must come from the slot, not completion.
+      await new Promise(resolve => setTimeout(resolve, 20 - Number(job.id.split('-')[1])));
+      active -= 1;
+      if (job.id === 'local-bad') throw new Error('参考素材上传失败，请重新上传后再试');
+      return { id:job.id.replace('local', 'cloud') };
+    },
+    replacePendingReferenceId:() => {}, isRemoteReferenceReady:() => false, needsReferenceUpload:() => false,
+    renderReferences:() => {}, setTimeout,
+  });
+  vm.runInContext(source, context);
+  const ids = Array.from({ length:10 }, (_, index) => `local-${index}`);
+  assert.deepEqual(Array.from(await context.resolveReferenceAssetIds(ids)), ids.map(id => id.replace('local', 'cloud')));
+  assert.equal(peak, 2);
+
+  started.length = 0;
+  await assert.rejects(context.resolveReferenceAssetIds(['local-bad', 'local-1', 'local-2', 'local-3', 'local-4']), /上传失败/);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(started.length < 5, `started ${started.join(',')}`);
+});

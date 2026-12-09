@@ -44,16 +44,28 @@ async function send(run, step) {
   }
 }
 
-async function initUpload({ request, payload, sleep, log, slotWaitsMs }) {
+// How long to wait before asking again: the server's Retry-After when given,
+// otherwise a growing pause.
+export function uploadWaitMs(response, wait, fallbackMs = [2000, 5000, 10000, 20000]) {
+  const seconds = Number(response.headers?.get?.('Retry-After'));
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(60, seconds) * 1000;
+  return fallbackMs[Math.min(wait, fallbackMs.length - 1)];
+}
+
+async function initUpload({ request, payload, sleep, log, waitBudgetMs }) {
+  let waited = 0;
   for (let wait = 0; ; wait += 1) {
     const response = await send(() => request('/api/files/uploads/init', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:payload }), 'init');
     if (response.ok) return response.json();
     const message = await readError(response);
     if (response.status === 429) {
-      // Earlier uploads are still finishing; wait for a free slot.
-      if (wait >= slotWaitsMs.length) throw new UploadError(uploadBusyMessage, { detail:`init 429: ${message}` });
-      log('upload slot busy', { status:429, wait:slotWaitsMs[wait] });
-      await sleep(slotWaitsMs[wait]);
+      // Earlier uploads are still finishing or the per-minute allowance is used
+      // up; both clear by themselves, so wait instead of failing.
+      const delay = uploadWaitMs(response, wait);
+      if (waited + delay > waitBudgetMs) throw new UploadError(uploadBusyMessage, { detail:`init 429 after ${waited}ms: ${message}` });
+      log('upload slot busy', { status:429, wait:delay });
+      await sleep(delay);
+      waited += delay;
       continue;
     }
     // Size, type and sign-in problems come back with wording meant for the user.
@@ -106,13 +118,13 @@ async function releaseUpload(request, uploadId, log) {
 export async function uploadToCloud({
   payload, body, request, put,
   checkActive = () => {}, sleep = defaultSleep, log = () => {},
-  retryDelaysMs = [1500, 4000], slotWaitsMs = [2000, 5000, 10000, 20000],
+  retryDelaysMs = [1500, 4000], waitBudgetMs = 180_000,
 }) {
   for (let attempt = 0; ; attempt += 1) {
     let uploadId = '';
     let confirmed = false;
     try {
-      const intent = await initUpload({ request, payload, sleep, log, slotWaitsMs });
+      const intent = await initUpload({ request, payload, sleep, log, waitBudgetMs });
       checkActive();
       if (intent.mode === 'reuse' && intent.asset) return { asset:intent.asset, reused:true };
       if (String(intent.method || '').toUpperCase() !== 'PUT' || !intent.uploadUrl || !intent.uploadId) {

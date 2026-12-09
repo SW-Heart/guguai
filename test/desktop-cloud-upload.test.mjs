@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createConcurrencyLimit, uploadBusyMessage, uploadFailedMessage, uploadToCloud } from '../desktop/cloud-upload.mjs';
+import { createConcurrencyLimit, uploadBusyMessage, uploadFailedMessage, uploadToCloud, uploadWaitMs } from '../desktop/cloud-upload.mjs';
 
-const json = (status, body) => new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json' } });
+const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers:{ 'Content-Type':'application/json', ...headers } });
 const intent = id => ({ uploadId:id, assetId:`asset-${id}`, method:'PUT', uploadUrl:`https://storage.test/${id}`, headers:{ 'Content-Type':'image/png' } });
 
 // A fake server: `init` answers come from a queue, everything else is recorded.
@@ -61,9 +61,27 @@ test('a full upload queue on the server is waited out quietly', async () => {
   assert.deepEqual(waits, [2000, 5000]);
 });
 
-test('a queue that stays full ends with a short message instead of a status code', async () => {
-  const server = fakeServer({ inits:Array.from({ length:5 }, () => json(429, { error:'未完成上传数量过多，请先完成或稍后重试' })) });
-  await assert.rejects(uploadToCloud({ ...base, request:server.request, put:async () => assert.fail('no transfer') }), { message:uploadBusyMessage });
+test('the server Retry-After decides how long to wait, so a used-up minute allowance still succeeds', async () => {
+  const limited = () => json(429, { error:'上传请求过于频繁，请稍后再试' }, { 'Retry-After':'48' });
+  const server = fakeServer({ inits:[limited(), json(201, intent('later'))] });
+  const waits = [];
+  const result = await uploadToCloud({ ...base, request:server.request, put:async () => new Response(null, { status:200 }), sleep:async ms => { waits.push(ms); } });
+  assert.equal(result.asset.id, 'asset-later');
+  assert.deepEqual(waits, [48000]);
+});
+
+test('waiting stops after the budget with a short message instead of a status code', async () => {
+  const server = fakeServer({ inits:Array.from({ length:20 }, () => json(429, { error:'正在上传的素材较多，请稍后重试' }, { 'Retry-After':'3' })) });
+  const waits = [];
+  await assert.rejects(uploadToCloud({ ...base, request:server.request, put:async () => assert.fail('no transfer'), sleep:async ms => { waits.push(ms); }, waitBudgetMs:10_000 }), { message:uploadBusyMessage });
+  assert.deepEqual(waits, [3000, 3000, 3000]);
+});
+
+test('wait time honours Retry-After, caps it, and falls back to a growing pause', () => {
+  assert.equal(uploadWaitMs(json(429, {}, { 'Retry-After':'7' }), 0), 7000);
+  assert.equal(uploadWaitMs(json(429, {}, { 'Retry-After':'600' }), 0), 60000);
+  assert.equal(uploadWaitMs(json(429, {}), 0), 2000);
+  assert.equal(uploadWaitMs(json(429, {}), 9), 20000);
 });
 
 test('a file the server refuses is not retried and keeps the server wording', async () => {

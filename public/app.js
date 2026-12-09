@@ -4603,11 +4603,12 @@ async function uploadPendingReferenceJob(job) {
     return file;
   });
 }
+// Two references upload at a time and keep their original order; after a
+// failure no further uploads start.
 async function resolveReferenceAssetIds(ids, { force = false } = {}) {
-  const resolved=[];
-  for (const id of Array.isArray(ids) ? ids : []) {
+  async function resolveReferenceAsset(id, force) {
     const file=state.files.find(item => item.id === id);
-    if (!force && isRemoteReferenceReady(file)) { resolved.push(file.id); continue; }
+    if (!force && isRemoteReferenceReady(file)) return file.id;
     if (needsReferenceUpload(file) || (force && (file?.localId || file?.localOnly))) {
       const localAssetId=file.localId || (file.localOnly ? file.id : '');
       if (!localAssetId || !window.guguDesktop?.media?.syncLocal) throw new Error('这份参考素材暂时无法使用，请重新上传后再试');
@@ -4617,15 +4618,24 @@ async function resolveReferenceAssetIds(ids, { force = false } = {}) {
       const syncedFile={ ...cloudAsset, url:result.url || file.url, remoteUrl:cloudAsset.url, localId:localAssetId, localStatus:'saved', localPath:result.relativePath || file.localPath, sha256:cloudAsset.sha256 || file.sha256 };
       state.files=[syncedFile,...state.files.filter(item=>item.id!==syncedFile.id)];
       replacePendingReferenceId(id, syncedFile.id);
-      resolved.push(syncedFile.id);
-      continue;
+      return syncedFile.id;
     }
     const job=pendingReferenceJob(id);
     if (!job) throw new Error('参考素材不存在，请重新选择');
     const asset=await uploadPendingReferenceJob(job);
     replacePendingReferenceId(id, asset.id);
-    resolved.push(asset.id);
+    return asset.id;
   }
+  const list=Array.isArray(ids) ? ids : [];
+  const resolved=new Array(list.length);
+  let next=0, failed=false;
+  await Promise.all(Array.from({ length:Math.min(2, list.length) }, async () => {
+    while (!failed && next < list.length) {
+      const index=next++;
+      try { resolved[index]=await resolveReferenceAsset(list[index], force); }
+      catch (error) { failed=true; throw error; }
+    }
+  }));
   renderReferences();
   return resolved;
 }

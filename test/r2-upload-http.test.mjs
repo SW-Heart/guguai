@@ -284,7 +284,10 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
   assert.equal(mislabeled.status, 200);
   assert.equal((await mislabeled.json()).asset.id, asset.id);
   assert.equal((await init('b'.repeat(64))).status, 201);
-  assert.equal((await init('c'.repeat(64))).status, 429);
+  const limited = await init('c'.repeat(64));
+  assert.equal(limited.status, 429);
+  const retryAfter = Number(limited.headers.get('retry-after'));
+  assert.ok(retryAfter >= 1 && retryAfter <= 60, `Retry-After ${retryAfter}`);
 
   const deletion = await fetch(`${base}/api/files/${asset.id}`, {
     method: 'DELETE',
@@ -295,7 +298,7 @@ test('R2-only HTTP upload verifies, promotes, cleans up, and completes idempoten
 });
 
 test('cancelling an unfinished upload frees its slot at once', async t => {
-  const { base, cookie, r2Stub } = await startUploadServer(t, { username: 'r2_upload_cancel_user', extraEnv: { UPLOAD_MAX_PENDING_PER_USER: '1', UPLOAD_INIT_LIMIT_PER_MINUTE: '10' } });
+  const { base, cookie, r2Stub } = await startUploadServer(t, { username: 'r2_upload_cancel_user', extraEnv: { UPLOAD_MAX_PENDING_PER_USER: '1', UPLOAD_INIT_LIMIT_PER_MINUTE: '2' } });
   const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('cancel-upload')]);
   const init = sha256 => fetch(`${base}/api/files/uploads/init`, {
     method: 'POST',
@@ -309,7 +312,13 @@ test('cancelling an unfinished upload frees its slot at once', async t => {
   const firstIntent = await first.json();
   // The file reached storage but the client gave up before confirming it.
   assert.equal((await fetch(firstIntent.uploadUrl, { method: 'PUT', headers: firstIntent.headers, body: png })).status, 200);
-  assert.equal((await init('e'.repeat(64))).status, 429);
+  // Turned away while the first upload is unfinished: told when to retry, and
+  // the per-minute allowance (2 here) is not used up by these refusals.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const busy = await init('e'.repeat(64));
+    assert.equal(busy.status, 429);
+    assert.equal(busy.headers.get('retry-after'), '3');
+  }
 
   const cancelled = await cancel(firstIntent.uploadId);
   assert.equal(cancelled.status, 200);
