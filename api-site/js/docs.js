@@ -12,81 +12,9 @@ function sampleModels() {
 }
 
 export function samples(kind = 'all') {
-  const base = state.baseUrl || `${location.origin}/v1`;
-  const { image, video } = sampleModels();
-  const videoId = video?.id || 'seedance-2.0';
-  const videoMode = video?.modes?.find(mode => mode.mode === 'text') || video?.modes?.[0];
-  const videoSize = videoMode?.sizes?.find(item => item.resolution === '720p')?.size || videoMode?.sizes?.[0]?.size || '1280x720';
-  const videoSeconds = String(videoMode?.default_seconds || videoMode?.seconds?.[0] || 5);
-  const curl = `# 1. 创建图片任务
-curl ${base}/images/generations \\
-  -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model": "${image}", "prompt": "一只在雨夜霓虹街头散步的橘猫", "n": 1}'
-
-# 2. 查询任务，status 为 completed 时 data 中会给出下载地址
-curl ${base}/images/img_xxx -H "Authorization: Bearer $GUGU_API_KEY"
-
-# 3. 创建视频任务
-curl ${base}/videos \\
-  -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model": "${videoId}", "prompt": "镜头缓慢推进，海浪拍打礁石", "seconds": "${videoSeconds}", "size": "${videoSize}"}'
-
-# 4. 下载视频
-curl -L ${base}/videos/video_xxx/content -H "Authorization: Bearer $GUGU_API_KEY" -o output.mp4`;
-  const python = `import time
-from openai import OpenAI
-
-client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
-
-# 视频：直接使用 OpenAI SDK 的 videos 接口
-video = client.videos.create(
-    model="${videoId}",
-    prompt="镜头缓慢推进，海浪拍打礁石",
-    seconds="${videoSeconds}",
-    size="${videoSize}",
-)
-while video.status in ("queued", "in_progress"):
-    time.sleep(10)
-    video = client.videos.retrieve(video.id)
-
-if video.status == "completed":
-    client.videos.download_content(video.id).write_to_file("output.mp4")
-
-# 图片：任务为异步，创建后查询结果
-task = client.post("/images/generations", cast_to=dict, body={
-    "model": "${image}", "prompt": "一只在雨夜霓虹街头散步的橘猫", "n": 1,
-})
-while task["status"] in ("queued", "in_progress"):
-    time.sleep(5)
-    task = client.get(f"/images/{task['id']}", cast_to=dict)
-print([item["url"] for item in task["data"]])`;
-  const node = `import OpenAI from 'openai';
-
-const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-let video = await client.videos.create({
-  model: '${videoId}',
-  prompt: '镜头缓慢推进，海浪拍打礁石',
-  seconds: '${videoSeconds}',
-  size: '${videoSize}',
-});
-while (['queued', 'in_progress'].includes(video.status)) {
-  await sleep(10_000);
-  video = await client.videos.retrieve(video.id);
-}
-
-let task = await client.post('/images/generations', {
-  body: { model: '${image}', prompt: '一只在雨夜霓虹街头散步的橘猫', n: 1 },
-});
-while (['queued', 'in_progress'].includes(task.status)) {
-  await sleep(5_000);
-  task = await client.get(\`/images/\${task.id}\`);
-}
-console.log(task.data.map(item => item.url));`;
-  return kind === 'all' ? { curl, python, node } : { curl, python, node }[kind];
+  const { video } = sampleModels();
+  const all = modelSamples(video || { id:'seedance-2.0', type:'video', modes:[] });
+  return kind === 'all' ? all : all[kind];
 }
 
 // Each sample block remembers what it shows, so switching language updates all of them.
@@ -106,132 +34,81 @@ export function refreshSampleTabs() {
   for (const name of sampleSources.keys()) renderSampleTabs(name);
 }
 
-/** Ready-to-run samples for one model, using its default settings. */
+/**
+ * Ready-to-run samples for one model: create a task, then query it with the
+ * task ID until it finishes; the finished task carries the result links.
+ */
 export function modelSamples(model) {
   const base = state.baseUrl || `${location.origin}/v1`;
-  if (model.type === 'video') {
-    const mode = model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
-    const size = mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720';
-    const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
-    const prompt = '镜头缓慢推进，海浪拍打礁石';
-    return {
-      python:`import time
-from openai import OpenAI
-
-client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
-
-# 1. 创建任务：立即返回任务 ID，视频在后台生成
-video = client.videos.create(
-    model="${model.id}",
-    prompt="${prompt}",
-    seconds="${seconds}",
-    size="${size}",
-)
-task_id = video.id  # 例如 video_xxx
-print("任务 ID:", task_id)
-
-# 2. 用任务 ID 查询进度，直到完成
-while video.status in ("queued", "in_progress"):
-    time.sleep(10)
-    video = client.videos.retrieve(task_id)
-    print(video.status, video.progress)
-
-# 3. 完成后用任务 ID 下载视频
-if video.status == "completed":
-    client.videos.download_content(task_id).write_to_file("output.mp4")
-else:
-    print("生成失败:", video.error)`,
-      node:`import fs from 'node:fs/promises';
-import OpenAI from 'openai';
-
-const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-// 1. 创建任务：立即返回任务 ID，视频在后台生成
-let video = await client.videos.create({
-  model: '${model.id}',
-  prompt: '${prompt}',
-  seconds: '${seconds}',
-  size: '${size}',
-});
-const taskId = video.id; // 例如 video_xxx
-console.log('任务 ID:', taskId);
-
-// 2. 用任务 ID 查询进度，直到完成
-while (['queued', 'in_progress'].includes(video.status)) {
-  await sleep(10_000);
-  video = await client.videos.retrieve(taskId);
-  console.log(video.status, video.progress);
-}
-
-// 3. 完成后用任务 ID 下载视频
-if (video.status === 'completed') {
-  const content = await client.videos.downloadContent(taskId);
-  await fs.writeFile('output.mp4', Buffer.from(await content.arrayBuffer()));
-} else {
-  console.log('生成失败:', video.error);
-}`,
-      curl:`# 1. 创建任务：返回 JSON 中的 id 就是任务 ID（例如 video_xxx）
-curl ${base}/videos \\
-  -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model": "${model.id}", "prompt": "${prompt}", "seconds": "${seconds}", "size": "${size}"}'
-
-# 2. 用任务 ID 查询进度：status 为 queued / in_progress / completed / failed
-curl ${base}/videos/video_xxx -H "Authorization: Bearer $GUGU_API_KEY"
-
-# 3. status 为 completed 后，用任务 ID 下载视频
-curl -L ${base}/videos/video_xxx/content -H "Authorization: Bearer $GUGU_API_KEY" -o output.mp4`,
-    };
-  }
-  const prompt = '一只在雨夜霓虹街头散步的橘猫';
-  const size = model.parameters?.find(param => param.name === 'size')?.default;
-  const extra = size ? `, "size": "${size}"` : '';
+  const video = model.type === 'video';
+  const mode = model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
+  const size = video
+    ? mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720'
+    : model.parameters?.find(param => param.name === 'size')?.default;
+  const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
+  const prompt = video ? '镜头缓慢推进，海浪拍打礁石' : '一只在雨夜霓虹街头散步的橘猫';
+  const path = video ? '/videos' : '/images/generations';
+  const queryPath = video ? '/videos' : '/images';
+  const idExample = video ? 'video_xxx' : 'img_xxx';
+  const interval = video ? 10 : 5;
+  const fields = video
+    ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
+    : [['model', model.id], ['prompt', prompt], ['n', 1], ...(size ? [['size', size]] : [])];
+  const json = (quote, keyQuote = quote) => fields.map(([key, value]) => `${keyQuote}${key}${keyQuote}: ${typeof value === 'number' ? value : `${quote}${value}${quote}`}`);
+  const resultPy = video ? 'print("视频链接:", task["url"])' : 'print("图片链接:", [item["url"] for item in task["data"]])';
+  const resultJs = video ? "console.log('视频链接:', task.url);" : "console.log('图片链接:', task.data.map(item => item.url));";
+  const resultText = video ? 'url 就是视频链接' : 'data[].url 就是图片链接';
   return {
     python:`import time
 from openai import OpenAI
 
 client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
 
-# 1. 创建任务：立即返回任务 ID，图片在后台生成
-task = client.post("/images/generations", cast_to=dict, body={
-    "model": "${model.id}", "prompt": "${prompt}", "n": 1${extra},
+# 1. 创建任务，返回任务 ID
+task = client.post("${path}", cast_to=dict, body={
+    ${json('"').join(',\n    ')},
 })
-task_id = task["id"]  # 例如 img_xxx
-print("任务 ID:", task_id)
+task_id = task["id"]  # 例如 ${idExample}
 
-# 2. 用任务 ID 查询结果，完成后 data 中给出图片地址
+# 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 ${resultText}
 while task["status"] in ("queued", "in_progress"):
-    time.sleep(5)
-    task = client.get(f"/images/{task_id}", cast_to=dict)
+    time.sleep(${interval})
+    task = client.get(f"${queryPath}/{task_id}", cast_to=dict)
+    print(task["status"], task["progress"])
 
-print([item["url"] for item in task["data"]])`,
+if task["status"] == "completed":
+    ${resultPy}
+else:
+    print("生成失败:", task["error"]["message"])`,
     node:`import OpenAI from 'openai';
 
 const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 1. 创建任务：立即返回任务 ID，图片在后台生成
-let task = await client.post('/images/generations', {
-  body: { model: '${model.id}', prompt: '${prompt}', n: 1${size ? `, size: '${size}'` : ''} },
+// 1. 创建任务，返回任务 ID
+let task = await client.post('${path}', {
+  body: { ${json("'", '').join(', ')} },
 });
-const taskId = task.id; // 例如 img_xxx
-console.log('任务 ID:', taskId);
+const taskId = task.id; // 例如 ${idExample}
 
-// 2. 用任务 ID 查询结果，完成后 data 中给出图片地址
+// 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 ${resultText}
 while (['queued', 'in_progress'].includes(task.status)) {
-  await sleep(5_000);
-  task = await client.get(\`/images/\${taskId}\`);
+  await sleep(${interval}_000);
+  task = await client.get(\`${queryPath}/\${taskId}\`);
+  console.log(task.status, task.progress);
 }
-console.log(task.data.map(item => item.url));`,
-    curl:`# 1. 创建任务：返回 JSON 中的 id 就是任务 ID（例如 img_xxx）
-curl ${base}/images/generations \\
+
+if (task.status === 'completed') ${resultJs}
+else console.log('生成失败:', task.error.message);`,
+    curl:`# 1. 创建任务，返回 JSON 中的 id 就是任务 ID（例如 ${idExample}）
+curl ${base}${path} \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"model": "${model.id}", "prompt": "${prompt}", "n": 1${extra}}'
+  -d '{${json('"').join(', ')}}'
 
-# 2. 用任务 ID 查询结果，status 为 completed 时 data 中给出图片地址
-curl ${base}/images/img_xxx -H "Authorization: Bearer $GUGU_API_KEY"`,
+# 2. 用任务 ID 查询：未完成时返回 status 和 progress，
+#    status 为 completed 时 ${resultText}，可直接下载
+curl ${base}${queryPath}/${idExample} -H "Authorization: Bearer $GUGU_API_KEY"`,
   };
 }
 
@@ -308,14 +185,14 @@ export async function renderDocs() {
   "data": [],
   "error": null
 }`)}
-    <p>生成完成后查询任务，<code>data</code> 中给出每张图片的下载地址（下载时同样需要携带密钥）：</p>
+    <p>生成完成后查询任务，<code>data</code> 中给出每张图片的链接，打开即可下载，无需携带密钥：</p>
     ${codeBlock(`{
   "id": "img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60",
   "object": "image",
   "status": "completed",
   "progress": 100,
   "data": [
-    { "index": 0, "url": "${base}/images/img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60/content?index=0" }
+    { "index": 0, "url": "${base}/images/img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60/content?index=0&token=..." }
   ],
   "error": null
 }`)}
@@ -346,6 +223,16 @@ export async function renderDocs() {
   "resolution": "${videoMode?.sizes?.find(item => item.size === videoSize)?.resolution || '720p'}",
   "mode": "text",
   "credits": 15,
+  "url": null,
+  "error": null
+}`)}
+    <p>生成完成后查询任务，<code>url</code> 就是视频链接，打开即可下载，无需携带密钥：</p>
+    ${codeBlock(`{
+  "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  "object": "video",
+  "status": "completed",
+  "progress": 100,
+  "url": "${base}/videos/video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d/content?token=...",
   "error": null
 }`)}
     <p>参考素材：</p>
@@ -360,15 +247,16 @@ export async function renderDocs() {
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">status</th><th scope="col">含义</th></tr></thead><tbody>
       <tr><td><code>queued</code></td><td>已提交，等待开始</td></tr>
       <tr><td><code>in_progress</code></td><td>生成中，<code>progress</code> 为大致进度（0–100）</td></tr>
-      <tr><td><code>completed</code></td><td>已完成，可以下载结果</td></tr>
+      <tr><td><code>completed</code></td><td>已完成，视频的 <code>url</code>、图片的 <code>data[].url</code> 为结果链接</td></tr>
       <tr><td><code>failed</code></td><td>生成失败，<code>error</code> 中有原因，本次扣除的积分会自动退回</td></tr>
     </tbody></table></div>
     <p>建议图片每 5 秒、视频每 10 秒查询一次。多张图片中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
 
     <h2 id="download">下载结果</h2>
-    ${codeBlock(`curl -L ${base}/videos/{id}/content -H "Authorization: Bearer $GUGU_API_KEY" -o output.mp4
-curl -L "${base}/images/{id}/content?index=0" -H "Authorization: Bearer $GUGU_API_KEY" -o output.png`)}
-    <p>下载地址可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。生成结果保存 6 天，<code>expires_at</code> 为到期时间，请及时下载保存。</p>
+    <p>任务完成后，查询结果中的链接可以直接打开或下载，不需要携带密钥。链接 24 小时内有效，过期后重新查询任务即可获得新链接。</p>
+    ${codeBlock(`curl -L "<查询结果中的 url>" -o output.mp4`)}
+    <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。生成结果保存 6 天，<code>expires_at</code> 为到期时间，请及时下载保存。</p>
+    <p>使用 OpenAI SDK 时，也可以携带密钥调用 <code>GET /v1/videos/{id}/content</code> 或 <code>GET /v1/images/{id}/content?index=0</code> 下载，例如 Python 的 <code>client.videos.download_content(id)</code>。</p>
 
     <h2 id="errors">错误处理</h2>
     <p>出错时返回对应的 HTTP 状态码，响应体格式与 OpenAI 相同：</p>

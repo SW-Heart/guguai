@@ -1,6 +1,6 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
 import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=3';
-import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=4';
+import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=5';
 import { hydrateIcons, icon } from './icons.js?v=1';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=4';
 import { enhanceSelects, syncSelects } from './select.js?v=1';

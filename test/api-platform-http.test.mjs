@@ -236,7 +236,16 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   }
   assert.equal(finished.status, 'completed', JSON.stringify(finished));
   assert.equal(finished.data.length, 1);
-  assert.equal(finished.data[0].url, `${base}/v1/images/${task.body.id}/content?index=0`);
+  assert.ok(finished.data[0].url.startsWith(`${base}/v1/images/${task.body.id}/content?index=0&token=`), finished.data[0].url);
+  // The result link opens without an API key; a tampered or foreign link does not.
+  const linked = await fetch(finished.data[0].url, { redirect:'manual' });
+  assert.ok([200, 302].includes(linked.status), String(linked.status));
+  const tampered = await fetch(`${finished.data[0].url.slice(0, -2)}xx`, { redirect:'manual' });
+  assert.equal(tampered.status, 403);
+  assert.equal((await tampered.json()).error.code, 'invalid_link');
+  const token = new URL(finished.data[0].url).searchParams.get('token');
+  assert.equal((await fetch(`${base}/v1/images/img_${'0'.repeat(32)}/content?token=${encodeURIComponent(token)}`)).status, 403);
+  assert.equal((await fetch(`${base}/v1/images/${task.body.id}/content?index=0`)).status, 401, 'without a link token the key is still required');
   assert.equal(upstreamSubmissions, 1, 'idempotent retries never resubmit');
 
   const content = await call('GET', `/v1/images/${task.body.id}/content?index=0`, { bearer:secret });

@@ -13,6 +13,10 @@ const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const RESULT_RETENTION_SECONDS = 6 * 24 * 3600;
+// Result links in task responses open without an API key, so they expire;
+// querying the task again returns a fresh link.
+const LINK_TTL_SECONDS = 24 * 3600;
+const LINK_SCOPE = 'api-content';
 const EXTENSIONS = Object.freeze({
   'image/png':'.png', 'image/jpeg':'.jpg', 'image/webp':'.webp', 'video/mp4':'.mp4', 'video/webm':'.webm', 'video/quicktime':'.mov',
   'audio/mpeg':'.mp3', 'audio/wav':'.wav', 'audio/ogg':'.ogg', 'audio/mp4':'.m4a', 'audio/flac':'.flac', 'audio/webm':'.weba',
@@ -73,6 +77,8 @@ export function createOpenAiCompatRoute({
   servePendingGenerationSource,
   bodyBuffer,
   clientIp,
+  encodeCursor = null,
+  decodeCursor = null,
   now = () => new Date().toISOString(),
   requestRateLimit = Number(process.env.API_KEY_RATE_LIMIT_PER_MINUTE || 300),
   createRateLimit = Number(process.env.API_KEY_CREATE_LIMIT_PER_MINUTE || 60),
@@ -263,7 +269,18 @@ export function createOpenAiCompatRoute({
     return `${proto}://${req.headers.host}`;
   }
 
-  function videoObject(userId, task) {
+  function contentUrl(req, userId, task, index) {
+    const base = `${baseUrl(req)}/v1/${task.kind === 'video' ? 'videos' : 'images'}/${task.id}/content`;
+    const params = new URLSearchParams(task.kind === 'video' ? {} : { index:String(index) });
+    if (encodeCursor) {
+      const expires = Math.min(unix(now()) + LINK_TTL_SECONDS, unix(task.createdAt) + 30 * 24 * 3600);
+      params.set('token', encodeCursor(LINK_SCOPE, { u:userId, t:task.id, i:String(index), e:expires }));
+    }
+    const query = params.toString();
+    return query ? `${base}?${query}` : base;
+  }
+
+  function videoObject(req, userId, task) {
     const state = taskState(userId, task);
     const completedAt = state.status === 'completed' ? unix(state.finishedAt) : null;
     return {
@@ -281,6 +298,7 @@ export function createOpenAiCompatRoute({
       resolution:task.params.resolution,
       mode:task.params.mode,
       credits:state.credits,
+      url:state.status === 'completed' ? contentUrl(req, userId, task, 0) : null,
       error:state.error,
     };
   }
@@ -288,7 +306,6 @@ export function createOpenAiCompatRoute({
   function imageObject(req, userId, task) {
     const state = taskState(userId, task);
     const completedAt = state.status === 'completed' ? unix(state.finishedAt) : null;
-    const base = baseUrl(req);
     return {
       id:task.id,
       object:'image',
@@ -302,12 +319,12 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       credits:state.credits,
-      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:`${base}/v1/images/${task.id}/content?index=${task.generationIds.indexOf(generation.id)}` })),
+      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id)) })),
       error:state.error,
     };
   }
 
-  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(userId, task) : imageObject(req, userId, task);
+  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(req, userId, task) : imageObject(req, userId, task);
 
   function submissionError(result) {
     const data = result.data || {};
@@ -452,8 +469,26 @@ export function createOpenAiCompatRoute({
     throw new ApiError(410, '生成结果已过保存期限', { code:'content_expired' });
   }
 
+  // A result link from a task response downloads without an API key.
+  async function sendLinkedContent(res, url, ctx, kind, taskId) {
+    const invalid = () => new ApiError(403, '下载链接无效或已过期，请重新查询任务获取新链接', { code:'invalid_link', type:'permission_error' });
+    let payload;
+    try { payload = decodeCursor?.(LINK_SCOPE, url.searchParams.get('token')); } catch { throw invalid(); }
+    const index = Number(payload?.i);
+    if (!payload || payload.t !== taskId || !Number.isSafeInteger(index) || index < 0 || !(Number(payload.e) > unix(now()))) throw invalid();
+    const task = repo.findTask(payload.u, taskId, kind);
+    if (!task) throw new ApiError(404, `${kind === 'video' ? '视频' : '图片'}任务 ${taskId} 不存在`, { code:'not_found' });
+    ctx.userId = payload.u;
+    ctx.taskId = task.id;
+    ctx.modelId = task.modelId;
+    limitRate(requestLimiter, `link:${payload.u}`);
+    return sendContent(res, payload.u, task, index);
+  }
+
   async function dispatch(req, res, url, ctx) {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
+    const linked = req.method === 'GET' && url.searchParams.has('token') && pathname.match(/^\/v1\/(images|videos)\/((?:img|video)_[a-f0-9]{8,64})\/content$/);
+    if (linked) return sendLinkedContent(res, url, ctx, linked[1] === 'videos' ? 'video' : 'image', linked[2]);
     ctx.auth = authenticate(req);
     ctx.userId = ctx.auth.user.id;
     ctx.keyId = ctx.auth.key.id;

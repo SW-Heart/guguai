@@ -3143,6 +3143,8 @@ const openAiRoute = createOpenAiCompatRoute({
   servePendingGenerationSource,
   bodyBuffer,
   clientIp,
+  encodeCursor,
+  decodeCursor,
   now,
 });
 const apiConsoleRoute = createApiConsoleRoute({
