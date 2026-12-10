@@ -31,7 +31,7 @@ test('GPT Image 2.6 sends text requests to generations with the exact upstream p
       assert.equal(options.method, 'POST');
       assert.equal(options.headers.Authorization, 'Bearer wj-test-key');
       assert.equal(options.headers['Content-Type'], 'application/json');
-      assert.deepEqual(JSON.parse(options.body), { model:'gpt-image-2.6', prompt:'小猫', size:GPT_IMAGE_26_DIMENSIONS[aspect][quality], n:1, response_format:'url' });
+      assert.deepEqual(JSON.parse(options.body), { model:'gpt-image-2.6-flare新', prompt:'小猫', size:GPT_IMAGE_26_DIMENSIONS[aspect][quality], n:1, response_format:'url' });
       return { data:[{ url:'https://cdn.example/out.png' }] };
     });
     const result = await wj.createImage({ prompt:'小猫', size:aspect, quality }, [], { deferPolling:true });
