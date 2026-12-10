@@ -279,16 +279,15 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 /* ------------------------------------------------------------ usage charts */
 .chart-grid-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); margin-bottom: var(--space-6); }
 .chart-grid-layout .panel { margin-bottom: 0; min-width: 0; }
-.chart { position: relative; min-height: 220px; }
+.chart { position: relative; min-height: 240px; }
 .chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
-.chart-base { stroke: var(--line-strong); }
+.chart-base { stroke: var(--line); }
 .chart-tick { fill: var(--muted); font-size: 11px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
 .chart-hit { fill: transparent; }
-.chart-hit.is-active { fill: #5655da0f; }
 .chart-tip { position: absolute; z-index: 2; top: 0; display: flex; flex-direction: column; gap: 2px; min-width: 132px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgb(255 255 255 / 96%); box-shadow: var(--shadow-soft); font-size: 12px; pointer-events: none; }
 .chart-tip b { color: var(--ink); font-weight: 600; }
 .chart-tip span { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
-.chart-tip i, .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.chart-tip i, .chart-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
 .chart-tip em { margin-left: auto; padding-left: 12px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart-legend { display: flex; gap: var(--space-4); margin: 0; padding: 0; color: var(--ink-2); font-size: 12px; list-style: none; }
 .chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
@@ -389,7 +388,7 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .price-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 104px; gap: var(--space-4); align-items: center; padding: 11px 16px; font-size: 13px; }
 .price-row + .price-row { border-top: 1px solid var(--line); }
 .price-row:hover { background: #fafbfe; }
-.price-spec { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+.price-spec { display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
 .price-spec small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .price-value { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .price-value b { color: var(--ink); font-size: 15px; font-weight: 650; }
@@ -442,10 +441,12 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .chart-total { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
 .chart-total b { margin-right: 2px; color: var(--ink); font-size: 24px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .chart-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
-.chart-bar { transition: opacity .15s var(--ease); }
-.chart-svg.is-hovering .chart-bar:not(.is-active) { opacity: .35; }
+.chart-line { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.chart-guide { stroke: #b9b8ef; stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-dot { stroke-width: 2.25; }
+.chart-hit { cursor: crosshair; }
 .chart.is-empty .chart-svg { opacity: .55; }
-.chart.is-empty::after { content: "这段时间没有数据"; position: absolute; inset: 0 0 28px 44px; display: grid; place-items: center; color: var(--muted); font-size: 13px; pointer-events: none; }
+.chart.is-empty::after { content: "这段时间没有数据"; position: absolute; inset: 0 0 30px 40px; display: grid; place-items: center; color: var(--muted); font-size: 13px; pointer-events: none; }
 .rank-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .rank-item { display: grid; grid-template-columns: 18px 36px minmax(0, 1fr); gap: var(--space-3); align-items: center; padding: 10px 0; }
 .rank-item + .rank-item { border-top: 1px solid var(--line); }

@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=2';
+import { $, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=3';
 
 // ---------------------------------------------------------------- samples
 
@@ -120,46 +120,67 @@ from openai import OpenAI
 
 client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
 
+# 1. 创建任务：立即返回任务 ID，视频在后台生成
 video = client.videos.create(
     model="${model.id}",
     prompt="${prompt}",
     seconds="${seconds}",
     size="${size}",
 )
+task_id = video.id  # 例如 video_xxx
+print("任务 ID:", task_id)
+
+# 2. 用任务 ID 查询进度，直到完成
 while video.status in ("queued", "in_progress"):
     time.sleep(10)
-    video = client.videos.retrieve(video.id)
+    video = client.videos.retrieve(task_id)
+    print(video.status, video.progress)
 
+# 3. 完成后用任务 ID 下载视频
 if video.status == "completed":
-    client.videos.download_content(video.id).write_to_file("output.mp4")`,
+    client.videos.download_content(task_id).write_to_file("output.mp4")
+else:
+    print("生成失败:", video.error)`,
       node:`import fs from 'node:fs/promises';
 import OpenAI from 'openai';
 
 const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// 1. 创建任务：立即返回任务 ID，视频在后台生成
 let video = await client.videos.create({
   model: '${model.id}',
   prompt: '${prompt}',
   seconds: '${seconds}',
   size: '${size}',
 });
+const taskId = video.id; // 例如 video_xxx
+console.log('任务 ID:', taskId);
+
+// 2. 用任务 ID 查询进度，直到完成
 while (['queued', 'in_progress'].includes(video.status)) {
   await sleep(10_000);
-  video = await client.videos.retrieve(video.id);
+  video = await client.videos.retrieve(taskId);
+  console.log(video.status, video.progress);
 }
+
+// 3. 完成后用任务 ID 下载视频
 if (video.status === 'completed') {
-  const content = await client.videos.downloadContent(video.id);
+  const content = await client.videos.downloadContent(taskId);
   await fs.writeFile('output.mp4', Buffer.from(await content.arrayBuffer()));
+} else {
+  console.log('生成失败:', video.error);
 }`,
-      curl:`# 创建视频任务
+      curl:`# 1. 创建任务：返回 JSON 中的 id 就是任务 ID（例如 video_xxx）
 curl ${base}/videos \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model": "${model.id}", "prompt": "${prompt}", "seconds": "${seconds}", "size": "${size}"}'
 
-# 查询进度，status 为 completed 后下载
+# 2. 用任务 ID 查询进度：status 为 queued / in_progress / completed / failed
 curl ${base}/videos/video_xxx -H "Authorization: Bearer $GUGU_API_KEY"
+
+# 3. status 为 completed 后，用任务 ID 下载视频
 curl -L ${base}/videos/video_xxx/content -H "Authorization: Bearer $GUGU_API_KEY" -o output.mp4`,
     };
   }
@@ -172,12 +193,17 @@ from openai import OpenAI
 
 client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
 
+# 1. 创建任务：立即返回任务 ID，图片在后台生成
 task = client.post("/images/generations", cast_to=dict, body={
     "model": "${model.id}", "prompt": "${prompt}", "n": 1${extra},
 })
+task_id = task["id"]  # 例如 img_xxx
+print("任务 ID:", task_id)
+
+# 2. 用任务 ID 查询结果，完成后 data 中给出图片地址
 while task["status"] in ("queued", "in_progress"):
     time.sleep(5)
-    task = client.get(f"/images/{task['id']}", cast_to=dict)
+    task = client.get(f"/images/{task_id}", cast_to=dict)
 
 print([item["url"] for item in task["data"]])`,
     node:`import OpenAI from 'openai';
@@ -185,21 +211,26 @@ print([item["url"] for item in task["data"]])`,
 const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// 1. 创建任务：立即返回任务 ID，图片在后台生成
 let task = await client.post('/images/generations', {
   body: { model: '${model.id}', prompt: '${prompt}', n: 1${size ? `, size: '${size}'` : ''} },
 });
+const taskId = task.id; // 例如 img_xxx
+console.log('任务 ID:', taskId);
+
+// 2. 用任务 ID 查询结果，完成后 data 中给出图片地址
 while (['queued', 'in_progress'].includes(task.status)) {
   await sleep(5_000);
-  task = await client.get(\`/images/\${task.id}\`);
+  task = await client.get(\`/images/\${taskId}\`);
 }
 console.log(task.data.map(item => item.url));`,
-    curl:`# 创建图片任务
+    curl:`# 1. 创建任务：返回 JSON 中的 id 就是任务 ID（例如 img_xxx）
 curl ${base}/images/generations \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"model": "${model.id}", "prompt": "${prompt}", "n": 1${extra}}'
 
-# 查询结果，status 为 completed 时 data 中给出图片地址
+# 2. 用任务 ID 查询结果，status 为 completed 时 data 中给出图片地址
 curl ${base}/images/img_xxx -H "Authorization: Bearer $GUGU_API_KEY"`,
   };
 }

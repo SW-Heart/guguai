@@ -88,7 +88,14 @@ export const taskStatusText = { queued:'排队中', in_progress:'生成中', com
 
 export function priceUnit(model, row) {
   if (row.unit === 'second') return '秒';
+  if (model.type === 'video') return '次';
   return model.id === 'midjourney' ? '组（4 张）' : '张';
+}
+
+/** Default length of a video when seconds is not passed. */
+export function defaultSeconds(model) {
+  const mode = model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
+  return Number(mode?.default_seconds || mode?.seconds?.[0] || 0);
 }
 
 export function priceSummary(model) {
@@ -124,7 +131,7 @@ export function modelSpecHtml(model) {
     [...new Map(model.modes.flatMap(mode => mode.sizes).map(item => [item.size, item])).values()].map(item => `<span><code>${escapeHtml(item.size)}</code> ${escapeHtml(item.aspect_ratio)} · ${escapeHtml(item.resolution)}</span>`).join('')
   }</div>` : '';
   const pricing = model.pricing?.length ? `<h4>价格</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">规格</th><th scope="col" class="num">积分</th><th scope="col" class="num">人民币</th></tr></thead><tbody>${
-    model.pricing.map(row => `<tr><td>${escapeHtml(row.quality)}${row.seconds ? ` · ${row.seconds} 秒视频` : ''}</td><td class="num">${formatNumber(row.credits, 4)} / ${priceUnit(model, row)}</td><td class="num">¥${formatNumber(row.yuan, 4)} / ${priceUnit(model, row)}</td></tr>`).join('')
+    model.pricing.map(row => `<tr><td>${escapeHtml(row.quality)}</td><td class="num">${formatNumber(row.credits, 4)} / ${priceUnit(model, row)}</td><td class="num">¥${formatNumber(row.yuan, 4)} / ${priceUnit(model, row)}</td></tr>`).join('')
   }</tbody></table></div>` : '';
   return `${model.description ? `<p>${escapeHtml(model.description)}</p>` : ''}<p class="muted">接口：${model.endpoints.map(path => `<code>POST ${escapeHtml(path)}</code>`).join(' ')}</p><h4>参数</h4>${params}${modes}${pricing}`;
 }

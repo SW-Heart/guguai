@@ -1,12 +1,12 @@
 // Task records and usage statistics.
-import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=2';
+import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=3';
 import { icon } from './icons.js?v=1';
 
 // ---------------------------------------------------------------- charts
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const CHART_HEIGHT = 220;
-const PAD = { top:12, right:8, bottom:28, left:44 };
+const CHART_HEIGHT = 240;
+const PAD = { top:16, right:12, bottom:30, left:40 };
 
 function niceMax(value) {
   if (!(value > 0)) return 4;
@@ -15,81 +15,103 @@ function niceMax(value) {
   return step * 4;
 }
 
-// A bar with a 4px rounded data end and a square base on the axis.
-function barPath(x, y, width, height, rounded) {
-  if (height <= 0) return '';
-  const radius = rounded ? Math.min(4, width / 2, height) : 0;
-  return `M${x},${y + height}V${y + radius}${radius ? `Q${x},${y} ${x + radius},${y}` : ''}H${x + width - radius}${radius ? `Q${x + width},${y} ${x + width},${y + radius}` : ''}V${y + height}Z`;
+// Monotone cubic curve (no overshoot below zero between points).
+function smoothPath(points) {
+  if (points.length < 2) return points.length ? `M${points[0][0]},${points[0][1]}` : '';
+  const n = points.length;
+  const slopes = [];
+  for (let i = 0; i < n - 1; i++) slopes.push((points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0]));
+  const tangents = points.map((_, i) => {
+    if (i === 0) return slopes[0];
+    if (i === n - 1) return slopes[n - 2];
+    return slopes[i - 1] * slopes[i] <= 0 ? 0 : (slopes[i - 1] + slopes[i]) / 2;
+  });
+  let d = `M${points[0][0]},${points[0][1]}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const dx = (x1 - x0) / 3;
+    d += ` C${x0 + dx},${y0 + tangents[i] * dx} ${x1 - dx},${y1 - tangents[i + 1] * dx} ${x1},${y1}`;
+  }
+  return d;
 }
 
 /**
- * Daily (stacked) bar chart with a per-day hover tooltip.
+ * Daily trend: smooth lines with a soft area under the first series, light
+ * dashed guides, and a hover guide with dots and a tooltip.
  * @param {HTMLElement} host
- * @param {{ rows:Array<object>, series:Array<{ key:string, label:string, color:string }>, format:(v:number)=>string }} spec
+ * @param {{ rows:Array<object>, series:Array<{ key:string, label:string, color:string }>, format:(v:number, axis?:boolean)=>string }} spec
  */
-function barChart(host, { rows, series, format }) {
+function trendChart(host, { rows, series, format }) {
   host.innerHTML = '';
   const width = Math.max(320, host.clientWidth || 640);
   const plotWidth = width - PAD.left - PAD.right;
   const plotHeight = CHART_HEIGHT - PAD.top - PAD.bottom;
-  const total = row => series.reduce((sum, item) => sum + Number(row[item.key] || 0), 0);
-  const max = niceMax(Math.max(0, ...rows.map(total)));
-  const slot = plotWidth / rows.length;
-  const barWidth = Math.max(2, Math.min(28, slot * .62));
+  const max = niceMax(Math.max(0, ...rows.flatMap(row => series.map(item => Number(row[item.key] || 0)))));
+  const step = rows.length > 1 ? plotWidth / (rows.length - 1) : 0;
+  const x = index => PAD.left + step * index;
   const y = value => PAD.top + plotHeight - (value / max) * plotHeight;
+  const gradient = `${host.id}-fill`;
+  let markup = `<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${series[0].color}" stop-opacity=".22"/><stop offset="1" stop-color="${series[0].color}" stop-opacity="0"/></linearGradient></defs>`;
+  for (let tick = 0; tick <= 4; tick += 2) {
+    const value = (max / 4) * tick;
+    markup += `<line class="${tick === 0 ? 'chart-base' : 'chart-grid'}" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
+    markup += `<text class="chart-tick" x="${PAD.left - 10}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(format(value, true))}</text>`;
+  }
+  const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 72)));
+  rows.forEach((row, index) => {
+    if (index % labelEvery === 0 || index === rows.length - 1) {
+      const anchor = index === 0 ? 'start' : index === rows.length - 1 ? 'end' : 'middle';
+      markup += `<text class="chart-tick" x="${x(index)}" y="${CHART_HEIGHT - 8}" text-anchor="${anchor}">${escapeHtml(row.date.slice(5).replace('-', '/'))}</text>`;
+    }
+  });
+  series.forEach((item, position) => {
+    const points = rows.map((row, index) => [x(index), y(Number(row[item.key] || 0))]);
+    const line = smoothPath(points);
+    if (position === 0) markup += `<path class="chart-area" d="${line} L${x(rows.length - 1)},${y(0)} L${x(0)},${y(0)} Z" fill="url(#${gradient})"/>`;
+    markup += `<path class="chart-line" d="${line}" stroke="${item.color}"/>`;
+  });
+  markup += `<line class="chart-guide" y1="${PAD.top}" y2="${PAD.top + plotHeight}" x1="0" x2="0" visibility="hidden"/>`;
+  markup += series.map(item => `<circle class="chart-dot" r="4.5" fill="#fff" stroke="${item.color}" visibility="hidden"/>`).join('');
+  markup += `<rect class="chart-hit" x="${PAD.left - step / 2}" y="0" width="${plotWidth + step}" height="${CHART_HEIGHT}"/>`;
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${width} ${CHART_HEIGHT}`);
   svg.setAttribute('class', 'chart-svg');
   svg.setAttribute('aria-hidden', 'true');
-  let markup = '';
-  for (let tick = 0; tick <= 4; tick++) {
-    const value = (max / 4) * tick;
-    markup += `<line class="${tick === 0 ? 'chart-base' : 'chart-grid'}" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
-    markup += `<text class="chart-tick" x="${PAD.left - 8}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(format(value, true))}</text>`;
-  }
-  const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 64)));
-  rows.forEach((row, index) => {
-    const center = PAD.left + slot * index + slot / 2;
-    const x = center - barWidth / 2;
-    let base = 0;
-    const visible = series.filter(item => Number(row[item.key]) > 0);
-    series.forEach(item => {
-      const value = Number(row[item.key] || 0);
-      if (!value) return;
-      const top = y(base + value);
-      // 2px surface gap between stacked segments.
-      const gap = base > 0 ? 2 : 0;
-      const height = y(base) - top - gap;
-      markup += `<path class="chart-bar" data-index="${index}" d="${barPath(x, top, barWidth, height, item === visible.at(-1))}" fill="${item.color}"/>`;
-      base += value;
-    });
-    if (index % labelEvery === 0 || index === rows.length - 1) {
-      markup += `<text class="chart-tick" x="${center}" y="${CHART_HEIGHT - 8}" text-anchor="middle">${escapeHtml(row.date.slice(5).replace('-', '/'))}</text>`;
-    }
-    markup += `<rect class="chart-hit" data-index="${index}" x="${PAD.left + slot * index}" y="${PAD.top}" width="${slot}" height="${plotHeight}"/>`;
-  });
   svg.innerHTML = markup;
   host.append(svg);
-  host.classList.toggle('is-empty', !rows.some(row => total(row) > 0));
+  host.classList.toggle('is-empty', !rows.some(row => series.some(item => Number(row[item.key]) > 0)));
   const tip = document.createElement('div');
   tip.className = 'chart-tip';
   tip.hidden = true;
   host.append(tip);
-  const show = target => {
-    const index = Number(target.dataset.index);
+  const guide = svg.querySelector('.chart-guide');
+  const dots = [...svg.querySelectorAll('.chart-dot')];
+  const show = event => {
+    const box = svg.getBoundingClientRect();
+    const scale = box.width / width;
+    const index = Math.max(0, Math.min(rows.length - 1, Math.round(((event.clientX - box.left) / scale - PAD.left) / (step || 1))));
     const row = rows[index];
-    $$('.chart-hit', svg).forEach(hit => hit.classList.toggle('is-active', hit === target));
-    $$('.chart-bar', svg).forEach(bar => bar.classList.toggle('is-active', bar.dataset.index === target.dataset.index));
-    svg.classList.add('is-hovering');
+    guide.setAttribute('x1', x(index));
+    guide.setAttribute('x2', x(index));
+    guide.setAttribute('visibility', 'visible');
+    series.forEach((item, position) => {
+      dots[position].setAttribute('cx', x(index));
+      dots[position].setAttribute('cy', y(Number(row[item.key] || 0)));
+      dots[position].setAttribute('visibility', 'visible');
+    });
     tip.innerHTML = `<b>${escapeHtml(row.date)}</b>${series.map(item => `<span><i style="background:${item.color}"></i>${escapeHtml(item.label)}<em>${escapeHtml(format(Number(row[item.key] || 0)))}</em></span>`).join('')}`;
     tip.hidden = false;
-    const scale = host.clientWidth / width;
-    const center = (PAD.left + slot * index + slot / 2) * scale;
-    const left = Math.min(Math.max(center - tip.offsetWidth / 2, 0), host.clientWidth - tip.offsetWidth);
-    tip.style.left = `${left}px`;
+    const center = x(index) * scale;
+    tip.style.left = `${Math.min(Math.max(center + 12, 0), host.clientWidth - tip.offsetWidth)}px`;
+    if (center + 12 + tip.offsetWidth > host.clientWidth) tip.style.left = `${Math.max(0, center - 12 - tip.offsetWidth)}px`;
   };
-  const hide = () => { tip.hidden = true; svg.classList.remove('is-hovering'); $$('.chart-hit', svg).forEach(hit => hit.classList.remove('is-active')); };
-  svg.addEventListener('pointermove', event => { if (event.target.classList.contains('chart-hit')) show(event.target); });
+  const hide = () => {
+    tip.hidden = true;
+    guide.setAttribute('visibility', 'hidden');
+    dots.forEach(dot => dot.setAttribute('visibility', 'hidden'));
+  };
+  svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerleave', hide);
 }
 
@@ -123,12 +145,12 @@ function drawUsageCharts() {
   const data = usageState.data;
   if (!data) return;
   const daily = data.daily.map(row => ({ ...row, succeeded:Math.max(0, row.requests - row.errors), failed:row.errors }));
-  barChart($('#creditChart'), {
+  trendChart($('#creditChart'), {
     rows:daily,
     series:[{ key:'credits', label:'消耗积分', color:CHART_COLORS.brand }],
     format:(value, axis) => formatNumber(value, axis ? 1 : 2),
   });
-  barChart($('#requestChart'), {
+  trendChart($('#requestChart'), {
     rows:daily,
     series:[{ key:'succeeded', label:'成功', color:CHART_COLORS.brand }, { key:'failed', label:'失败', color:CHART_COLORS.failed }],
     format:value => formatNumber(value, 0),

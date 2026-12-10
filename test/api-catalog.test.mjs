@@ -104,9 +104,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=3'));
+  assert.ok(html.includes('/js/app.js?v=4'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=3'));
+  assert.ok(html.includes('/styles/console.css?v=4'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -121,9 +121,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '2');
-  assert.equal(keys.get('docs.js'), '3');
-  assert.equal(keys.get('insights.js'), '3');
+  assert.equal(keys.get('core.js'), '3');
+  assert.equal(keys.get('docs.js'), '4');
+  assert.equal(keys.get('insights.js'), '4');
   assert.equal(keys.get('select.js'), '1');
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');

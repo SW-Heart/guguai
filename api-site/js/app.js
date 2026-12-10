@@ -1,8 +1,8 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=2';
-import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=3';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=3';
+import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=4';
 import { hydrateIcons, icon } from './icons.js?v=1';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=3';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=4';
 import { enhanceSelects, syncSelects } from './select.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -237,6 +237,12 @@ function openModelDialog(modelId) {
   const dialog = $('#modelDialog');
   const rows = model.pricing || [];
   const perSecond = rows.some(row => row.unit === 'second');
+  const seconds = defaultSeconds(model);
+  const example = row => {
+    if (model.type !== 'video') return '';
+    if (row.unit !== 'second') return '不限时长，每次固定价格';
+    return seconds ? `${seconds} 秒视频约 ${formatNumber(row.credits * seconds, 2)} 积分` : '';
+  };
   $('#modelDialogHead').innerHTML = `${modelLogoHtml(model)}
     <div class="model-dialog-title"><h2 id="modelDialogTitle">${escapeHtml(model.name)}</h2><span>${escapeHtml(typeLabel(model.type))} · ${escapeHtml(modelModeText(model))}</span></div>
     <button class="icon-button" type="button" data-action="close-dialog" aria-label="关闭">${icon('x')}</button>`;
@@ -244,9 +250,9 @@ function openModelDialog(modelId) {
     ${model.description ? `<p class="model-dialog-desc">${escapeHtml(model.description)}</p>` : ''}
     <ul class="fact-chips">${modelFacts(model).map(fact => `<li>${icon(fact.icon)}<span>${escapeHtml(fact.label)}</span><b>${escapeHtml(fact.value)}</b></li>`).join('')}</ul>
     <section class="model-dialog-section">
-      <div class="section-head"><h3>计费</h3><span class="panel-hint">${model.type === 'video' ? (perSecond ? '按视频时长计费' : '按次计费') : '按生成张数计费'}，生成失败自动退回</span></div>
+      <div class="section-head"><h3>计费</h3><span class="panel-hint">${model.type === 'video' ? (perSecond ? '按生成的视频秒数计费' : '按次计费') : '按生成张数计费'}，生成失败自动退回</span></div>
       ${rows.length ? `<div class="price-list">${rows.map(row => `<div class="price-row">
-        <span class="price-spec">${escapeHtml(row.quality)}${row.seconds ? `<small>${escapeHtml(row.seconds)} 秒视频</small>` : ''}</span>
+        <span class="price-spec">${escapeHtml(row.quality)}${example(row) ? `<small>${escapeHtml(example(row))}</small>` : ''}</span>
         <span class="price-value"><b>${formatNumber(row.credits, 4)}</b> 积分 / ${escapeHtml(priceUnit(model, row))}</span>
         <span class="price-yuan">约 ¥${formatNumber(row.yuan, 4)}</span>
       </div>`).join('')}</div>` : '<p class="empty-state">暂无价格</p>'}
