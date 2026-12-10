@@ -353,6 +353,12 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 /* ------------------------------------------------------------ billing */
 .billing-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: var(--space-6); align-items: stretch; margin-bottom: var(--space-6); }
 .billing-layout .panel { margin-bottom: 0; }
+.billing-main { display: flex; flex-direction: column; min-width: 0; }
+.billing-tabs { align-self: flex-start; margin-bottom: var(--space-6); }
+.billing-tabs button { min-height: 34px; padding: 0 18px; font-size: 13px; }
+.billing-main > form { display: flex; flex: 1; flex-direction: column; }
+.billing-main > form[hidden] { display: none; }
+.billing-main .recharge-foot { margin-top: auto; }
 .balance-inline { color: var(--muted); font-size: 13px; }
 .balance-inline b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .amount-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }

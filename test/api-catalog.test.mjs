@@ -104,12 +104,13 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=11'));
+  assert.ok(html.includes('/js/app.js?v=12'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=8'));
+  assert.ok(html.includes('/styles/console.css?v=9'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
+  assert.match(html, /id="redeemForm"/, 'the top-up page accepts redemption codes');
   // Every module imports its siblings with one cache key, so a browser never
   // mixes a new entry with an old dependency (or loads a module twice).
   const keys = new Map();

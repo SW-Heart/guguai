@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=8">
+  <link rel="stylesheet" href="/styles/console.css?v=9">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -270,16 +270,29 @@
         <p>微信支付购买积分，1 元 = 10 积分，与 GuGu AI 客户端通用。</p>
       </div>
       <div class="billing-layout">
-        <form class="panel" id="rechargeForm" novalidate>
-          <div class="panel-head"><h2>选择充值金额</h2></div>
-          <div class="amount-grid" id="amountPresets" role="radiogroup" aria-label="充值金额"></div>
-          <label class="field">其他金额（元）<input type="number" name="amount" min="1" max="10000" step="1" inputmode="numeric" placeholder="输入 1–10000 的整数"></label>
-          <p class="form-error" id="rechargeError" role="alert" hidden></p>
-          <div class="recharge-foot">
-            <p class="recharge-summary" id="rechargeSummary"></p>
-            <button class="primary-button" type="submit" id="rechargeSubmit">微信支付</button>
+        <div class="panel billing-main">
+          <div class="segmented billing-tabs" role="tablist" aria-label="充值方式">
+            <button type="button" role="tab" id="billingTabRecharge" data-billing-tab="recharge" aria-selected="true" aria-controls="rechargeForm">充值</button>
+            <button type="button" role="tab" id="billingTabRedeem" data-billing-tab="redeem" aria-selected="false" aria-controls="redeemForm" tabindex="-1">兑换码兑换</button>
           </div>
-        </form>
+          <form id="rechargeForm" role="tabpanel" aria-labelledby="billingTabRecharge" novalidate>
+            <div class="amount-grid" id="amountPresets" role="radiogroup" aria-label="充值金额"></div>
+            <label class="field">其他金额（元）<input type="number" name="amount" min="1" max="10000" step="1" inputmode="numeric" placeholder="输入 1–10000 的整数"></label>
+            <p class="form-error" id="rechargeError" role="alert" hidden></p>
+            <div class="recharge-foot">
+              <p class="recharge-summary" id="rechargeSummary"></p>
+              <button class="primary-button" type="submit" id="rechargeSubmit">微信支付</button>
+            </div>
+          </form>
+          <form id="redeemForm" role="tabpanel" aria-labelledby="billingTabRedeem" novalidate hidden>
+            <label class="field">兑换码<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="请输入兑换码"></label>
+            <p class="form-error" id="redeemError" role="alert" hidden></p>
+            <div class="recharge-foot">
+              <p class="recharge-summary">兑换成功后积分立即到账</p>
+              <button class="primary-button" type="submit" id="redeemSubmit">兑换</button>
+            </div>
+          </form>
+        </div>
         <aside class="panel balance-card" aria-labelledby="balance-title">
           <span class="balance-icon"><i data-icon="wallet"></i></span>
           <h2 id="balance-title">可用积分</h2>
@@ -383,6 +396,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=11"></script>
+  <script type="module" src="/js/app.js?v=12"></script>
 </body>
 </html>

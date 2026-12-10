@@ -2770,6 +2770,7 @@ function startGenerationJobPoller() {
 function websiteApiAllowed(pathname) {
   return pathname.startsWith('/api/auth/')
     || pathname === '/api/credits'
+    || pathname === '/api/credits/redeem'
     || pathname === '/api/payments/wechat/orders'
     || /^\/api\/payments\/wechat\/orders\/[A-Za-z0-9_-]+(?:\/(?:query|refunds))?$/.test(pathname)
     || pathname === '/api/payments/alipay/orders'
@@ -3118,6 +3119,7 @@ function apiSiteApiAllowed(pathname) {
     || pathname.startsWith('/api/console/')
     || pathname.startsWith('/api/public/')
     || pathname === '/api/credits'
+    || pathname === '/api/credits/redeem'
     || pathname === '/api/payments/wechat/orders'
     || /^\/api\/payments\/wechat\/orders\/[A-Za-z0-9_-]+(?:\/query)?$/.test(pathname);
 }

@@ -515,7 +515,7 @@ function updateRechargeButton() {
 
 async function loadLedger() {
   const body = $('#ledgerTable tbody');
-  const labels = { generation_charge:'生成扣费', generation_refund:'失败退回', alipay_purchase:'充值', wechat_purchase:'微信充值', signup_bonus:'注册赠送', admin_credit_adjustment:'积分调整', llm:'智能助手', llm_capture:'智能助手', alipay_refund:'退款', wechat_refund:'退款' };
+  const labels = { generation_charge:'生成扣费', generation_refund:'失败退回', alipay_purchase:'充值', wechat_purchase:'微信充值', signup_bonus:'注册赠送', code_redemption:'兑换码兑换', admin_credit_adjustment:'积分调整', llm:'智能助手', llm_capture:'智能助手', alipay_refund:'退款', wechat_refund:'退款' };
   try {
     const data = state.wallet?.transactions ? state.wallet : await api('/api/credits');
     const rows = (data.transactions || []).slice(0, 30);
@@ -600,6 +600,39 @@ async function submitRecharge(event) {
     setPayState('pending');
     $('#payDialog').showModal();
     schedulePayPolling();
+  } catch (requestError) {
+    error.textContent = requestError.message;
+    error.hidden = false;
+  } finally { submit.disabled = false; }
+}
+
+function setBillingTab(name, { focus = false } = {}) {
+  $$('[data-billing-tab]').forEach(tab => {
+    const active = tab.dataset.billingTab === name;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    if (active && focus) tab.focus();
+  });
+  $('#rechargeForm').hidden = name !== 'recharge';
+  $('#redeemForm').hidden = name !== 'redeem';
+}
+
+async function submitRedeem(event) {
+  event.preventDefault();
+  const form = $('#redeemForm');
+  const error = $('#redeemError');
+  error.hidden = true;
+  const code = form.elements.code.value.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{8,40}$/.test(code)) { error.textContent = '请输入有效的兑换码'; error.hidden = false; form.elements.code.focus(); return; }
+  const submit = $('#redeemSubmit');
+  submit.disabled = true;
+  try {
+    const data = await api('/api/credits/redeem', { method:'POST', body:{ code } });
+    form.reset();
+    toast(`兑换成功，${formatNumber(data.credits, 0)} 积分已到账`);
+    state.wallet = null;
+    await refreshWallet();
+    loadLedger();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
@@ -752,6 +785,8 @@ document.addEventListener('click', event => {
     $$('#logOutcome [data-outcome]').forEach(button => button.setAttribute('aria-pressed', String(button === outcome)));
     loadLogs({ reset:true });
   }
+  const billingTab = event.target.closest('[data-billing-tab]');
+  if (billingTab) setBillingTab(billingTab.dataset.billingTab);
   const amount = event.target.closest('[data-amount]');
   if (amount) {
     selectedAmount = Number(amount.dataset.amount);
@@ -781,6 +816,13 @@ for (const id of ['taskFilters', 'logFilters']) {
 $('#keyForm').addEventListener('submit', submitKeyForm);
 $('#loginForm').addEventListener('submit', submitLogin);
 $('#rechargeForm').addEventListener('submit', submitRecharge);
+$('#redeemForm').addEventListener('submit', submitRedeem);
+$('.billing-tabs').addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const current = $('[data-billing-tab][aria-selected="true"]').dataset.billingTab;
+  setBillingTab(event.key === 'Home' ? 'recharge' : event.key === 'End' ? 'redeem' : current === 'recharge' ? 'redeem' : 'recharge', { focus:true });
+});
 $('#rechargeForm').elements.amount.addEventListener('input', () => {
   if ($('#rechargeForm').elements.amount.value.trim()) $$('#amountPresets [data-amount]').forEach(button => button.setAttribute('aria-checked', 'false'));
   updateRechargeButton();
