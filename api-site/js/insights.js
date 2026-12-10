@@ -5,8 +5,8 @@ import { icon } from './icons.js?v=1';
 // ---------------------------------------------------------------- charts
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const CHART_HEIGHT = 240;
-const PAD = { top:16, right:12, bottom:30, left:40 };
+const CHART_HEIGHT = 280;
+const PAD = { top:20, right:8, bottom:32, left:48 };
 
 function niceMax(value) {
   if (!(value > 0)) return 4;
@@ -15,110 +15,95 @@ function niceMax(value) {
   return step * 4;
 }
 
-// Monotone cubic curve (no overshoot below zero between points).
-function smoothPath(points) {
-  if (points.length < 2) return points.length ? `M${points[0][0]},${points[0][1]}` : '';
-  const n = points.length;
-  const slopes = [];
-  for (let i = 0; i < n - 1; i++) slopes.push((points[i + 1][1] - points[i][1]) / (points[i + 1][0] - points[i][0]));
-  const tangents = points.map((_, i) => {
-    if (i === 0) return slopes[0];
-    if (i === n - 1) return slopes[n - 2];
-    return slopes[i - 1] * slopes[i] <= 0 ? 0 : (slopes[i - 1] + slopes[i]) / 2;
-  });
-  let d = `M${points[0][0]},${points[0][1]}`;
-  for (let i = 0; i < n - 1; i++) {
-    const [x0, y0] = points[i];
-    const [x1, y1] = points[i + 1];
-    const dx = (x1 - x0) / 3;
-    d += ` C${x0 + dx},${y0 + tangents[i] * dx} ${x1 - dx},${y1 - tangents[i + 1] * dx} ${x1},${y1}`;
-  }
-  return d;
+// A column with a rounded top and a square foot on the axis.
+function columnPath(x, y, width, height, radius) {
+  if (height <= 0) return '';
+  const r = Math.min(radius, width / 2, height);
+  return `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
 }
 
 /**
- * Daily trend: smooth lines with a soft area under the first series, light
- * dashed guides, and a hover guide with dots and a tooltip.
+ * Daily columns (stacked when there are several series). Days without
+ * activity keep a short grey stub so the timeline reads as continuous.
  * @param {HTMLElement} host
  * @param {{ rows:Array<object>, series:Array<{ key:string, label:string, color:string }>, format:(v:number, axis?:boolean)=>string }} spec
  */
-function trendChart(host, { rows, series, format }) {
+function columnChart(host, { rows, series, format }) {
   host.innerHTML = '';
-  const width = Math.max(320, host.clientWidth || 640);
+  const width = Math.max(320, host.clientWidth || 900);
   const plotWidth = width - PAD.left - PAD.right;
   const plotHeight = CHART_HEIGHT - PAD.top - PAD.bottom;
-  const max = niceMax(Math.max(0, ...rows.flatMap(row => series.map(item => Number(row[item.key] || 0)))));
-  const step = rows.length > 1 ? plotWidth / (rows.length - 1) : 0;
-  const x = index => PAD.left + step * index;
+  const total = row => series.reduce((sum, item) => sum + Number(row[item.key] || 0), 0);
+  const max = niceMax(Math.max(0, ...rows.map(total)));
+  const slot = plotWidth / rows.length;
+  const columnWidth = Math.max(4, Math.min(22, slot * .58));
   const y = value => PAD.top + plotHeight - (value / max) * plotHeight;
-  const gradient = `${host.id}-fill`;
-  let markup = `<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${series[0].color}" stop-opacity=".22"/><stop offset="1" stop-color="${series[0].color}" stop-opacity="0"/></linearGradient></defs>`;
-  for (let tick = 0; tick <= 4; tick += 2) {
+  let markup = '';
+  for (let tick = 1; tick <= 4; tick++) {
     const value = (max / 4) * tick;
-    markup += `<line class="${tick === 0 ? 'chart-base' : 'chart-grid'}" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
-    markup += `<text class="chart-tick" x="${PAD.left - 10}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(format(value, true))}</text>`;
+    markup += `<line class="chart-grid" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
+    markup += `<text class="chart-tick" x="${PAD.left - 12}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(format(value, true))}</text>`;
   }
-  const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 72)));
+  markup += `<text class="chart-tick" x="${PAD.left - 12}" y="${y(0) + 4}" text-anchor="end">0</text>`;
+  const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 80)));
   rows.forEach((row, index) => {
+    const center = PAD.left + slot * index + slot / 2;
+    markup += `<rect class="chart-hover" data-index="${index}" x="${PAD.left + slot * index + 1}" y="${PAD.top}" width="${slot - 2}" height="${plotHeight}" rx="6"/>`;
+    const x = center - columnWidth / 2;
+    if (total(row) <= 0) {
+      markup += `<rect class="chart-stub" x="${x}" y="${y(0) - 3}" width="${columnWidth}" height="3" rx="1.5"/>`;
+    } else {
+      let base = 0;
+      const visible = series.filter(item => Number(row[item.key]) > 0);
+      visible.forEach((item, position) => {
+        const value = Number(row[item.key]);
+        const top = y(base + value);
+        const gap = position > 0 ? 2 : 0;
+        const height = Math.max(2, y(base) - top - gap);
+        markup += `<path class="chart-column" d="${columnPath(x, y(base) - gap - height, columnWidth, height, position === visible.length - 1 ? 5 : 0)}" fill="${item.color}"/>`;
+        base += value;
+      });
+    }
     if (index % labelEvery === 0 || index === rows.length - 1) {
-      const anchor = index === 0 ? 'start' : index === rows.length - 1 ? 'end' : 'middle';
-      markup += `<text class="chart-tick" x="${x(index)}" y="${CHART_HEIGHT - 8}" text-anchor="${anchor}">${escapeHtml(row.date.slice(5).replace('-', '/'))}</text>`;
+      const label = index === rows.length - 1 ? '今天' : row.date.slice(5).replace('-', '/');
+      markup += `<text class="chart-tick" x="${center}" y="${CHART_HEIGHT - 8}" text-anchor="middle">${escapeHtml(label)}</text>`;
     }
   });
-  series.forEach((item, position) => {
-    const points = rows.map((row, index) => [x(index), y(Number(row[item.key] || 0))]);
-    const line = smoothPath(points);
-    if (position === 0) markup += `<path class="chart-area" d="${line} L${x(rows.length - 1)},${y(0)} L${x(0)},${y(0)} Z" fill="url(#${gradient})"/>`;
-    markup += `<path class="chart-line" d="${line}" stroke="${item.color}"/>`;
-  });
-  markup += `<line class="chart-guide" y1="${PAD.top}" y2="${PAD.top + plotHeight}" x1="0" x2="0" visibility="hidden"/>`;
-  markup += series.map(item => `<circle class="chart-dot" r="4.5" fill="#fff" stroke="${item.color}" visibility="hidden"/>`).join('');
-  markup += `<rect class="chart-hit" x="${PAD.left - step / 2}" y="0" width="${plotWidth + step}" height="${CHART_HEIGHT}"/>`;
+  markup += `<line class="chart-base" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(0)}" y2="${y(0)}"/>`;
+  rows.forEach((_, index) => { markup += `<rect class="chart-hit" data-index="${index}" x="${PAD.left + slot * index}" y="0" width="${slot}" height="${CHART_HEIGHT}"/>`; });
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', `0 0 ${width} ${CHART_HEIGHT}`);
   svg.setAttribute('class', 'chart-svg');
   svg.setAttribute('aria-hidden', 'true');
   svg.innerHTML = markup;
   host.append(svg);
-  host.classList.toggle('is-empty', !rows.some(row => series.some(item => Number(row[item.key]) > 0)));
+  host.classList.toggle('is-empty', !rows.some(row => total(row) > 0));
   const tip = document.createElement('div');
   tip.className = 'chart-tip';
   tip.hidden = true;
   host.append(tip);
-  const guide = svg.querySelector('.chart-guide');
-  const dots = [...svg.querySelectorAll('.chart-dot')];
-  const show = event => {
-    const box = svg.getBoundingClientRect();
-    const scale = box.width / width;
-    const index = Math.max(0, Math.min(rows.length - 1, Math.round(((event.clientX - box.left) / scale - PAD.left) / (step || 1))));
+  const hovers = [...svg.querySelectorAll('.chart-hover')];
+  const show = target => {
+    const index = Number(target.dataset.index);
     const row = rows[index];
-    guide.setAttribute('x1', x(index));
-    guide.setAttribute('x2', x(index));
-    guide.setAttribute('visibility', 'visible');
-    series.forEach((item, position) => {
-      dots[position].setAttribute('cx', x(index));
-      dots[position].setAttribute('cy', y(Number(row[item.key] || 0)));
-      dots[position].setAttribute('visibility', 'visible');
-    });
-    tip.innerHTML = `<b>${escapeHtml(row.date)}</b>${series.map(item => `<span><i style="background:${item.color}"></i>${escapeHtml(item.label)}<em>${escapeHtml(format(Number(row[item.key] || 0)))}</em></span>`).join('')}`;
+    hovers.forEach(item => item.classList.toggle('is-active', Number(item.dataset.index) === index));
+    const lines = series.map(item => `<span><i style="background:${item.color}"></i>${escapeHtml(item.label)}<em>${escapeHtml(format(Number(row[item.key] || 0)))}</em></span>`).join('');
+    tip.innerHTML = `<b>${escapeHtml(row.date)}</b>${lines}`;
     tip.hidden = false;
-    const center = x(index) * scale;
-    tip.style.left = `${Math.min(Math.max(center + 12, 0), host.clientWidth - tip.offsetWidth)}px`;
-    if (center + 12 + tip.offsetWidth > host.clientWidth) tip.style.left = `${Math.max(0, center - 12 - tip.offsetWidth)}px`;
+    const scale = host.clientWidth / width;
+    const center = (PAD.left + slot * index + slot / 2) * scale;
+    const left = center + 14 + tip.offsetWidth > host.clientWidth ? center - 14 - tip.offsetWidth : center + 14;
+    tip.style.left = `${Math.max(0, left)}px`;
   };
-  const hide = () => {
-    tip.hidden = true;
-    guide.setAttribute('visibility', 'hidden');
-    dots.forEach(dot => dot.setAttribute('visibility', 'hidden'));
-  };
-  svg.addEventListener('pointermove', show);
+  const hide = () => { tip.hidden = true; hovers.forEach(item => item.classList.remove('is-active')); };
+  svg.addEventListener('pointermove', event => { if (event.target.classList.contains('chart-hit')) show(event.target); });
   svg.addEventListener('pointerleave', hide);
 }
 
 // ---------------------------------------------------------------- usage
 
 const CHART_COLORS = { brand:'#5655da', failed:'#c2412d' };
-const usageState = { days:30, data:null };
+const usageState = { days:30, data:null, metric:'credits' };
 
 // Top consumers as a ranked list with a share bar, instead of a dense table.
 function rankList(rows, { leading }) {
@@ -141,39 +126,46 @@ function rankList(rows, { leading }) {
   }).join('');
 }
 
+const METRICS = {
+  credits:{ label:'消耗积分', series:[{ key:'credits', label:'消耗积分', color:CHART_COLORS.brand }], format:(value, axis) => formatNumber(value, axis ? 1 : 2) },
+  requests:{ label:'调用次数', series:[{ key:'succeeded', label:'成功', color:CHART_COLORS.brand }, { key:'failed', label:'失败', color:CHART_COLORS.failed }], format:value => formatNumber(value, 0) },
+  tasks:{ label:'生成任务', series:[{ key:'tasks', label:'生成任务', color:CHART_COLORS.brand }], format:value => formatNumber(value, 0) },
+};
+
 function drawUsageCharts() {
   const data = usageState.data;
   if (!data) return;
+  const metric = METRICS[usageState.metric] || METRICS.credits;
+  $$('#usageStats [data-metric]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.metric === usageState.metric)));
+  const activeDays = data.daily.filter(row => row.requests || row.tasks || row.credits).length;
+  $('#trendCaption').textContent = `每日${metric.label} · ${data.daily.length} 天中有 ${activeDays} 天有调用`;
+  $('#trendLegend').innerHTML = metric.series.length > 1 ? metric.series.map(item => `<li><i style="background:${item.color}"></i>${escapeHtml(item.label)}</li>`).join('') : '';
   const daily = data.daily.map(row => ({ ...row, succeeded:Math.max(0, row.requests - row.errors), failed:row.errors }));
-  trendChart($('#creditChart'), {
-    rows:daily,
-    series:[{ key:'credits', label:'消耗积分', color:CHART_COLORS.brand }],
-    format:(value, axis) => formatNumber(value, axis ? 1 : 2),
-  });
-  trendChart($('#requestChart'), {
-    rows:daily,
-    series:[{ key:'succeeded', label:'成功', color:CHART_COLORS.brand }, { key:'failed', label:'失败', color:CHART_COLORS.failed }],
-    format:value => formatNumber(value, 0),
-  });
+  columnChart($('#trendChart'), { rows:daily, series:metric.series, format:metric.format });
+}
+
+export function setUsageMetric(metric) {
+  if (!METRICS[metric]) return;
+  usageState.metric = metric;
+  drawUsageCharts();
 }
 
 export async function renderUsage() {
   $$('#usageRange [data-days]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.days) === usageState.days)));
   const stats = $('#usageStats');
   stats.setAttribute('aria-busy', 'true');
-  if (!usageState.data) stats.innerHTML = '<div class="stat skeleton"></div>'.repeat(4);
+  if (!usageState.data) stats.innerHTML = '<div class="trend-tab-skeleton skeleton"></div>'.repeat(3);
   try {
     await loadCatalog().catch(() => {});
     const data = await api(`/api/console/usage?days=${usageState.days}`);
     usageState.data = data;
     const { totals } = data;
-    stats.innerHTML = `
-      <div class="stat"><span>消耗积分</span><b>${formatNumber(totals.credits, 2)}</b><small>约 ¥${formatNumber(totals.credits * 0.1, 2)}</small></div>
-      <div class="stat"><span>调用次数</span><b>${formatNumber(totals.requests, 0)}</b><small>${escapeHtml(data.from.slice(5))} 至 ${escapeHtml(data.to.slice(5))}</small></div>
-      <div class="stat"><span>成功率</span><b>${totals.requests ? `${formatNumber((totals.requests - totals.errors) / totals.requests * 100, 1)}%` : '—'}</b><small>${totals.errors ? `失败 ${formatNumber(totals.errors, 0)} 次` : '没有失败的请求'}</small></div>
-      <div class="stat"><span>生成任务</span><b>${formatNumber(totals.tasks, 0)}</b><small>失败的任务不计费</small></div>`;
-    $('#creditTotal').innerHTML = `<b>${formatNumber(totals.credits, 2)}</b> 积分`;
-    $('#requestTotal').innerHTML = `<b>${formatNumber(totals.requests, 0)}</b> 次`;
+    const rate = totals.requests ? `成功率 ${formatNumber((totals.requests - totals.errors) / totals.requests * 100, 1)}%` : '暂无调用';
+    const tab = (metric, value, unit, note) => `<button type="button" role="tab" data-metric="${metric}" aria-selected="${usageState.metric === metric}">
+      <span class="trend-label">${METRICS[metric].label}</span><span class="trend-value"><b>${value}</b>${unit}</span><small>${note}</small></button>`;
+    stats.innerHTML = tab('credits', formatNumber(totals.credits, 2), '积分', `约 ¥${formatNumber(totals.credits * 0.1, 2)}`)
+      + tab('requests', formatNumber(totals.requests, 0), '次', totals.errors ? `${rate} · 失败 ${formatNumber(totals.errors, 0)} 次` : rate)
+      + tab('tasks', formatNumber(totals.tasks, 0), '个', '失败的任务不计费');
     drawUsageCharts();
     const catalog = new Map((await loadCatalog().catch(() => [])).map(model => [model.id, model]));
     $('#usageModels').innerHTML = rankList(data.models.map(row => ({ ...row, name:modelName(row.id) })), {

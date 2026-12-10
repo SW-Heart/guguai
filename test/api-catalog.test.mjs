@@ -104,9 +104,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=8'));
+  assert.ok(html.includes('/js/app.js?v=10'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=5'));
+  assert.ok(html.includes('/styles/console.css?v=7'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -123,8 +123,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '3');
   assert.equal(keys.get('docs.js'), '8');
-  assert.equal(keys.get('insights.js'), '5');
+  assert.equal(keys.get('insights.js'), '6');
   assert.equal(keys.get('select.js'), '1');
+  assert.equal(keys.get('login-demo.js'), '1');
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
     assert.doesNotMatch(source, /nav-api|api\.guguai\.xyz|使用 API/, `${page} has no API entry`);

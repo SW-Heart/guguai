@@ -2,8 +2,9 @@
 import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=3';
 import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=8';
 import { hydrateIcons, icon } from './icons.js?v=1';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=5';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=6';
 import { enhanceSelects, syncSelects } from './select.js?v=1';
+import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
@@ -33,6 +34,7 @@ function showGuest() {
   closeAccountMenu();
   $$('dialog[open]').forEach(dialog => dialog.close());
   showScreen('guest');
+  startLoginDemo();
   document.title = '登录 · GuGu AI 开放平台';
   refreshCaptcha();
   loadCatalog().then(models => {
@@ -42,6 +44,7 @@ function showGuest() {
 }
 
 function showApp() {
+  stopLoginDemo();
   showScreen('app');
   renderAccount();
   route();
@@ -292,7 +295,7 @@ function keyUsage(key) {
 
 async function loadKeys() {
   const list = $('#keyList');
-  if (!state.keys.length) list.innerHTML = '<div class="key-card skeleton"></div>'.repeat(2);
+  if (!state.keys.length) list.innerHTML = `<div class="key-list" aria-busy="true" aria-label="正在加载密钥">${'<div class="key-card is-loading" aria-hidden="true"><div class="sk-stack"><i class="sk w-40 h-lg"></i><i class="sk w-60"></i></div><div class="sk-stack"><i class="sk w-70"></i><i class="sk w-100 h-xs"></i></div><div class="sk-row"><i class="sk w-30"></i><i class="sk w-30"></i><i class="sk w-30"></i></div><div class="sk-row"><i class="sk sk-button"></i><i class="sk sk-button"></i><i class="sk sk-button"></i></div></div>'.repeat(3)}</div>`;
   try {
     const keys = await loadKeyList({ force:true });
     list.innerHTML = keys.length ? `<div class="key-list">${keys.map(key => `<article class="key-card${key.status !== 'active' || key.expired ? ' is-inactive' : ''}">
@@ -384,21 +387,43 @@ async function handleKeyAction(button) {
     return;
   }
   if (action === 'delete') {
-    $('#confirmText').textContent = `删除后，使用“${key.name}”（${key.hint}）的请求会立即失败，且无法恢复。`;
-    const dialog = $('#confirmDialog');
-    const accept = $('#confirmAccept');
-    accept.onclick = async () => {
-      accept.disabled = true;
-      try {
+    confirmAction({
+      title:'删除密钥', accept:'删除', danger:true, iconName:'trash',
+      text:`删除后，使用“${key.name}”（${key.hint}）的请求会立即失败，且无法恢复。`,
+      onAccept:async () => {
         await api(`/api/console/keys/${key.id}`, { method:'DELETE' });
-        dialog.close();
         toast('密钥已删除');
-        await loadKeys();
-      } catch (error) { toast(error.message); }
-      finally { accept.disabled = false; }
-    };
-    dialog.showModal();
+        loadKeys();
+      },
+    });
   }
+}
+
+// ---------------------------------------------------------------- confirm
+
+const CONFIRM_ICONS = {
+  trash:'<svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>',
+  logout:'<svg viewBox="0 0 24 24"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>',
+};
+
+/** One confirmation dialog for every irreversible or session-ending action. */
+function confirmAction({ title, text, accept, danger = false, iconName, onAccept }) {
+  const dialog = $('#confirmDialog');
+  const button = $('#confirmAccept');
+  $('#confirmTitle').textContent = title;
+  $('#confirmText').textContent = text;
+  $('#confirmIcon').innerHTML = CONFIRM_ICONS[iconName] || '';
+  $('#confirmIcon').classList.toggle('is-danger', danger);
+  button.textContent = accept;
+  button.className = danger ? 'danger-button' : 'primary-button';
+  button.disabled = false;
+  button.onclick = async () => {
+    button.disabled = true;
+    try { await onAccept(); dialog.close(); }
+    catch (error) { toast(error.message); }
+    finally { button.disabled = false; }
+  };
+  dialog.showModal();
 }
 
 // ---------------------------------------------------------------- logs
@@ -692,7 +717,10 @@ document.addEventListener('click', event => {
   if (taskOpen) { openTask(taskOpen.dataset.taskOpen); return; }
   if (event.target.closest('#accountButton')) { toggleAccountMenu(); return; }
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'logout') logout();
+  if (action === 'logout') {
+    closeAccountMenu();
+    confirmAction({ title:'退出登录', text:'退出后需要重新登录才能管理密钥和查看用量，已创建的 API 密钥不受影响，可以继续调用。', accept:'退出登录', iconName:'logout', onAccept:logout });
+  }
   if (action === 'create-key') openKeyDialog();
   if (action === 'close-dialog') event.target.closest('dialog')?.close();
   if (action === 'close-menu') setMenu(false);
@@ -712,6 +740,8 @@ document.addEventListener('click', event => {
   if (scenario) setSampleScenario(scenario.closest('[data-scenario-tabs]').dataset.scenarioTabs, scenario.dataset.scenario);
   const range = event.target.closest('#usageRange [data-days]');
   if (range) setUsageRange(Number(range.dataset.days));
+  const metricTab = event.target.closest('#usageStats [data-metric]');
+  if (metricTab) setUsageMetric(metricTab.dataset.metric);
   const filter = event.target.closest('#modelFilter [data-filter]');
   if (filter) { plaza.filter = filter.dataset.filter; renderModels(); }
   const kind = event.target.closest('#taskKind [data-kind]');
