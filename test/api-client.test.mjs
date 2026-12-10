@@ -117,10 +117,10 @@ test('all versioned API-client entries use the new module and HTML cache keys', 
     ['marketing.js', './api-client.js?v=4'],
     ['index.html', '/app.js?v=660'],
     ['guguadmin.html', '/guguadmin.js?v=92'],
-    ['home.html', '/marketing.js?v=37'],
-    ['features.html', '/marketing.js?v=37'],
-    ['pricing.html', '/marketing.js?v=37'],
-    ['help.html', '/marketing.js?v=37'],
+    ['home.html', '/marketing.js?v=38'],
+    ['features.html', '/marketing.js?v=38'],
+    ['pricing.html', '/marketing.js?v=38'],
+    ['help.html', '/marketing.js?v=38'],
   ]) {
     const source = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8');
     assert.ok(source.includes(expected), `${file} must reference ${expected}`);

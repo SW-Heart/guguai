@@ -128,7 +128,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   assert.equal(keys.get('login-demo.js'), '1');
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
-    assert.doesNotMatch(source, /nav-api|api\.guguai\.xyz|使用 API/, `${page} has no API entry`);
+    assert.match(source, /<a class="nav-api" href="https:\/\/api\.guguai\.xyz\/">API 开放平台<\/a><a class="nav-cta"/, `${page} links to the API platform next to the download button`);
   }
   await assert.rejects(access(new URL('../public/api-console.html', import.meta.url)), 'the website no longer carries the API console');
 });
