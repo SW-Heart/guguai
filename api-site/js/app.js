@@ -1,77 +1,120 @@
-// GuGu AI API platform: entry point, routing, account, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, modelName, modelSpecHtml, populateFilters, priceSummary, state, taskStatusText, toast, typeLabel } from './core.js?v=1';
-import { renderDocs, renderSampleTabs } from './docs.js?v=1';
-import { loadTasks, openTask, renderUsage, setUsageRange, stopTaskPolling } from './insights.js?v=1';
+// GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, lowestPrice, modelFacts, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=2';
+import { renderDocs, renderSampleTabs, samples } from './docs.js?v=2';
+import { hydrateIcons, icon } from './icons.js?v=1';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=2';
 
 const VIEWS = Object.freeze({
-  '/':{ title:'概览', login:true, render:() => renderOverview() },
-  '/models':{ title:'模型', render:() => renderModels() },
+  '/':{ title:'概览', render:() => renderOverview() },
+  '/models':{ title:'模型广场', render:() => renderModels() },
   '/docs':{ title:'接口文档', render:() => renderDocs() },
-  '/keys':{ title:'API 密钥', login:true, render:() => loadKeys() },
-  '/tasks':{ title:'任务记录', login:true, render:() => loadTasks({ reset:true }) },
-  '/usage':{ title:'用量统计', login:true, render:() => renderUsage() },
-  '/logs':{ title:'调用日志', login:true, render:() => loadLogs({ reset:true }) },
-  '/billing':{ title:'充值', login:true, render:() => renderBilling() },
+  '/keys':{ title:'API 密钥', render:() => loadKeys() },
+  '/tasks':{ title:'任务记录', render:() => loadTasks({ reset:true }) },
+  '/usage':{ title:'用量统计', render:() => renderUsage() },
+  '/logs':{ title:'调用日志', render:() => loadLogs({ reset:true }) },
+  '/billing':{ title:'充值', render:() => renderBilling() },
 });
 Object.assign(state, { logCursor:null, loginMode:'sms', payOrder:null, payTimer:null, editingKeyId:null });
+
+// ---------------------------------------------------------------- screens
+
+// The whole platform sits behind sign-in: guests only ever see the login screen.
+function showScreen(name) {
+  document.body.dataset.screen = name;
+  $('#bootScreen').hidden = name !== 'boot';
+  $('#authScreen').hidden = name !== 'guest';
+  $('#appShell').hidden = name !== 'app';
+}
+
+function showGuest() {
+  stopPayPolling();
+  stopTaskPolling();
+  closeAccountMenu();
+  $$('dialog[open]').forEach(dialog => dialog.close());
+  showScreen('guest');
+  document.title = '登录 · GuGu AI 开放平台';
+  refreshCaptcha();
+  loadCatalog().then(models => {
+    if (models.length) $('#authModelCount').textContent = String(models.length);
+  }).catch(() => {});
+  setTimeout(() => $(state.loginMode === 'sms' ? '[name="phone"]' : '[name="identifier"]', $('#loginForm'))?.focus(), 50);
+}
+
+function showApp() {
+  showScreen('app');
+  renderAccount();
+  route();
+}
 
 // ---------------------------------------------------------------- account
 
 function renderAccount() {
-  $('[data-action="login"]').hidden = Boolean(state.user);
-  $('#accountChip').hidden = !state.user;
-  if (state.user) {
-    $('#accountName').textContent = state.user.displayName || state.user.username;
-    $('#headerBalance').textContent = formatNumber(state.wallet?.available ?? state.wallet?.balance, 2);
-  }
-  $$('[data-auth-required]').forEach(element => { element.hidden = !state.user; });
+  if (!state.user) return;
+  const name = state.user.displayName || state.user.username || 'GuGu AI 用户';
+  $('#accountName').textContent = name;
+  $('#accountFullName').textContent = name;
+  $('#accountMeta').textContent = state.user.phone ? `手机号 ${state.user.phone}` : (state.user.username ? `账号 ${state.user.username}` : '');
+  $('#accountAvatar').textContent = Array.from(name)[0].toUpperCase();
+  renderBalance();
 }
 
-async function loadSession() {
-  try {
-    const data = await api('/api/auth/me', { quiet:true });
-    state.user = data.user;
-    await refreshWallet();
-  } catch { state.user = null; }
-  renderAccount();
+function renderBalance() {
+  const available = state.wallet ? formatNumber(state.wallet.available ?? state.wallet.balance, 2) : '—';
+  $('#headerBalance').textContent = available;
+  $('#billingBalance').textContent = available;
 }
 
 async function refreshWallet() {
   if (!state.user) return;
   try {
     state.wallet = await api('/api/credits');
-    const available = formatNumber(state.wallet.available ?? state.wallet.balance, 2);
-    $('#headerBalance').textContent = available;
-    $('#billingBalance').textContent = available;
-  } catch { /* header keeps the last value */ }
+    renderBalance();
+  } catch { /* the header keeps the last value */ }
+}
+
+async function loadSession() {
+  try {
+    state.user = (await api('/api/auth/me', { quiet:true })).user;
+  } catch { state.user = null; }
+  if (state.user) await refreshWallet();
 }
 
 function signedOut() {
   state.user = null;
   state.wallet = null;
   state.keys = [];
-  stopPayPolling();
-  stopTaskPolling();
-  renderAccount();
-  route();
+  showGuest();
 }
-hooks.onSignedOut = signedOut;
+hooks.onSignedOut = () => { signedOut(); toast('登录已过期，请重新登录'); };
+
+function closeAccountMenu() {
+  $('#accountPopover').hidden = true;
+  $('#accountButton').setAttribute('aria-expanded', 'false');
+}
+
+function toggleAccountMenu() {
+  const open = $('#accountPopover').hidden;
+  $('#accountPopover').hidden = !open;
+  $('#accountButton').setAttribute('aria-expanded', String(open));
+  if (open) $('#accountPopover [role="menuitem"]').focus();
+}
 
 // ---------------------------------------------------------------- routing
 
 const currentPath = () => location.pathname.replace(/(.)\/+$/, '$1');
 
 function navigate(path) {
-  if (path !== location.pathname) history.pushState({}, '', path);
+  const [pathname, hash = ''] = path.split('#');
+  if (pathname + (hash ? `#${hash}` : '') !== location.pathname + location.hash) history.pushState({}, '', path);
   route();
-  window.scrollTo({ top:0 });
+  if (!hash) window.scrollTo({ top:0 });
 }
 
 function route() {
+  if (!state.user) { showGuest(); return; }
   const path = currentPath();
   const view = VIEWS[path];
-  const needsLogin = Boolean(view?.login && !state.user);
-  const shown = !view ? 'not-found' : needsLogin ? 'login' : path;
+  const shown = view ? path : 'not-found';
   $$('.view').forEach(element => { element.hidden = element.dataset.view !== shown; });
   $$('.side-nav [data-route]').forEach(link => {
     const active = link.dataset.route === path;
@@ -79,55 +122,115 @@ function route() {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  document.title = `${!view ? '页面不存在' : needsLogin ? '登录' : view.title} · GuGu AI 开放平台`;
+  document.title = `${view ? view.title : '页面不存在'} · GuGu AI 开放平台`;
+  setMenu(false);
+  closeAccountMenu();
   if (path !== '/tasks') stopTaskPolling();
-  if (!view) return;
-  if (needsLogin) { showLogin(); return; }
-  view.render();
+  view?.render();
 }
 
-// ---------------------------------------------------------------- models
-
-let modelFilter = 'all';
-async function renderModels() {
-  const list = $('#modelList');
-  try {
-    const catalog = await loadCatalog();
-    const items = catalog.filter(model => modelFilter === 'all' || model.type === modelFilter);
-    list.innerHTML = items.length ? items.map(model => `<details class="model-entry" id="model-${escapeHtml(model.id)}">
-      <summary>
-        <span class="model-name"><b>${escapeHtml(model.name)}</b><span class="type-tag type-${model.type}">${typeLabel(model.type)}</span></span>
-        <span class="model-id"><code>${escapeHtml(model.id)}</code><button class="ghost-button compact" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}">复制</button></span>
-        <span class="model-price">${escapeHtml(priceSummary(model))}</span>
-        <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </summary>
-      <div class="model-detail">${modelSpecHtml(model)}</div>
-    </details>`).join('') : '<p class="empty-state">当前没有可调用的模型，请稍后刷新。</p>';
-  } catch (error) {
-    list.innerHTML = `<p class="empty-state">模型读取失败：${escapeHtml(error.message)}</p>`;
-  } finally { list.setAttribute('aria-busy', 'false'); }
+function setMenu(open) {
+  const shell = $('#appShell');
+  const toggle = $('.menu-toggle');
+  shell.classList.toggle('menu-open', open);
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? '收起导航' : '展开导航');
 }
-
 
 // ---------------------------------------------------------------- overview
 
+function greeting() {
+  const hour = new Date().getHours();
+  const time = hour < 6 ? '夜深了' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+  return `${time}，${state.user.displayName || state.user.username || ''}`;
+}
+
 async function renderOverview() {
+  $('#greeting').textContent = greeting();
   const stats = $('#overviewStats');
-  await loadCatalog().catch(() => {});
-  renderSampleTabs('overview');
+  if (!stats.children.length) stats.innerHTML = '<div class="stat skeleton"></div>'.repeat(4);
+  loadCatalog().then(() => renderSampleTabs('overview')).catch(() => renderSampleTabs('overview'));
+  renderRecentTasks();
   try {
     const data = await api('/api/console/overview');
-    $('#baseUrl').textContent = data.baseUrl;
     state.baseUrl = data.baseUrl;
+    $('#baseUrl').textContent = data.baseUrl;
     renderSampleTabs('overview');
     stats.innerHTML = `
       <div class="stat"><span>可用积分</span><b>${formatNumber(data.available, 2)}</b><small>约 ¥${formatNumber(Number(data.available) * 0.1, 2)} · <a href="/billing" data-route="/billing">充值</a></small></div>
-      <div class="stat"><span>今日调用</span><b>${formatNumber(data.today.requests, 0)}</b><small>消耗 ${formatNumber(data.today.credits, 2)} 积分${data.today.errors ? ` · 失败 ${data.today.errors} 次` : ''}</small></div>
-      <div class="stat"><span>近 30 天调用</span><b>${formatNumber(data.last30Days.requests, 0)}</b><small>消耗 ${formatNumber(data.last30Days.credits, 2)} 积分</small></div>
+      <div class="stat"><span>今日调用</span><b>${formatNumber(data.today.requests, 0)}</b><small>${data.today.errors ? `失败 ${data.today.errors} 次 · ` : ''}消耗 ${formatNumber(data.today.credits, 2)} 积分</small></div>
+      <div class="stat"><span>近 30 天消耗</span><b>${formatNumber(data.last30Days.credits, 2)}</b><small>共 ${formatNumber(data.last30Days.requests, 0)} 次调用 · <a href="/usage" data-route="/usage">用量统计</a></small></div>
       <div class="stat"><span>可用密钥</span><b>${formatNumber(data.keys.active, 0)}</b><small>共 ${data.keys.total} 个 · <a href="/keys" data-route="/keys">管理</a></small></div>`;
+    const step = $('#stepKey');
+    step.classList.toggle('is-done', data.keys.active > 0);
+    $('#stepKeyText').textContent = data.keys.active > 0 ? `已有 ${data.keys.active} 个可用密钥。密钥只在创建时显示一次。` : '密钥只在创建时显示一次，请妥善保存。';
   } catch (error) {
     stats.innerHTML = `<p class="empty-state">概览读取失败：${escapeHtml(error.message)}</p>`;
   }
+}
+
+async function renderRecentTasks() {
+  const list = $('#recentTasks');
+  try {
+    await loadCatalog().catch(() => {});
+    const { tasks } = await api('/api/console/tasks?limit=6');
+    list.innerHTML = tasks.length ? tasks.map(task => `<li><button type="button" class="recent-item" data-task-open="${escapeHtml(task.id)}">
+      ${modelLogoHtml({ id:task.model, name:modelName(task.model) })}
+      <span class="recent-main"><b>${escapeHtml(modelName(task.model))}</b><small>${escapeHtml(paramSummary(task) || typeLabel(task.kind))} · ${escapeHtml(formatTime(task.createdAt).slice(5, 16))}</small></span>
+      ${statusBadge(task)}
+    </button></li>`).join('')
+      : `<li class="recent-empty"><p>还没有任务</p><span>完成快速开始后，最近的生成任务会显示在这里。</span><a class="secondary-button compact" href="/models" data-route="/models">浏览模型广场</a></li>`;
+  } catch (error) {
+    list.innerHTML = `<li class="recent-empty"><p>任务读取失败</p><span>${escapeHtml(error.message)}</span></li>`;
+  }
+}
+
+// ---------------------------------------------------------------- model plaza
+
+const plaza = { filter:'all', query:'' };
+
+function modelCard(model) {
+  const price = lowestPrice(model);
+  const facts = modelFacts(model);
+  return `<article class="model-card" data-type="${model.type}">
+    <header class="model-card-head">
+      ${modelLogoHtml(model)}
+      <div class="model-card-title"><h2>${escapeHtml(model.name)}</h2><span>${escapeHtml(typeLabel(model.type))} · ${escapeHtml(modelModeText(model))}</span></div>
+    </header>
+    <p class="model-card-desc">${escapeHtml(model.description || `${typeLabel(model.type)}生成模型`)}</p>
+    <dl class="model-facts">${facts.map(fact => `<div>${icon(fact.icon)}<dt>${escapeHtml(fact.label)}</dt><dd>${escapeHtml(fact.value)}</dd></div>`).join('')}</dl>
+    <footer class="model-card-foot">
+      <div class="model-price">${price ? `<b>${formatNumber(price.credits, 4)}</b><span>积分 / ${escapeHtml(price.unit)}${price.from ? ' 起' : ''}</span>` : '<span>暂无价格</span>'}</div>
+      <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}" title="复制模型 ID"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
+    </footer>
+    <a class="model-card-link" href="/docs#doc-${escapeHtml(model.id)}" data-route="/docs#doc-${escapeHtml(model.id)}">查看调用参数</a>
+  </article>`;
+}
+
+async function renderModels() {
+  const grid = $('#modelGrid');
+  if (!state.catalog) grid.innerHTML = '<div class="model-card skeleton"></div>'.repeat(6);
+  try {
+    const catalog = await loadCatalog();
+    const counts = { all:catalog.length, image:catalog.filter(model => model.type === 'image').length, video:catalog.filter(model => model.type === 'video').length };
+    $$('#modelFilter [data-filter]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.filter === plaza.filter));
+      button.textContent = `${{ all:'全部', image:'图片', video:'视频' }[button.dataset.filter]} ${counts[button.dataset.filter]}`;
+    });
+    const query = plaza.query.trim().toLowerCase();
+    const items = catalog.filter(model => (plaza.filter === 'all' || model.type === plaza.filter)
+      && (!query || `${model.name} ${model.id} ${model.description || ''}`.toLowerCase().includes(query)));
+    grid.innerHTML = items.length ? items.map(modelCard).join('')
+      : `<div class="empty-panel compact"><p>没有找到“${escapeHtml(plaza.query)}”相关的模型</p><span>试试搜索 Seedance、Kling、GPT 等模型名称。</span><button class="secondary-button compact" type="button" data-action="clear-model-search">清除搜索</button></div>`;
+  } catch (error) {
+    grid.innerHTML = `<div class="empty-panel compact"><p>模型读取失败</p><span>${escapeHtml(error.message)}</span><button class="secondary-button compact" type="button" data-action="reload-models">重新加载</button></div>`;
+  } finally { grid.setAttribute('aria-busy', 'false'); }
+}
+
+let searchTimer = null;
+function onModelSearch(event) {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { plaza.query = event.target.value; renderModels(); }, 120);
 }
 
 // ---------------------------------------------------------------- keys
@@ -137,26 +240,38 @@ function keyStatus(key) {
   return key.status === 'active' ? '<span class="status status-ok">可用</span>' : '<span class="status status-muted">已停用</span>';
 }
 
+function keyUsage(key) {
+  if (key.creditLimit === null) return `<span class="usage-text">已用 ${formatNumber(key.usedCredits, 2)} 积分 · 不限额</span>`;
+  const ratio = key.creditLimit > 0 ? Math.min(1, key.usedCredits / key.creditLimit) : 1;
+  return `<span class="usage-text">已用 ${formatNumber(key.usedCredits, 2)} / ${formatNumber(key.creditLimit, 2)} 积分</span>
+    <span class="usage-bar${ratio >= .9 ? ' is-high' : ''}" role="progressbar" aria-label="额度使用" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}"><span style="width:${Math.max(2, ratio * 100)}%"></span></span>`;
+}
+
 async function loadKeys() {
-  const body = $('#keyTable tbody');
-  body.innerHTML = '<tr><td colspan="7" class="empty-cell">正在读取…</td></tr>';
+  const list = $('#keyList');
+  if (!state.keys.length) list.innerHTML = '<div class="key-card skeleton"></div>'.repeat(2);
   try {
-    const data = await api('/api/console/keys');
-    state.keys = data.keys;
-    body.innerHTML = data.keys.length ? data.keys.map(key => `<tr>
-      <td data-label="名称"><b>${escapeHtml(key.name)}</b><small class="muted block">创建于 ${formatTime(key.createdAt)}</small></td>
-      <td data-label="密钥"><code>${escapeHtml(key.hint)}</code></td>
-      <td data-label="状态">${keyStatus(key)}</td>
-      <td data-label="已用 / 额度">${formatNumber(key.usedCredits, 2)} / ${key.creditLimit === null ? '不限' : formatNumber(key.creditLimit, 2)}</td>
-      <td data-label="有效期至">${formatDate(key.expiresAt)}</td>
-      <td data-label="最近使用">${key.lastUsedAt ? formatTime(key.lastUsedAt) : '尚未使用'}</td>
-      <td class="row-actions">
-        <button class="ghost-button compact" type="button" data-key-action="toggle" data-key="${key.id}">${key.status === 'active' ? '停用' : '启用'}</button>
-        <button class="ghost-button compact" type="button" data-key-action="edit" data-key="${key.id}">编辑</button>
+    const keys = await loadKeyList({ force:true });
+    list.innerHTML = keys.length ? `<div class="key-list">${keys.map(key => `<article class="key-card${key.status !== 'active' || key.expired ? ' is-inactive' : ''}">
+      <div class="key-main">
+        <div class="key-title"><h2>${escapeHtml(key.name)}</h2>${keyStatus(key)}</div>
+        <code class="key-hint">${escapeHtml(key.hint)}</code>
+      </div>
+      <div class="key-usage">${keyUsage(key)}</div>
+      <dl class="key-meta">
+        <div><dt>有效期至</dt><dd>${formatDate(key.expiresAt)}</dd></div>
+        <div><dt>最近使用</dt><dd>${key.lastUsedAt ? formatTime(key.lastUsedAt) : '尚未使用'}</dd></div>
+        <div><dt>创建时间</dt><dd>${formatTime(key.createdAt)}</dd></div>
+      </dl>
+      <div class="key-actions">
+        <button class="secondary-button compact" type="button" data-key-action="edit" data-key="${key.id}">编辑</button>
+        <button class="secondary-button compact" type="button" data-key-action="toggle" data-key="${key.id}">${key.status === 'active' ? '停用' : '启用'}</button>
         <button class="ghost-button compact danger" type="button" data-key-action="delete" data-key="${key.id}">删除</button>
-      </td></tr>`).join('') : '<tr><td colspan="7" class="empty-cell">还没有 API 密钥。点击“创建密钥”开始使用。</td></tr>';
+      </div>
+    </article>`).join('')}</div>`
+      : `<div class="empty-panel"><span class="empty-icon">${icon('key')}</span><p>还没有 API 密钥</p><span>创建密钥后即可调用接口，可以为不同项目分别创建并设置额度。</span><button class="primary-button" type="button" data-action="create-key">${icon('plus')}创建第一个密钥</button></div>`;
   } catch (error) {
-    body.innerHTML = `<tr><td colspan="7" class="empty-cell">密钥读取失败：${escapeHtml(error.message)}</td></tr>`;
+    list.innerHTML = `<div class="empty-panel"><p>密钥读取失败</p><span>${escapeHtml(error.message)}</span></div>`;
   }
 }
 
@@ -184,7 +299,7 @@ async function submitKeyForm(event) {
   const form = event.currentTarget;
   const error = $('#keyFormError');
   const name = form.elements.name.value.trim();
-  if (!name) { error.textContent = '请填写密钥名称'; error.hidden = false; return; }
+  if (!name) { error.textContent = '请填写密钥名称'; error.hidden = false; form.elements.name.focus(); return; }
   const payload = { name, creditLimit:form.elements.creditLimit.value === '' ? null : Number(form.elements.creditLimit.value) };
   const expires = form.elements.expires.value;
   if (expires !== 'keep') payload.expiresAt = expires ? new Date(Date.now() + Number(expires) * 86400_000).toISOString() : null;
@@ -201,7 +316,9 @@ async function submitKeyForm(event) {
       $('#newSecret').textContent = data.secret;
       $('#secretDialog').showModal();
     }
-    await loadKeys();
+    state.keys = [];
+    if (currentPath() === '/keys') await loadKeys();
+    if (currentPath() === '/') renderOverview();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
@@ -217,7 +334,7 @@ async function handleKeyAction(button) {
     button.disabled = true;
     try {
       await api(`/api/console/keys/${key.id}`, { method:'PATCH', body:{ status:key.status === 'active' ? 'disabled' : 'active' } });
-      toast(key.status === 'active' ? '密钥已停用' : '密钥已启用');
+      toast(key.status === 'active' ? '密钥已停用，使用它的请求会立即失败' : '密钥已启用');
       await loadKeys();
     } catch (error) { toast(error.message); button.disabled = false; }
     return;
@@ -240,14 +357,13 @@ async function handleKeyAction(button) {
   }
 }
 
-
 // ---------------------------------------------------------------- logs
 
 function logResult(log) {
-  if (log.statusCode >= 400) return `<span class="status status-error">${log.statusCode}</span> <span class="log-error">${escapeHtml(log.errorMessage || '')}</span>`;
+  if (log.statusCode >= 400) return `<span class="status status-error">${log.statusCode}</span><span class="log-error">${escapeHtml(log.errorMessage || '')}</span>`;
   const task = log.taskStatus;
-  const taskText = task ? ` · ${taskStatusText[task.status] || task.status}${task.refunded ? '，已退回积分' : ''}` : '';
-  return `<span class="status status-ok">${log.statusCode}</span>${escapeHtml(taskText)}`;
+  const taskText = task ? `${taskStatusText[task.status] || task.status}${task.refunded ? '，已退回积分' : ''}` : '';
+  return `<span class="status status-ok">${log.statusCode}</span>${taskText ? `<span class="muted">${escapeHtml(taskText)}</span>` : ''}`;
 }
 
 async function loadLogs({ reset = false } = {}) {
@@ -268,17 +384,18 @@ async function loadLogs({ reset = false } = {}) {
   more.disabled = true;
   try {
     const data = await api(`/api/console/logs?${params}`);
-    const rows = data.logs.map(log => `<tr>
-      <td data-label="时间">${formatTime(log.createdAt)}</td>
-      <td data-label="密钥">${escapeHtml(log.keyName || '—')}</td>
-      <td data-label="请求"><code>${escapeHtml(log.method)} ${escapeHtml(log.path)}</code>${log.taskId ? `<button class="ghost-button compact mono block" type="button" data-task-open="${escapeHtml(log.taskId)}">${escapeHtml(log.taskId)}</button>` : ''}</td>
+    const rows = data.logs.map(log => `<tr${log.statusCode >= 400 ? ' class="is-error"' : ''}>
+      <td data-label="时间" class="nowrap">${formatTime(log.createdAt)}</td>
+      <td data-label="请求"><code class="plain">${escapeHtml(log.method)} ${escapeHtml(log.path)}</code>${log.taskId ? `<button class="link-button block" type="button" data-task-open="${escapeHtml(log.taskId)}">查看任务</button>` : ''}</td>
+      <td data-label="结果"><span class="result-cell">${logResult(log)}</span></td>
       <td data-label="模型">${escapeHtml(log.model ? modelName(log.model) : '—')}</td>
-      <td data-label="结果">${logResult(log)}</td>
+      <td data-label="密钥">${escapeHtml(log.keyName || '—')}</td>
       <td data-label="扣费" class="num">${log.credits ? formatNumber(log.credits, 4) : '—'}</td>
-      <td data-label="耗时" class="num">${formatNumber(log.latencyMs, 0)} ms</td>
-      <td data-label="请求 ID"><button class="ghost-button compact mono" type="button" data-copy="${escapeHtml(log.requestId)}" aria-label="复制请求 ID">${escapeHtml(log.requestId.slice(0, 8))}</button></td>
+      <td data-label="耗时" class="num nowrap">${formatNumber(log.latencyMs, 0)} ms</td>
+      <td data-label="请求 ID"><button class="id-button" type="button" data-copy="${escapeHtml(log.requestId)}" title="复制请求 ID">${escapeHtml(log.requestId.slice(0, 8))}${icon('copy')}</button></td>
     </tr>`).join('');
-    if (reset) body.innerHTML = rows || '<tr><td colspan="8" class="empty-cell">没有符合条件的调用记录。</td></tr>';
+    const filtered = ['key', 'model', 'outcome', 'from', 'to'].some(name => form.elements[name].value);
+    if (reset) body.innerHTML = rows || `<tr><td colspan="8" class="empty-cell">${filtered ? '没有符合条件的调用记录，换个筛选条件试试。' : '还没有调用记录。'}</td></tr>`;
     else body.insertAdjacentHTML('beforeend', rows);
     state.logCursor = data.nextCursor;
     more.hidden = !data.hasMore;
@@ -288,12 +405,11 @@ async function loadLogs({ reset = false } = {}) {
   } finally { more.disabled = false; }
 }
 
-
 // ---------------------------------------------------------------- billing
 
 let selectedAmount = null;
 async function renderBilling() {
-  await refreshWallet();
+  refreshWallet();
   const presets = $('#amountPresets');
   if (!presets.children.length) {
     let amounts = [10, 50, 100, 500];
@@ -304,8 +420,19 @@ async function renderBilling() {
     } catch { /* default amounts */ }
     presets.innerHTML = amounts.map((amount, index) => `<button type="button" role="radio" aria-checked="${index === 0}" data-amount="${amount}"><b>¥${amount}</b><span>${formatNumber(amount * 10, 0)} 积分</span></button>`).join('');
     selectedAmount = amounts[0];
+    updateRechargeButton();
   }
   loadLedger();
+}
+
+function rechargeAmount() {
+  const custom = $('#rechargeForm').elements.amount.value.trim();
+  return custom ? Number(custom) : selectedAmount;
+}
+
+function updateRechargeButton() {
+  const amount = rechargeAmount();
+  $('#rechargeSubmit').textContent = Number.isInteger(amount) && amount >= 1 && amount <= 10000 ? `微信支付 ¥${amount}` : '微信支付';
 }
 
 async function loadLedger() {
@@ -314,7 +441,7 @@ async function loadLedger() {
   try {
     const data = state.wallet?.transactions ? state.wallet : await api('/api/credits');
     const rows = (data.transactions || []).slice(0, 30);
-    body.innerHTML = rows.length ? rows.map(item => `<tr><td>${formatTime(item.createdAt)}</td><td>${escapeHtml(labels[item.type] || (Number(item.amount) >= 0 ? '积分增加' : '积分消耗'))}${item.modelId ? ` · ${escapeHtml(item.modelId)}` : ''}</td><td class="num ${Number(item.amount) >= 0 ? 'positive' : ''}">${Number(item.amount) >= 0 ? '+' : ''}${formatNumber(item.amount, 4)}</td></tr>`).join('')
+    body.innerHTML = rows.length ? rows.map(item => `<tr><td class="nowrap">${formatTime(item.createdAt)}</td><td>${escapeHtml(labels[item.type] || (Number(item.amount) >= 0 ? '积分增加' : '积分消耗'))}${item.modelId ? ` <span class="muted">· ${escapeHtml(modelName(item.modelId))}</span>` : ''}</td><td class="num ${Number(item.amount) >= 0 ? 'positive' : ''}">${Number(item.amount) >= 0 ? '+' : ''}${formatNumber(item.amount, 4)}</td></tr>`).join('')
       : '<tr><td colspan="3" class="empty-cell">还没有积分记录。</td></tr>';
   } catch (error) {
     body.innerHTML = `<tr><td colspan="3" class="empty-cell">读取失败：${escapeHtml(error.message)}</td></tr>`;
@@ -323,11 +450,19 @@ async function loadLedger() {
 
 function stopPayPolling() { clearTimeout(state.payTimer); state.payTimer = null; }
 
-function finishPayment(title, message) {
-  stopPayPolling();
-  state.payOrder = null;
+function setPayState(mode, { title = '', message = '' } = {}) {
+  const panel = $('#payPanel');
+  panel.dataset.state = mode;
   $('#payTitle').textContent = title;
   $('#payStatus').textContent = message;
+  $('#payQr').hidden = mode !== 'pending' || !$('#payQr').getAttribute('src');
+  $('#payActions').hidden = mode !== 'pending';
+}
+
+function finishPayment(title, message, mode) {
+  stopPayPolling();
+  state.payOrder = null;
+  setPayState(mode, { title, message });
 }
 
 async function checkPayment({ manual = false } = {}) {
@@ -337,13 +472,13 @@ async function checkPayment({ manual = false } = {}) {
     const data = await api(`/api/payments/wechat/orders/${orderId}/query`, { method:'POST' });
     if (state.payOrder !== orderId) return;
     if (data.order?.status === 'PAID') {
-      finishPayment('支付成功', '支付成功，积分已到账。');
+      finishPayment('支付成功', '积分已到账，可以继续调用了。', 'paid');
       state.wallet = null;
       await refreshWallet();
       loadLedger();
       toast('充值成功');
     } else if (data.order?.status === 'CLOSED') {
-      finishPayment('订单已关闭', '订单已关闭，请重新发起支付。');
+      finishPayment('订单已关闭', '请重新选择金额发起支付。', 'closed');
     } else if (manual) toast('暂未查到支付结果，请稍候');
   } catch (error) { if (manual) toast(error.message); }
 }
@@ -360,11 +495,9 @@ function schedulePayPolling(startedAt = Date.now()) {
 
 async function submitRecharge(event) {
   event.preventDefault();
-  const form = event.currentTarget;
   const error = $('#rechargeError');
   error.hidden = true;
-  const custom = form.elements.amount.value.trim();
-  const amount = custom ? Number(custom) : selectedAmount;
+  const amount = rechargeAmount();
   if (!Number.isInteger(amount) || amount < 1 || amount > 10000) { error.textContent = '请输入 1–10000 的整数金额'; error.hidden = false; return; }
   const submit = $('#rechargeSubmit');
   submit.disabled = true;
@@ -372,25 +505,20 @@ async function submitRecharge(event) {
   try {
     const data = await api('/api/payments/wechat/orders', { method:'POST', body:{ amount:String(amount) } });
     state.payOrder = data.order.outTradeNo;
-    const panel = $('#payPanel');
-    panel.hidden = false;
-    $('#payTitle').textContent = '微信扫码支付';
-    $('#payAmount').innerHTML = `支付 <b>¥${escapeHtml(data.order.totalAmount)}</b>，到账 ${formatNumber(data.order.credits, 0)} 积分`;
-    $('#payStatus').textContent = '请使用微信扫码，支付完成后积分会自动到账。';
     const qr = $('#payQr');
-    qr.hidden = !data.qrCodeUrl;
-    if (data.qrCodeUrl) qr.src = data.qrCodeUrl;
+    if (data.qrCodeUrl) qr.src = data.qrCodeUrl; else qr.removeAttribute('src');
     const link = $('#payLink');
     link.hidden = !data.paymentUrl;
     if (data.paymentUrl) link.href = data.paymentUrl;
-    panel.scrollIntoView({ behavior:'smooth', block:'nearest' });
+    $('#payAmount').innerHTML = `支付 <b>¥${escapeHtml(data.order.totalAmount)}</b>，到账 ${formatNumber(data.order.credits, 0)} 积分`;
+    setPayState('pending', { title:'微信扫码支付', message:'支付完成后积分自动到账，页面会自动刷新结果。' });
+    $('#payPanel').scrollIntoView({ behavior:'smooth', block:'nearest' });
     schedulePayPolling();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
   } finally { submit.disabled = false; }
 }
-
 
 // ---------------------------------------------------------------- login
 
@@ -399,6 +527,7 @@ function setLoginMode(mode) {
   $$('[data-login-mode]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.loginMode === mode)));
   $$('[data-login-fields]').forEach(group => { group.hidden = group.dataset.loginFields !== mode; });
   $('#loginError').hidden = true;
+  $(mode === 'sms' ? '[name="phone"]' : '[name="identifier"]', $('#loginForm')).focus();
 }
 
 let captchaId = '';
@@ -410,18 +539,16 @@ async function refreshCaptcha() {
   } catch { /* the user can retry */ }
 }
 
-function showLogin() {
-  if (!captchaId) refreshCaptcha();
-}
-
 let smsCooldown = 0;
 async function sendSms(button) {
   const form = $('#loginForm');
   const error = $('#loginError');
   error.hidden = true;
+  if (!/^1\d{10}$/.test(form.elements.phone.value.trim())) { error.textContent = '请输入正确的手机号'; error.hidden = false; form.elements.phone.focus(); return; }
+  if (!form.elements.captchaCode.value.trim()) { error.textContent = '请先输入图形验证码'; error.hidden = false; form.elements.captchaCode.focus(); return; }
   button.disabled = true;
   try {
-    const data = await api('/api/auth/sms/send', { method:'POST', quiet:true, body:{ phone:form.elements.phone.value, captchaId, captchaCode:form.elements.captchaCode.value } });
+    const data = await api('/api/auth/sms/send', { method:'POST', quiet:true, body:{ phone:form.elements.phone.value.trim(), captchaId, captchaCode:form.elements.captchaCode.value } });
     toast('验证码已发送');
     smsCooldown = Number(data.cooldownSeconds) || 60;
     const tick = () => {
@@ -446,22 +573,31 @@ async function submitLogin(event) {
   const form = event.currentTarget;
   const error = $('#loginError');
   error.hidden = true;
+  const sms = state.loginMode === 'sms';
+  const missing = sms
+    ? (!form.elements.phone.value.trim() && 'phone') || (!form.elements.code.value.trim() && 'code')
+    : (!form.elements.identifier.value.trim() && 'identifier') || (!form.elements.password.value && 'password');
+  if (missing) {
+    error.textContent = { phone:'请输入手机号', code:'请输入短信验证码', identifier:'请输入账号或手机号', password:'请输入密码' }[missing];
+    error.hidden = false;
+    form.elements[missing].focus();
+    return;
+  }
   const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;
+  submit.textContent = '正在登录…';
   try {
-    const data = state.loginMode === 'sms'
-      ? await api('/api/auth/sms/login', { method:'POST', quiet:true, body:{ phone:form.elements.phone.value, code:form.elements.code.value } })
-      : await api('/api/auth/login', { method:'POST', quiet:true, body:{ identifier:form.elements.identifier.value, password:form.elements.password.value } });
+    const data = sms
+      ? await api('/api/auth/sms/login', { method:'POST', quiet:true, body:{ phone:form.elements.phone.value.trim(), code:form.elements.code.value.trim() } })
+      : await api('/api/auth/login', { method:'POST', quiet:true, body:{ identifier:form.elements.identifier.value.trim(), password:form.elements.password.value } });
     state.user = data.user;
     form.reset();
     await refreshWallet();
-    renderAccount();
-    route();
-    toast('登录成功');
+    showApp();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
-  } finally { submit.disabled = false; }
+  } finally { submit.disabled = false; submit.textContent = '登录'; }
 }
 
 async function logout() {
@@ -469,23 +605,10 @@ async function logout() {
   signedOut();
 }
 
-
 // ---------------------------------------------------------------- events
 
-function initMenu() {
-  const shell = $('#app-shell');
-  const menu = $('.menu-toggle');
-  const setOpen = open => {
-    shell.classList.toggle('menu-open', open);
-    menu.setAttribute('aria-expanded', String(open));
-    menu.setAttribute('aria-label', open ? '收起导航' : '展开导航');
-  };
-  menu.addEventListener('click', () => setOpen(menu.getAttribute('aria-expanded') !== 'true'));
-  document.addEventListener('click', event => { if (event.target.closest('.side-nav a') || (!event.target.closest('.side-nav') && !event.target.closest('.menu-toggle'))) setOpen(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && shell.classList.contains('menu-open')) { setOpen(false); menu.focus(); } });
-}
-
 document.addEventListener('click', event => {
+  if (!event.target.closest('.account-menu')) closeAccountMenu();
   const routeLink = event.target.closest('a[data-route]');
   if (routeLink && !event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) {
     event.preventDefault();
@@ -496,16 +619,21 @@ document.addEventListener('click', event => {
   if (copy) { event.preventDefault(); event.stopPropagation(); copyText(copy.dataset.copy); return; }
   const copyTarget = event.target.closest('[data-copy-target]');
   if (copyTarget) { copyText($(`#${copyTarget.dataset.copyTarget}`).textContent); return; }
+  if (event.target.closest('[data-copy-sample]')) { copyText(samples(state.sample)); return; }
   const taskOpen = event.target.closest('[data-task-open]');
   if (taskOpen) { openTask(taskOpen.dataset.taskOpen); return; }
+  if (event.target.closest('#accountButton')) { toggleAccountMenu(); return; }
   const action = event.target.closest('[data-action]')?.dataset.action;
-  if (action === 'login') navigate(VIEWS[currentPath()]?.login ? currentPath() : '/');
   if (action === 'logout') logout();
   if (action === 'create-key') openKeyDialog();
   if (action === 'close-dialog') event.target.closest('dialog')?.close();
+  if (action === 'close-menu') setMenu(false);
   if (action === 'refresh-captcha') refreshCaptcha();
   if (action === 'send-sms') sendSms(event.target.closest('button'));
   if (action === 'refresh-tasks') loadTasks({ reset:true });
+  if (action === 'reload-models') { state.catalog = null; renderModels(); }
+  if (action === 'clear-model-search') { plaza.query = ''; $('#modelSearch').value = ''; renderModels(); $('#modelSearch').focus(); }
+  if (event.target.closest('.menu-toggle')) setMenu(!$('#appShell').classList.contains('menu-open'));
   const keyAction = event.target.closest('[data-key-action]');
   if (keyAction) handleKeyAction(keyAction);
   const loginMode = event.target.closest('[data-login-mode]');
@@ -515,30 +643,67 @@ document.addEventListener('click', event => {
   const range = event.target.closest('#usageRange [data-days]');
   if (range) setUsageRange(Number(range.dataset.days));
   const filter = event.target.closest('#modelFilter [data-filter]');
-  if (filter) {
-    modelFilter = filter.dataset.filter;
-    $$('#modelFilter [data-filter]').forEach(button => button.setAttribute('aria-pressed', String(button === filter)));
-    renderModels();
+  if (filter) { plaza.filter = filter.dataset.filter; renderModels(); }
+  const kind = event.target.closest('#taskKind [data-kind]');
+  if (kind) {
+    $('#taskFilters').elements.kind.value = kind.dataset.kind;
+    $$('#taskKind [data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button === kind)));
+    loadTasks({ reset:true });
+  }
+  const outcome = event.target.closest('#logOutcome [data-outcome]');
+  if (outcome) {
+    $('#logFilters').elements.outcome.value = outcome.dataset.outcome;
+    $$('#logOutcome [data-outcome]').forEach(button => button.setAttribute('aria-pressed', String(button === outcome)));
+    loadLogs({ reset:true });
   }
   const amount = event.target.closest('[data-amount]');
   if (amount) {
     selectedAmount = Number(amount.dataset.amount);
     $$('#amountPresets [data-amount]').forEach(button => button.setAttribute('aria-checked', String(button === amount)));
     $('#rechargeForm').elements.amount.value = '';
+    updateRechargeButton();
   }
 });
 
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    if (!$('#accountPopover').hidden) { closeAccountMenu(); $('#accountButton').focus(); }
+    if ($('#appShell').classList.contains('menu-open')) setMenu(false);
+  }
+  // Task rows open with the keyboard as well as the pointer.
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('tr[data-task-open]')) {
+    event.preventDefault();
+    openTask(event.target.dataset.taskOpen);
+  }
+});
+
+// Filters apply as soon as they change; there is no separate submit step.
+for (const id of ['taskFilters', 'logFilters']) {
+  $(`#${id}`).addEventListener('submit', event => event.preventDefault());
+  $(`#${id}`).addEventListener('change', () => (id === 'taskFilters' ? loadTasks : loadLogs)({ reset:true }));
+}
 $('#keyForm').addEventListener('submit', submitKeyForm);
 $('#loginForm').addEventListener('submit', submitLogin);
 $('#rechargeForm').addEventListener('submit', submitRecharge);
+$('#rechargeForm').elements.amount.addEventListener('input', () => {
+  if ($('#rechargeForm').elements.amount.value.trim()) $$('#amountPresets [data-amount]').forEach(button => button.setAttribute('aria-checked', 'false'));
+  updateRechargeButton();
+});
 $('#payCheck').addEventListener('click', () => checkPayment({ manual:true }));
-$('#logFilters').addEventListener('submit', event => { event.preventDefault(); loadLogs({ reset:true }); });
-$('#taskFilters').addEventListener('submit', event => { event.preventDefault(); loadTasks({ reset:true }); });
 $('#moreLogs').addEventListener('click', () => loadLogs());
 $('#moreTasks').addEventListener('click', () => loadTasks());
+$('#modelSearch').addEventListener('input', onModelSearch);
 $('#secretDialog').addEventListener('close', () => { $('#newSecret').textContent = ''; });
-$('#taskDialog').addEventListener('close', () => { $$('#taskDialog video').forEach(video => video.pause()); });
-window.addEventListener('popstate', route);
+$('#taskDrawer').addEventListener('close', () => { $$('#taskDrawer video').forEach(video => video.pause()); });
+// Clicking the dimmed backdrop closes the task drawer. Dialogs that hold
+// unsaved input or a one-time secret close only through their buttons.
+$('#taskDrawer').addEventListener('click', event => {
+  const drawer = event.currentTarget;
+  const box = drawer.getBoundingClientRect();
+  if (event.target === drawer && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) drawer.close();
+});
+window.addEventListener('popstate', () => { if (state.user) route(); });
 
-initMenu();
-loadSession().then(route);
+hydrateIcons();
+showScreen('boot');
+loadSession().then(() => (state.user ? showApp() : showGuest()));

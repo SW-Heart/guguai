@@ -6,74 +6,159 @@
   <meta name="description" content="GuGu AI 开放平台：使用 OpenAI 兼容接口调用图片与视频模型，管理密钥、查看任务、用量和调用日志，在线充值。">
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles/base.css?v=1">
-  <link rel="stylesheet" href="/styles/console.css?v=1">
+  <link rel="stylesheet" href="/styles/base.css?v=2">
+  <link rel="stylesheet" href="/styles/console.css?v=2">
   <title>GuGu AI 开放平台</title>
 </head>
-<body>
+<body data-screen="boot">
   <a class="skip-link" href="#main">跳到主要内容</a>
-  <div class="app-shell" id="app-shell">
+
+  <div class="boot-screen" id="bootScreen" aria-live="polite">
+    <img src="/favicon.svg?v=1" alt="" width="40" height="40">
+    <span class="visually-hidden">正在打开 GuGu AI 开放平台</span>
+  </div>
+
+  <div class="auth-screen" id="authScreen" hidden>
+    <section class="auth-brand" aria-labelledby="auth-title">
+      <a class="wordmark" href="/"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
+      <div class="auth-copy">
+        <h1 id="auth-title">一个接口，调用主流图片与视频模型</h1>
+        <p>兼容 OpenAI SDK，换一个接口地址即可接入。与 GuGu AI 客户端共用账号和积分。</p>
+        <ul class="auth-facts">
+          <li><b id="authModelCount">20+</b><span>图片与视频模型</span></li>
+          <li><b>按量计费</b><span>生成失败自动退回</span></li>
+          <li><b>密钥级额度</b><span>每个密钥单独限额</span></li>
+        </ul>
+      </div>
+      <figure class="auth-code" aria-hidden="true">
+        <div class="auth-code-bar"><i></i><i></i><i></i></div>
+<pre><span class="tok-key">from</span> openai <span class="tok-key">import</span> OpenAI
+
+client = OpenAI(
+    base_url=<span class="tok-str">"https://api.guguai.xyz/v1"</span>,
+    api_key=<span class="tok-str">"sk-gugu-..."</span>,
+)
+video = client.videos.create(
+    model=<span class="tok-str">"seedance-2.5"</span>,
+    prompt=<span class="tok-str">"镜头缓慢推进，海浪拍打礁石"</span>,
+)</pre>
+      </figure>
+    </section>
+
+    <section class="auth-panel" aria-labelledby="login-title">
+      <form class="login-card" id="loginForm" novalidate>
+        <h2 id="login-title">登录开放平台</h2>
+        <p class="login-sub">使用 GuGu AI 账号登录</p>
+        <div class="segmented full" role="tablist" aria-label="登录方式">
+          <button type="button" role="tab" data-login-mode="sms" aria-selected="true">验证码登录</button>
+          <button type="button" role="tab" data-login-mode="password" aria-selected="false">密码登录</button>
+        </div>
+        <div data-login-fields="sms">
+          <label class="field">手机号<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="请输入手机号"></label>
+          <div class="field-row">
+            <label class="field">图形验证码<input name="captchaCode" autocomplete="off" placeholder="请输入右侧字符"></label>
+            <button type="button" class="captcha-image" data-action="refresh-captcha" aria-label="换一张图形验证码" title="看不清，换一张"><img id="captchaImage" alt="图形验证码"></button>
+          </div>
+          <div class="field-row">
+            <label class="field">短信验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="请输入短信验证码"></label>
+            <button type="button" class="secondary-button" data-action="send-sms">获取验证码</button>
+          </div>
+        </div>
+        <div data-login-fields="password" hidden>
+          <label class="field">账号或手机号<input name="identifier" autocomplete="username" placeholder="请输入账号或手机号"></label>
+          <label class="field">密码<input name="password" type="password" autocomplete="current-password" placeholder="请输入密码"></label>
+        </div>
+        <p class="form-error" id="loginError" role="alert" hidden></p>
+        <button class="primary-button wide" type="submit">登录</button>
+        <p class="login-note">未注册的手机号验证后自动创建账号</p>
+      </form>
+    </section>
+  </div>
+
+  <div class="app-shell" id="appShell" hidden>
   <header class="top-bar">
-    <button class="menu-toggle" type="button" aria-label="展开导航" aria-expanded="false" aria-controls="side-navigation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台首页"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
-    <span class="account-slot" id="accountSlot">
-      <button class="secondary-button compact" type="button" data-action="login" hidden>登录</button>
-      <span class="account-chip" id="accountChip" hidden>
-        <a class="account-balance" href="/billing" data-route="/billing"><b id="headerBalance">—</b> 积分</a>
-        <span class="account-name" id="accountName"></span>
-        <button class="ghost-button compact" type="button" data-action="logout">退出</button>
-      </span>
-    </span>
+    <button class="icon-button menu-toggle" type="button" aria-label="展开导航" aria-expanded="false" aria-controls="side-navigation"><i data-icon="menu"></i></button>
+    <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台概览"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
+    <div class="top-actions">
+      <a class="balance-pill" href="/billing" data-route="/billing" title="充值"><i data-icon="wallet"></i><b id="headerBalance">—</b><span>积分</span></a>
+      <div class="account-menu">
+        <button class="account-button" type="button" id="accountButton" aria-haspopup="menu" aria-expanded="false" aria-controls="accountPopover">
+          <span class="avatar" id="accountAvatar" aria-hidden="true"></span><span class="account-name" id="accountName"></span><i data-icon="chevronDown"></i>
+        </button>
+        <div class="account-popover" id="accountPopover" role="menu" hidden>
+          <div class="account-summary"><b id="accountFullName"></b><span id="accountMeta"></span></div>
+          <a role="menuitem" href="/billing" data-route="/billing">充值与积分明细</a>
+          <a role="menuitem" href="/keys" data-route="/keys">管理 API 密钥</a>
+          <button role="menuitem" type="button" data-action="logout">退出登录</button>
+        </div>
+      </div>
+    </div>
   </header>
 
   <nav class="side-nav" id="side-navigation" aria-label="开放平台导航">
-      <div class="nav-group"><a data-route="/" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z"/></svg><span>概览</span></a></div>
-      <div class="nav-group"><a data-route="/models" href="/models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg><span>模型</span></a><a data-route="/docs" href="/docs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg><span>接口文档</span></a></div>
-      <div class="nav-group"><a data-route="/keys" href="/keys"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 9.2-9.2M17 6l3 3M15 8l2 2"/></svg><span>API 密钥</span></a><a data-route="/tasks" href="/tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h10M7 17h6"/></svg><span>任务记录</span></a><a data-route="/usage" href="/usage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>用量统计</span></a><a data-route="/logs" href="/logs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>调用日志</span></a></div>
-      <div class="nav-group"><a data-route="/billing" href="/billing"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg><span>充值</span></a></div>
+      <div class="nav-group"><a data-route="/" href="/"><i data-icon="dashboard"></i><span>概览</span></a></div>
+      <div class="nav-group"><a data-route="/models" href="/models"><i data-icon="grid"></i><span>模型广场</span></a><a data-route="/docs" href="/docs"><i data-icon="book"></i><span>接口文档</span></a></div>
+      <div class="nav-group"><a data-route="/keys" href="/keys"><i data-icon="key"></i><span>API 密钥</span></a><a data-route="/tasks" href="/tasks"><i data-icon="tasks"></i><span>任务记录</span></a><a data-route="/usage" href="/usage"><i data-icon="chart"></i><span>用量统计</span></a><a data-route="/logs" href="/logs"><i data-icon="logs"></i><span>调用日志</span></a></div>
+      <div class="nav-group"><a data-route="/billing" href="/billing"><i data-icon="wallet"></i><span>充值</span></a></div>
   </nav>
+  <div class="nav-scrim" data-action="close-menu" aria-hidden="true"></div>
 
   <main class="console-main" id="main" tabindex="-1">
     <section class="view" data-view="/" aria-labelledby="overview-title" hidden>
       <div class="view-head">
-        <h1 id="overview-title">概览</h1>
+        <h1 id="overview-title"><span id="greeting">你好</span></h1>
         <p>与 GuGu AI 客户端共用账号和积分，价格与官网一致。</p>
       </div>
       <div class="stat-strip" id="overviewStats" aria-live="polite"></div>
-      <div class="panel">
-        <div class="panel-head"><h2>接口地址</h2></div>
-        <div class="endpoint-row">
-          <code id="baseUrl">—</code>
-          <button class="secondary-button compact" type="button" data-copy-target="baseUrl">复制</button>
+      <div class="overview-grid">
+        <div class="panel quickstart">
+          <div class="panel-head"><h2>快速开始</h2></div>
+          <ol class="steps">
+            <li class="step" id="stepKey">
+              <span class="step-index">1</span>
+              <div class="step-body"><b>创建 API 密钥</b><p id="stepKeyText">密钥只在创建时显示一次，请妥善保存。</p></div>
+              <button class="secondary-button compact" type="button" data-action="create-key"><i data-icon="plus"></i>创建密钥</button>
+            </li>
+            <li class="step">
+              <span class="step-index">2</span>
+              <div class="step-body"><b>设置接口地址</b><p>把 OpenAI SDK 的 base_url 换成下面的地址。</p>
+                <div class="endpoint-row"><code id="baseUrl">—</code><button class="icon-button" type="button" data-copy-target="baseUrl" aria-label="复制接口地址"><i data-icon="copy"></i></button></div>
+              </div>
+            </li>
+            <li class="step">
+              <span class="step-index">3</span>
+              <div class="step-body"><b>发起第一个请求</b><p>图片和视频都是异步任务：先创建，再查询结果。</p></div>
+            </li>
+          </ol>
+          <div class="code-card">
+            <div class="code-card-head">
+              <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="overview"></div>
+              <button class="icon-button on-dark" type="button" data-copy-sample="overview" aria-label="复制示例代码"><i data-icon="copy"></i></button>
+            </div>
+            <pre class="code-block" data-sample-output="overview"></pre>
+          </div>
         </div>
-        <p class="panel-note">接口路径与 OpenAI 一致：把 OpenAI SDK 的 base_url 换成上面的地址，再使用 GuGu AI 的 API 密钥即可。</p>
-      </div>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>快速开始</h2>
-          <div class="segmented" role="tablist" aria-label="示例语言" data-sample-tabs="overview"></div>
-        </div>
-        <pre class="code-block" data-sample-output="overview"></pre>
-        <div class="page-actions">
-          <a class="primary-button" href="/keys" data-route="/keys">创建 API 密钥</a>
-          <a class="secondary-button" href="/docs" data-route="/docs">阅读接口文档</a>
+        <div class="panel recent-panel">
+          <div class="panel-head"><h2>最近任务</h2><a class="text-button" href="/tasks" data-route="/tasks">全部任务</a></div>
+          <ul class="recent-list" id="recentTasks" aria-live="polite"></ul>
         </div>
       </div>
     </section>
 
     <section class="view" data-view="/models" aria-labelledby="models-title" hidden>
-      <div class="view-head split">
-        <div>
-          <h1 id="models-title">模型</h1>
-          <p>可调用的模型、参数和价格，随服务状态实时更新。</p>
-        </div>
+      <div class="view-head">
+        <h1 id="models-title">模型广场</h1>
+        <p>精选图片与视频模型，统一接口调用，价格随服务状态实时更新。</p>
+      </div>
+      <div class="toolbar">
+        <label class="search-field"><i data-icon="search"></i><span class="visually-hidden">搜索模型</span><input type="search" id="modelSearch" placeholder="搜索模型名称或 ID" autocomplete="off"></label>
         <div class="segmented" role="group" aria-label="按类型筛选" id="modelFilter">
           <button type="button" data-filter="all" aria-pressed="true">全部</button>
           <button type="button" data-filter="image" aria-pressed="false">图片</button>
           <button type="button" data-filter="video" aria-pressed="false">视频</button>
         </div>
       </div>
-      <div id="modelList" class="model-list" aria-live="polite" aria-busy="true"><p class="empty-state">正在读取模型…</p></div>
+      <div class="model-grid" id="modelGrid" aria-live="polite" aria-busy="true"></div>
     </section>
 
     <section class="view docs-view" data-view="/docs" aria-labelledby="docs-title" hidden>
@@ -84,36 +169,38 @@
       </article>
     </section>
 
+
     <section class="view" data-view="/keys" aria-labelledby="keys-title" hidden>
       <div class="view-head split">
         <div>
           <h1 id="keys-title">API 密钥</h1>
-          <p>每个密钥都可以单独设置额度上限和有效期。请妥善保管密钥，不要放在前端页面或公开仓库里。</p>
+          <p>每个密钥都可以单独设置额度上限和有效期。请只在服务端使用密钥。</p>
         </div>
-        <button class="primary-button" type="button" data-action="create-key" data-auth-required>创建密钥</button>
+        <button class="primary-button" type="button" data-action="create-key"><i data-icon="plus"></i>创建密钥</button>
       </div>
-      <div class="table-wrap"><table class="data-table" id="keyTable">
-        <thead><tr><th scope="col">名称</th><th scope="col">密钥</th><th scope="col">状态</th><th scope="col">已用 / 额度</th><th scope="col">有效期至</th><th scope="col">最近使用</th><th scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
-        <tbody></tbody>
-      </table></div>
+      <div id="keyList" aria-live="polite"></div>
     </section>
 
     <section class="view" data-view="/tasks" aria-labelledby="tasks-title" hidden>
       <div class="view-head split">
         <div>
           <h1 id="tasks-title">任务记录</h1>
-          <p>通过 API 创建的图片和视频任务。生成结果保存 6 天，可以在这里预览和下载。</p>
+          <p>通过 API 创建的图片和视频任务，生成结果保存 6 天。</p>
         </div>
-        <button class="secondary-button" type="button" data-action="refresh-tasks">刷新</button>
+        <button class="secondary-button" type="button" data-action="refresh-tasks"><i data-icon="refresh"></i>刷新</button>
       </div>
       <form class="filter-bar" id="taskFilters">
-        <label>类型<select name="kind"><option value="">全部</option><option value="image">图片</option><option value="video">视频</option></select></label>
-        <label>密钥<select name="key"><option value="">全部密钥</option></select></label>
-        <label>模型<select name="model"><option value="">全部模型</option></select></label>
-        <button class="secondary-button compact" type="submit">筛选</button>
+        <div class="segmented" role="group" aria-label="任务类型" id="taskKind">
+          <button type="button" data-kind="" aria-pressed="true">全部</button>
+          <button type="button" data-kind="image" aria-pressed="false">图片</button>
+          <button type="button" data-kind="video" aria-pressed="false">视频</button>
+        </div>
+        <input type="hidden" name="kind" value="">
+        <label class="select-field"><span class="visually-hidden">密钥</span><select name="key"><option value="">全部密钥</option></select></label>
+        <label class="select-field"><span class="visually-hidden">模型</span><select name="model"><option value="">全部模型</option></select></label>
       </form>
-      <div class="table-wrap"><table class="data-table" id="taskTable">
-        <thead><tr><th scope="col">时间</th><th scope="col">任务</th><th scope="col">模型</th><th scope="col">参数</th><th scope="col">状态</th><th scope="col" class="num">扣费（积分）</th><th scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
+      <div class="table-wrap"><table class="data-table clickable" id="taskTable">
+        <thead><tr><th scope="col">任务</th><th scope="col">模型</th><th scope="col">参数</th><th scope="col">状态</th><th scope="col" class="num">扣费（积分）</th><th scope="col">创建时间</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="table-footer"><button class="secondary-button compact" type="button" id="moreTasks" hidden>加载更多</button></div>
@@ -123,7 +210,7 @@
       <div class="view-head split">
         <div>
           <h1 id="usage-title">用量统计</h1>
-          <p>按天统计调用次数和实际消耗，失败后退回的积分不计入。</p>
+          <p>按天统计调用次数和实际消耗，失败退回的积分不计入。</p>
         </div>
         <div class="segmented" role="group" aria-label="统计范围" id="usageRange">
           <button type="button" data-days="7" aria-pressed="false">近 7 天</button>
@@ -161,18 +248,22 @@
     <section class="view" data-view="/logs" aria-labelledby="logs-title" hidden>
       <div class="view-head">
         <h1 id="logs-title">调用日志</h1>
-        <p>记录创建任务、删除任务和所有失败的请求，保留 30 天；查询成功的请求不记录。</p>
+        <p>记录创建任务、删除任务和所有失败的请求，保留 30 天。</p>
       </div>
       <form class="filter-bar" id="logFilters">
-        <label>密钥<select name="key"><option value="">全部密钥</option></select></label>
-        <label>模型<select name="model"><option value="">全部模型</option></select></label>
-        <label>结果<select name="outcome"><option value="">全部</option><option value="success">成功</option><option value="error">失败</option></select></label>
-        <label>开始日期<input type="date" name="from"></label>
-        <label>结束日期<input type="date" name="to"></label>
-        <button class="secondary-button compact" type="submit">筛选</button>
+        <div class="segmented" role="group" aria-label="请求结果" id="logOutcome">
+          <button type="button" data-outcome="" aria-pressed="true">全部</button>
+          <button type="button" data-outcome="success" aria-pressed="false">成功</button>
+          <button type="button" data-outcome="error" aria-pressed="false">失败</button>
+        </div>
+        <input type="hidden" name="outcome" value="">
+        <label class="select-field"><span class="visually-hidden">密钥</span><select name="key"><option value="">全部密钥</option></select></label>
+        <label class="select-field"><span class="visually-hidden">模型</span><select name="model"><option value="">全部模型</option></select></label>
+        <label class="date-field">从<input type="date" name="from"></label>
+        <label class="date-field">至<input type="date" name="to"></label>
       </form>
       <div class="table-wrap"><table class="data-table" id="logTable">
-        <thead><tr><th scope="col">时间</th><th scope="col">密钥</th><th scope="col">请求</th><th scope="col">模型</th><th scope="col">结果</th><th scope="col" class="num">扣费（积分）</th><th scope="col" class="num">耗时</th><th scope="col">请求 ID</th></tr></thead>
+        <thead><tr><th scope="col">时间</th><th scope="col">请求</th><th scope="col">结果</th><th scope="col">模型</th><th scope="col">密钥</th><th scope="col" class="num">扣费</th><th scope="col" class="num">耗时</th><th scope="col">请求 ID</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div class="table-footer"><button class="secondary-button compact" type="button" id="moreLogs" hidden>加载更多</button></div>
@@ -181,80 +272,58 @@
     <section class="view" data-view="/billing" aria-labelledby="billing-title" hidden>
       <div class="view-head">
         <h1 id="billing-title">充值</h1>
-        <p>使用微信支付购买积分，1 元 = 10 积分。积分与 GuGu AI 客户端通用。</p>
+        <p>微信支付购买积分，1 元 = 10 积分，与 GuGu AI 客户端通用。</p>
       </div>
       <div class="billing-layout">
-        <form class="panel" id="rechargeForm">
+        <form class="panel" id="rechargeForm" novalidate>
           <div class="panel-head"><h2>选择金额</h2><span class="balance-inline">当前可用 <b id="billingBalance">—</b> 积分</span></div>
           <div class="amount-grid" id="amountPresets" role="radiogroup" aria-label="充值金额"></div>
-          <label class="field">其他金额（元）<input type="number" name="amount" min="1" max="10000" step="1" inputmode="numeric" placeholder="1–10000 的整数"></label>
+          <label class="field">其他金额（元）<input type="number" name="amount" min="1" max="10000" step="1" inputmode="numeric" placeholder="输入 1–10000 的整数"></label>
           <p class="form-error" id="rechargeError" role="alert" hidden></p>
-          <button class="primary-button" type="submit" id="rechargeSubmit">微信支付</button>
+          <button class="primary-button wide" type="submit" id="rechargeSubmit">微信支付</button>
         </form>
-        <div class="panel pay-panel" id="payPanel" hidden aria-live="polite">
-          <div class="panel-head"><h2 id="payTitle">微信扫码支付</h2></div>
-          <img class="pay-qr" id="payQr" alt="微信支付二维码" width="200" height="200">
-          <p class="pay-amount" id="payAmount"></p>
-          <p class="panel-note" id="payStatus">支付完成后积分会自动到账。</p>
-          <div class="page-actions">
-            <a class="secondary-button compact" id="payLink" target="_blank" rel="noopener" hidden>在微信中打开</a>
-            <button class="secondary-button compact" type="button" id="payCheck">我已支付</button>
+        <div class="panel pay-panel" id="payPanel" data-state="idle" aria-live="polite">
+          <div class="pay-idle">
+            <span class="empty-icon"><i data-icon="wallet"></i></span>
+            <p>选择金额后点击“微信支付”</p>
+            <span>付款二维码会显示在这里</span>
+          </div>
+          <div class="pay-active">
+            <h2 id="payTitle">微信扫码支付</h2>
+            <img class="pay-qr" id="payQr" alt="微信支付二维码" width="200" height="200" hidden>
+            <p class="pay-amount" id="payAmount"></p>
+            <p class="panel-note" id="payStatus"></p>
+            <div class="page-actions" id="payActions" hidden>
+              <a class="secondary-button compact" id="payLink" target="_blank" rel="noopener" hidden>在微信中打开</a>
+              <button class="primary-button compact" type="button" id="payCheck">我已支付</button>
+            </div>
           </div>
         </div>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>积分明细</h2></div>
-        <div class="table-wrap"><table class="data-table" id="ledgerTable">
+        <div class="panel-head"><h2>积分明细</h2><span class="panel-hint">最近 30 条</span></div>
+        <div class="table-wrap flush"><table class="data-table" id="ledgerTable">
           <thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col" class="num">积分</th></tr></thead>
           <tbody></tbody>
         </table></div>
       </div>
     </section>
 
-    <section class="view login-view" data-view="login" aria-labelledby="login-title" hidden>
-      <form class="panel login-panel" id="loginForm" novalidate>
-        <h1 id="login-title">登录 GuGu AI</h1>
-        <p class="panel-note">使用 GuGu AI 客户端的账号登录，积分与客户端通用。</p>
-        <div class="segmented full" role="tablist" aria-label="登录方式">
-          <button type="button" role="tab" data-login-mode="sms" aria-selected="true">验证码登录</button>
-          <button type="button" role="tab" data-login-mode="password" aria-selected="false">密码登录</button>
-        </div>
-        <div data-login-fields="sms">
-          <label class="field">手机号<input name="phone" type="tel" inputmode="numeric" autocomplete="tel" placeholder="请输入手机号"></label>
-          <div class="captcha-row">
-            <label class="field">图形验证码<input name="captchaCode" autocomplete="off" placeholder="请输入右侧字符"></label>
-            <button type="button" class="captcha-image" data-action="refresh-captcha" aria-label="换一张图形验证码"><img id="captchaImage" alt="图形验证码"></button>
-          </div>
-          <div class="code-row">
-            <label class="field">短信验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="请输入短信验证码"></label>
-            <button type="button" class="secondary-button" data-action="send-sms">获取验证码</button>
-          </div>
-        </div>
-        <div data-login-fields="password" hidden>
-          <label class="field">账号或手机号<input name="identifier" autocomplete="username" placeholder="请输入账号或手机号"></label>
-          <label class="field">密码<input name="password" type="password" autocomplete="current-password" placeholder="请输入密码"></label>
-        </div>
-        <p class="form-error" id="loginError" role="alert" hidden></p>
-        <button class="primary-button" type="submit">登录</button>
-        <p class="panel-note">还没有账号？使用手机号验证码登录会自动创建账号。</p>
-      </form>
-    </section>
     <section class="view" data-view="not-found" aria-labelledby="not-found-title" hidden>
-      <div class="panel empty-panel">
+      <div class="empty-panel">
         <h1 id="not-found-title">页面不存在</h1>
-        <p class="panel-note">这个地址没有对应的页面，请从左侧导航进入。</p>
-        <div class="page-actions"><a class="primary-button" href="/" data-route="/">返回概览</a></div>
+        <p>这个地址没有对应的页面。</p>
+        <a class="primary-button" href="/" data-route="/">返回概览</a>
       </div>
     </section>
-
   </main>
   </div>
 
   <dialog class="console-dialog" id="keyDialog" aria-labelledby="keyDialogTitle">
     <form method="dialog" id="keyForm" novalidate>
       <h2 id="keyDialogTitle">创建 API 密钥</h2>
-      <label class="field">名称<input name="name" maxlength="40" required placeholder="例如：生产环境"></label>
-      <label class="field">额度上限（积分）<input name="creditLimit" type="number" min="0" step="0.01" inputmode="decimal" placeholder="不填则不限制"></label>
+      <label class="field">名称<input name="name" maxlength="40" required placeholder="例如：生产环境、测试项目"></label>
+      <label class="field">额度上限（积分）<input name="creditLimit" type="number" min="0" step="0.01" inputmode="decimal" placeholder="不填则不限制"><span class="field-hint">用满后，这个密钥的新请求会被拒绝，可以随时调整。</span></label>
       <label class="field">有效期<select name="expires">
         <option value="">永久有效</option>
         <option value="7">7 天</option>
@@ -274,7 +343,7 @@
   <dialog class="console-dialog" id="secretDialog" aria-labelledby="secretDialogTitle">
     <h2 id="secretDialogTitle">密钥已创建</h2>
     <p class="panel-note">请立即复制并妥善保存。关闭后将无法再次查看完整密钥。</p>
-    <div class="endpoint-row"><code id="newSecret" tabindex="0" aria-label="API 密钥"></code><button class="primary-button compact" type="button" data-copy-target="newSecret">复制</button></div>
+    <div class="endpoint-row"><code id="newSecret" tabindex="0" aria-label="API 密钥"></code><button class="primary-button compact" type="button" data-copy-target="newSecret"><i data-icon="copy"></i>复制</button></div>
     <div class="dialog-actions"><button class="secondary-button" type="button" data-action="close-dialog">我已保存</button></div>
   </dialog>
 
@@ -287,15 +356,15 @@
     </div>
   </dialog>
 
-  <dialog class="console-dialog task-dialog" id="taskDialog" aria-labelledby="taskDialogTitle">
-    <div class="dialog-head">
-      <h2 id="taskDialogTitle">任务详情</h2>
-      <button class="ghost-button compact" type="button" data-action="close-dialog">关闭</button>
+  <dialog class="drawer" id="taskDrawer" aria-labelledby="taskDrawerTitle">
+    <div class="drawer-head">
+      <h2 id="taskDrawerTitle">任务详情</h2>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="关闭"><i data-icon="x"></i></button>
     </div>
-    <div id="taskDialogBody"></div>
+    <div class="drawer-body" id="taskDrawerBody"></div>
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=1"></script>
+  <script type="module" src="/js/app.js?v=2"></script>
 </body>
 </html>

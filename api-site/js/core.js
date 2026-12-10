@@ -16,7 +16,7 @@ export const formatTime = value => {
 };
 export const formatDate = value => value ? new Date(value).toLocaleDateString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit' }) : '永久有效';
 
-export const state = { user:null, wallet:null, catalog:null, baseUrl:'', keys:[], sample:'curl' };
+export const state = { user:null, wallet:null, catalog:null, baseUrl:'', keys:[], sample:'python' };
 // The app registers what happens when the session ends mid-request.
 export const hooks = { onSignedOut:() => {} };
 
@@ -127,6 +127,62 @@ export function modelSpecHtml(model) {
     model.pricing.map(row => `<tr><td>${escapeHtml(row.quality)}${row.seconds ? ` · ${row.seconds} 秒视频` : ''}</td><td class="num">${formatNumber(row.credits, 4)} / ${priceUnit(model, row)}</td><td class="num">¥${formatNumber(row.yuan, 4)} / ${priceUnit(model, row)}</td></tr>`).join('')
   }</tbody></table></div>` : '';
   return `${model.description ? `<p>${escapeHtml(model.description)}</p>` : ''}<p class="muted">接口：${model.endpoints.map(path => `<code>POST ${escapeHtml(path)}</code>`).join(' ')}</p><h4>参数</h4>${params}${modes}${pricing}`;
+}
+
+// ---------------------------------------------------------------- model cards
+
+const LOGOS = [[/^(wan|happywan)/, 'qwen-color'], [/^kling/, 'kling-color'], [/^magi/, 'sandai'], [/^(seedream|seedance)/, 'bytedance-color'],
+  [/^(nano-banana|veo|oai)/, 'gemini-color'], [/^gpt-image/, 'openai'], [/^midjourney/, 'midjourney'], [/^grok/, 'grok'], [/^minimax/, 'minimax-color']];
+
+export function modelLogoHtml(model) {
+  const file = LOGOS.find(([pattern]) => pattern.test(model.id))?.[1];
+  if (file) return `<span class="model-logo"><img src="/icons/models/${file}.svg?v=1" alt="" width="24" height="24" decoding="async"></span>`;
+  return `<span class="model-logo is-text" aria-hidden="true">${escapeHtml(String(model.name || model.id).slice(0, 1).toUpperCase())}</span>`;
+}
+
+const unique = values => [...new Set(values)];
+function secondsText(values) {
+  const sorted = unique(values.map(Number)).sort((a, b) => a - b);
+  if (!sorted.length) return '';
+  if (sorted.length === 1) return `${sorted[0]} 秒`;
+  const contiguous = sorted.every((value, index) => index === 0 || value - sorted[index - 1] === 1);
+  return contiguous || sorted.length > 4 ? `${sorted[0]}–${sorted.at(-1)} 秒` : `${sorted.join('、')} 秒`;
+}
+
+/** Short capability lines for a model card: what it can make, not how to call it. */
+export function modelFacts(model) {
+  if (model.type === 'video') {
+    const modes = model.modes || [];
+    const refs = ['image', 'video', 'audio'].map(kind => [kind, Math.max(0, ...modes.map(mode => Number(mode.references?.[kind] || 0)))]).filter(([, count]) => count > 0);
+    return [
+      { icon:'clock', label:'时长', value:secondsText(modes.flatMap(mode => mode.seconds || [])) },
+      { icon:'layers', label:'清晰度', value:unique(modes.flatMap(mode => mode.resolutions || [])).join(' · ') },
+      { icon:'ratio', label:'画幅', value:unique(modes.flatMap(mode => mode.aspect_ratios || [])).join(' · ') },
+      { icon:'image', label:'参考素材', value:refs.length ? refs.map(([kind, count]) => `${{ image:'图片', video:'视频', audio:'音频' }[kind]} ${count}`).join(' · ') : '仅文字描述' },
+    ].filter(item => item.value);
+  }
+  const param = name => model.parameters?.find(item => item.name === name);
+  const ratios = (param('size')?.values || []).filter(value => /^\d+:\d+$/.test(value));
+  const qualities = param('quality')?.values || [];
+  const count = param('n');
+  return [
+    { icon:'ratio', label:'画幅', value:ratios.length ? `${ratios.length} 种画幅` : '' },
+    { icon:'layers', label:'清晰度', value:qualities.length ? qualities.map(value => String(value).toUpperCase()).join(' · ') : '' },
+    { icon:'grid', label:'张数', value:count ? (count.values?.length ? `每次 ${count.values.join(' 或 ')} 张` : `每次 1–${count.max} 张`) : '' },
+    { icon:'image', label:'参考图', value:model.limits?.reference_images ? `最多 ${model.limits.reference_images} 张` : '' },
+  ].filter(item => item.value);
+}
+
+export function modelModeText(model) {
+  if (model.type !== 'video') return '图片生成';
+  return (model.modes || []).map(mode => mode.label).join(' · ') || '视频生成';
+}
+
+export function lowestPrice(model) {
+  const rows = model.pricing || [];
+  if (!rows.length) return null;
+  const lowest = rows.reduce((min, row) => row.credits < min.credits ? row : min, rows[0]);
+  return { credits:lowest.credits, yuan:lowest.yuan, unit:priceUnit(model, lowest), from:rows.some(row => row.credits !== lowest.credits) };
 }
 
 // Fills a <select> with options while keeping the current choice.

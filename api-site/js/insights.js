@@ -1,5 +1,6 @@
 // Task records and usage statistics.
-import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=1';
+import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=2';
+import { icon } from './icons.js?v=1';
 
 // ---------------------------------------------------------------- charts
 
@@ -155,29 +156,28 @@ window.addEventListener('resize', () => {
 const taskState = { cursor:null, tasks:new Map(), pollTimer:null };
 const pending = task => ['queued', 'in_progress'].includes(task.status);
 
-function statusBadge(task) {
+export function statusBadge(task) {
   const tone = task.status === 'completed' ? 'ok' : task.status === 'failed' ? 'error' : 'progress';
   const text = taskStatusText[task.status] || task.status;
   const progress = pending(task) && task.progress ? ` ${task.progress}%` : '';
   return `<span class="status status-${tone}">${escapeHtml(text)}${progress}</span>`;
 }
 
-function paramSummary(task) {
+export function paramSummary(task) {
   const params = task.params || {};
   if (task.kind === 'video') return [params.seconds && `${params.seconds} 秒`, params.size, params.mode && ({ text:'文生视频', reference:'参考素材', first_last:'首尾帧' }[params.mode] || params.mode)].filter(Boolean).join(' · ');
   return [params.n && `${params.n} 张`, params.size, params.quality].filter(Boolean).join(' · ');
 }
 
 function taskRow(task) {
-  const credits = task.refunded ? '已退回' : formatNumber(task.credits, 4);
-  return `<tr data-task-row="${escapeHtml(task.id)}">
-    <td data-label="时间">${formatTime(task.createdAt)}</td>
-    <td data-label="任务"><code>${escapeHtml(task.id)}</code><small class="muted block">${typeLabel(task.kind)} · ${escapeHtml(task.keyName)}</small></td>
+  const credits = task.refunded ? '<span class="muted">已退回</span>' : formatNumber(task.credits, 4);
+  return `<tr data-task-row="${escapeHtml(task.id)}" data-task-open="${escapeHtml(task.id)}" tabindex="0" aria-label="查看任务 ${escapeHtml(task.id)}">
+    <td data-label="任务"><span class="task-cell"><span class="kind-icon">${icon(task.kind === 'video' ? 'video' : 'image')}</span><span><code class="plain">${escapeHtml(task.id)}</code><small class="muted block">${escapeHtml(task.keyName)}</small></span></span></td>
     <td data-label="模型">${escapeHtml(modelName(task.model))}</td>
-    <td data-label="参数">${escapeHtml(paramSummary(task) || '—')}</td>
+    <td data-label="参数" class="muted">${escapeHtml(paramSummary(task) || '—')}</td>
     <td data-label="状态">${statusBadge(task)}</td>
     <td data-label="扣费" class="num">${credits}</td>
-    <td class="row-actions"><button class="ghost-button compact" type="button" data-task-open="${escapeHtml(task.id)}">查看</button></td>
+    <td data-label="创建时间" class="muted nowrap">${formatTime(task.createdAt)}</td>
   </tr>`;
 }
 
@@ -195,7 +195,7 @@ function scheduleTaskPolling() {
         taskState.tasks.set(fresh.id, fresh);
         const row = $(`[data-task-row="${fresh.id}"]`);
         if (row) row.outerHTML = taskRow(fresh);
-        if ($('#taskDialog').open && $('#taskDialog').dataset.task === fresh.id) renderTaskDialog(fresh);
+        if ($('#taskDrawer').open && $('#taskDrawer').dataset.task === fresh.id) renderTaskDrawer(fresh);
       } catch { /* try again on the next round */ }
     }
     scheduleTaskPolling();
@@ -209,7 +209,7 @@ export async function loadTasks({ reset = false } = {}) {
   if (reset) {
     taskState.cursor = null;
     taskState.tasks.clear();
-    body.innerHTML = '<tr><td colspan="7" class="empty-cell">正在读取…</td></tr>';
+    body.innerHTML = '<tr><td colspan="6" class="empty-cell">正在读取…</td></tr>';
     await loadCatalog().catch(() => {});
     populateFilters(form);
   }
@@ -221,13 +221,14 @@ export async function loadTasks({ reset = false } = {}) {
     const data = await api(`/api/console/tasks?${params}`);
     data.tasks.forEach(task => taskState.tasks.set(task.id, task));
     const rows = data.tasks.map(taskRow).join('');
-    if (reset) body.innerHTML = rows || '<tr><td colspan="7" class="empty-cell">还没有通过 API 创建的任务。</td></tr>';
+    const filtered = ['kind', 'key', 'model'].some(name => form.elements[name].value);
+    if (reset) body.innerHTML = rows || `<tr><td colspan="6" class="empty-cell">${filtered ? '没有符合条件的任务，换个筛选条件试试。' : '还没有任务。调用图片或视频接口后，任务会显示在这里。'}</td></tr>`;
     else body.insertAdjacentHTML('beforeend', rows);
     taskState.cursor = data.nextCursor;
     more.hidden = !data.hasMore;
     scheduleTaskPolling();
   } catch (error) {
-    if (reset) body.innerHTML = `<tr><td colspan="7" class="empty-cell">任务读取失败：${escapeHtml(error.message)}</td></tr>`;
+    if (reset) body.innerHTML = `<tr><td colspan="6" class="empty-cell">任务读取失败：${escapeHtml(error.message)}</td></tr>`;
     else toast(error.message);
   } finally { more.disabled = false; }
 }
@@ -240,44 +241,52 @@ function outputHtml(task, output) {
   const media = task.kind === 'video'
     ? `<video src="${url}" controls preload="metadata" playsinline></video>`
     : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="生成结果 ${output.index + 1}" loading="lazy"></a>`;
-  return `<figure class="output-tile">${media}<figcaption><a class="secondary-button compact" href="${url}" download="${escapeHtml(name)}">下载</a></figcaption></figure>`;
+  return `<figure class="output-tile">${media}<figcaption><span>${task.kind === 'video' ? '视频' : `第 ${output.index + 1} 张`}</span><a class="secondary-button compact" href="${url}" download="${escapeHtml(name)}">${icon('download')}下载</a></figcaption></figure>`;
 }
 
-function renderTaskDialog(task) {
-  const dialog = $('#taskDialog');
-  dialog.dataset.task = task.id;
+function renderTaskDrawer(task) {
+  const drawer = $('#taskDrawer');
+  drawer.dataset.task = task.id;
   const rows = [
-    ['任务 ID', `<code>${escapeHtml(task.id)}</code> <button class="ghost-button compact" type="button" data-copy="${escapeHtml(task.id)}">复制</button>`],
+    ['模型', escapeHtml(modelName(task.model))],
     ['类型', typeLabel(task.kind)],
-    ['模型', `${escapeHtml(modelName(task.model))} <code>${escapeHtml(task.model)}</code>`],
     ['密钥', escapeHtml(task.keyName)],
-    ['状态', statusBadge(task)],
     ['扣费', task.refunded ? '生成失败，积分已退回' : `${formatNumber(task.credits, 4)} 积分`],
     ['创建时间', formatTime(task.createdAt)],
     ['完成时间', formatTime(task.completedAt)],
     ['结果保存至', task.expiresAt ? formatTime(task.expiresAt) : '—'],
   ];
-  $('#taskDialogBody').innerHTML = `
-    <dl class="detail-list">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    ${task.error ? `<p class="form-error">${escapeHtml(task.error.message)}</p>` : ''}
-    <h3>请求参数</h3>
-    <pre class="code-block">${escapeHtml(JSON.stringify(task.params || {}, null, 2))}</pre>
+  const model = { id:task.model, name:modelName(task.model) };
+  $('#taskDrawerBody').innerHTML = `
+    <div class="drawer-summary">
+      ${modelLogoHtml(model)}
+      <div><b>${escapeHtml(paramSummary(task) || modelName(task.model))}</b>
+        <span class="id-line"><code class="plain">${escapeHtml(task.id)}</code><button class="icon-button small" type="button" data-copy="${escapeHtml(task.id)}" aria-label="复制任务 ID">${icon('copy')}</button></span></div>
+      ${statusBadge(task)}
+    </div>
+    ${['queued', 'in_progress'].includes(task.status) ? `<div class="progress" role="progressbar" aria-label="生成进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${task.progress}"><span style="width:${Math.max(4, task.progress)}%"></span></div>` : ''}
+    ${task.error ? `<p class="form-error">${icon('alert')}${escapeHtml(task.error.message)}</p>` : ''}
     <h3>生成结果</h3>
-    <div class="output-grid">${task.outputs.map(output => outputHtml(task, output)).join('')}</div>`;
+    <div class="output-grid">${task.outputs.map(output => outputHtml(task, output)).join('')}</div>
+    <h3>任务信息</h3>
+    <dl class="detail-list">${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    <h3>请求参数</h3>
+    <pre class="code-block">${escapeHtml(JSON.stringify(task.params || {}, null, 2))}</pre>`;
 }
 
 export async function openTask(taskId) {
   const known = taskState.tasks.get(taskId);
-  const dialog = $('#taskDialog');
-  if (known) renderTaskDialog(known);
-  else $('#taskDialogBody').innerHTML = '<p class="empty-state">正在读取…</p>';
-  dialog.showModal();
+  const drawer = $('#taskDrawer');
+  if (known) renderTaskDrawer(known);
+  else $('#taskDrawerBody').innerHTML = '<p class="empty-state">正在读取…</p>';
+  if (!drawer.open) drawer.showModal();
   try {
     const { task } = await api(`/api/console/tasks/${encodeURIComponent(taskId)}`);
     taskState.tasks.set(task.id, task);
-    if (dialog.open) renderTaskDialog(task);
+    if (drawer.open && drawer.dataset.task !== task.id && known) return;
+    if (drawer.open) renderTaskDrawer(task);
   } catch (error) {
-    if (!known) $('#taskDialogBody').innerHTML = `<p class="empty-state">任务读取失败：${escapeHtml(error.message)}</p>`;
+    if (!known) $('#taskDrawerBody').innerHTML = `<p class="empty-state">任务读取失败：${escapeHtml(error.message)}</p>`;
   }
 }
 

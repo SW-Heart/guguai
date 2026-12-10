@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=1';
+import { $, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=2';
 
 // ---------------------------------------------------------------- samples
 
@@ -93,7 +93,7 @@ export function renderSampleTabs(name) {
   const tabs = $(`[data-sample-tabs="${name}"]`);
   const output = $(`[data-sample-output="${name}"]`);
   if (!tabs || !output) return;
-  const labels = { curl:'cURL', python:'Python', node:'Node.js' };
+  const labels = { python:'Python', node:'Node.js', curl:'cURL' };
   tabs.innerHTML = Object.entries(labels).map(([key, label]) => `<button type="button" role="tab" data-sample="${key}" aria-selected="${state.sample === key}">${label}</button>`).join('');
   output.textContent = samples(state.sample);
 }
