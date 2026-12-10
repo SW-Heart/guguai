@@ -377,6 +377,21 @@ test('Seedance route selection, pricing and catalog health', async t => {
     assert.equal(authorization, 'Bearer wj-new-model-key');
     assert.equal(listModelRouteChannels().find(item => item.id === credential.id).label, 'WJ · Seedance 2.5 专用 Key');
   });
+
+  await t.test('catalog check skips routes deleted or edited while the catalog request is in flight', async () => {
+    const credential = createModelRouteCredential({ channelName: 'WJ', label: '并发检查 Key', provider: 'wj', adapterType: 'wj-video', baseUrl: 'https://race.example.com', apiKey: 'wj-race-key' }, { actorUserId: 'admin' });
+    const removed = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-removed', priority: 1, costYuan: 8, salePriceYuan: 10 });
+    const edited = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-edited', priority: 2, costYuan: 8, salePriceYuan: 10 });
+    const kept = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-kept', priority: 3, costYuan: 8, salePriceYuan: 10 });
+    const items = await checkModelRoutes({ routeIds: [removed.id, edited.id, kept.id], fetchImpl: async () => {
+      deleteModelRoute(removed.id, { expectedVersion: removed.version });
+      updateModelRoute(edited.id, { upstreamModelId: 'race-edited-v2' }, { expectedVersion: edited.version });
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    } });
+    assert.deepEqual(items.map(item => item.id), [kept.id]);
+    assert.equal(items[0].catalogStatus, 'missing');
+    assert.equal(sql('SELECT catalog_status FROM model_routes WHERE id=:id').get({ id: edited.id }).catalog_status, 'unknown');
+  });
 });
 
 
