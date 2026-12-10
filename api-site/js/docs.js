@@ -89,13 +89,119 @@ console.log(task.data.map(item => item.url));`;
   return kind === 'all' ? { curl, python, node } : { curl, python, node }[kind];
 }
 
-export function renderSampleTabs(name) {
+// Each sample block remembers what it shows, so switching language updates all of them.
+const sampleSources = new Map();
+
+export function renderSampleTabs(name, source = sampleSources.get(name) || samples) {
+  sampleSources.set(name, source);
   const tabs = $(`[data-sample-tabs="${name}"]`);
   const output = $(`[data-sample-output="${name}"]`);
   if (!tabs || !output) return;
   const labels = { python:'Python', node:'Node.js', curl:'cURL' };
   tabs.innerHTML = Object.entries(labels).map(([key, label]) => `<button type="button" role="tab" data-sample="${key}" aria-selected="${state.sample === key}">${label}</button>`).join('');
-  output.textContent = samples(state.sample);
+  output.textContent = source(state.sample);
+}
+
+export function refreshSampleTabs() {
+  for (const name of sampleSources.keys()) renderSampleTabs(name);
+}
+
+/** Ready-to-run samples for one model, using its default settings. */
+export function modelSamples(model) {
+  const base = state.baseUrl || `${location.origin}/v1`;
+  if (model.type === 'video') {
+    const mode = model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
+    const size = mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720';
+    const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
+    const prompt = '镜头缓慢推进，海浪拍打礁石';
+    return {
+      python:`import time
+from openai import OpenAI
+
+client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
+
+video = client.videos.create(
+    model="${model.id}",
+    prompt="${prompt}",
+    seconds="${seconds}",
+    size="${size}",
+)
+while video.status in ("queued", "in_progress"):
+    time.sleep(10)
+    video = client.videos.retrieve(video.id)
+
+if video.status == "completed":
+    client.videos.download_content(video.id).write_to_file("output.mp4")`,
+      node:`import fs from 'node:fs/promises';
+import OpenAI from 'openai';
+
+const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let video = await client.videos.create({
+  model: '${model.id}',
+  prompt: '${prompt}',
+  seconds: '${seconds}',
+  size: '${size}',
+});
+while (['queued', 'in_progress'].includes(video.status)) {
+  await sleep(10_000);
+  video = await client.videos.retrieve(video.id);
+}
+if (video.status === 'completed') {
+  const content = await client.videos.downloadContent(video.id);
+  await fs.writeFile('output.mp4', Buffer.from(await content.arrayBuffer()));
+}`,
+      curl:`# 创建视频任务
+curl ${base}/videos \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${model.id}", "prompt": "${prompt}", "seconds": "${seconds}", "size": "${size}"}'
+
+# 查询进度，status 为 completed 后下载
+curl ${base}/videos/video_xxx -H "Authorization: Bearer $GUGU_API_KEY"
+curl -L ${base}/videos/video_xxx/content -H "Authorization: Bearer $GUGU_API_KEY" -o output.mp4`,
+    };
+  }
+  const prompt = '一只在雨夜霓虹街头散步的橘猫';
+  const size = model.parameters?.find(param => param.name === 'size')?.default;
+  const extra = size ? `, "size": "${size}"` : '';
+  return {
+    python:`import time
+from openai import OpenAI
+
+client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
+
+task = client.post("/images/generations", cast_to=dict, body={
+    "model": "${model.id}", "prompt": "${prompt}", "n": 1${extra},
+})
+while task["status"] in ("queued", "in_progress"):
+    time.sleep(5)
+    task = client.get(f"/images/{task['id']}", cast_to=dict)
+
+print([item["url"] for item in task["data"]])`,
+    node:`import OpenAI from 'openai';
+
+const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+let task = await client.post('/images/generations', {
+  body: { model: '${model.id}', prompt: '${prompt}', n: 1${size ? `, size: '${size}'` : ''} },
+});
+while (['queued', 'in_progress'].includes(task.status)) {
+  await sleep(5_000);
+  task = await client.get(\`/images/\${task.id}\`);
+}
+console.log(task.data.map(item => item.url));`,
+    curl:`# 创建图片任务
+curl ${base}/images/generations \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "${model.id}", "prompt": "${prompt}", "n": 1${extra}}'
+
+# 查询结果，status 为 completed 时 data 中给出图片地址
+curl ${base}/images/img_xxx -H "Authorization: Bearer $GUGU_API_KEY"`,
+  };
 }
 
 // ---------------------------------------------------------------- docs

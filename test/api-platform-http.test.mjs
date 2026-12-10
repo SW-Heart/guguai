@@ -149,7 +149,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
     assert.equal(view.status, 200, pathname);
     assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
   }
-  assert.equal((await call('GET', '/styles/console.css?v=2')).status, 200);
+  assert.equal((await call('GET', '/styles/console.css?v=3')).status, 200);
   for (const pathname of ['/marketing.css', '/home.html', '/app.js', '/guguadmin.html']) assert.equal((await call('GET', pathname)).status, 404, `${pathname} is a website file`);
   for (const pathname of ['/styles/console.css', '/js/app.js', '/api-console.html']) assert.equal((await rawRequest(base, pathname, { host:`localhost:${port}` })).status, 404, `${pathname} is not served by the website`);
   assert.notEqual((await rawRequest(base, '/api/console/overview', { host:`localhost:${port}` })).status, 200, 'console APIs stay on the API host');

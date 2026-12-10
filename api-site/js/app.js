@@ -1,8 +1,9 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, lowestPrice, modelFacts, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=2';
-import { renderDocs, renderSampleTabs, samples } from './docs.js?v=2';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=2';
+import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=3';
 import { hydrateIcons, icon } from './icons.js?v=1';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=2';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=3';
+import { enhanceSelects, syncSelects } from './select.js?v=1';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
@@ -59,9 +60,11 @@ function renderAccount() {
 }
 
 function renderBalance() {
-  const available = state.wallet ? formatNumber(state.wallet.available ?? state.wallet.balance, 2) : '—';
+  const value = state.wallet ? Number(state.wallet.available ?? state.wallet.balance) : null;
+  const available = value === null ? '—' : formatNumber(value, 2);
   $('#headerBalance').textContent = available;
   $('#billingBalance').textContent = available;
+  $('#billingYuan').textContent = value === null ? '' : `约合 ¥${formatNumber(value * 0.1, 2)}`;
 }
 
 async function refreshWallet() {
@@ -104,6 +107,7 @@ function toggleAccountMenu() {
 const currentPath = () => location.pathname.replace(/(.)\/+$/, '$1');
 
 function navigate(path) {
+  $$('dialog[open]').forEach(dialog => dialog.close());
   const [pathname, hash = ''] = path.split('#');
   if (pathname + (hash ? `#${hash}` : '') !== location.pathname + location.hash) history.pushState({}, '', path);
   route();
@@ -203,7 +207,7 @@ function modelCard(model) {
       <div class="model-price">${price ? `<b>${formatNumber(price.credits, 4)}</b><span>积分 / ${escapeHtml(price.unit)}${price.from ? ' 起' : ''}</span>` : '<span>暂无价格</span>'}</div>
       <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}" title="复制模型 ID"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
     </footer>
-    <a class="model-card-link" href="/docs#doc-${escapeHtml(model.id)}" data-route="/docs#doc-${escapeHtml(model.id)}">查看调用参数</a>
+    <button class="model-card-link" type="button" data-model-open="${escapeHtml(model.id)}">查看 ${escapeHtml(model.name)} 的价格与调用示例</button>
   </article>`;
 }
 
@@ -225,6 +229,46 @@ async function renderModels() {
   } catch (error) {
     grid.innerHTML = `<div class="empty-panel compact"><p>模型读取失败</p><span>${escapeHtml(error.message)}</span><button class="secondary-button compact" type="button" data-action="reload-models">重新加载</button></div>`;
   } finally { grid.setAttribute('aria-busy', 'false'); }
+}
+
+function openModelDialog(modelId) {
+  const model = state.catalog?.find(item => item.id === modelId);
+  if (!model) return;
+  const dialog = $('#modelDialog');
+  const rows = model.pricing || [];
+  const perSecond = rows.some(row => row.unit === 'second');
+  $('#modelDialogHead').innerHTML = `${modelLogoHtml(model)}
+    <div class="model-dialog-title"><h2 id="modelDialogTitle">${escapeHtml(model.name)}</h2><span>${escapeHtml(typeLabel(model.type))} · ${escapeHtml(modelModeText(model))}</span></div>
+    <button class="icon-button" type="button" data-action="close-dialog" aria-label="关闭">${icon('x')}</button>`;
+  $('#modelDialogBody').innerHTML = `
+    ${model.description ? `<p class="model-dialog-desc">${escapeHtml(model.description)}</p>` : ''}
+    <ul class="fact-chips">${modelFacts(model).map(fact => `<li>${icon(fact.icon)}<span>${escapeHtml(fact.label)}</span><b>${escapeHtml(fact.value)}</b></li>`).join('')}</ul>
+    <section class="model-dialog-section">
+      <div class="section-head"><h3>计费</h3><span class="panel-hint">${model.type === 'video' ? (perSecond ? '按视频时长计费' : '按次计费') : '按生成张数计费'}，生成失败自动退回</span></div>
+      ${rows.length ? `<div class="price-list">${rows.map(row => `<div class="price-row">
+        <span class="price-spec">${escapeHtml(row.quality)}${row.seconds ? `<small>${escapeHtml(row.seconds)} 秒视频</small>` : ''}</span>
+        <span class="price-value"><b>${formatNumber(row.credits, 4)}</b> 积分 / ${escapeHtml(priceUnit(model, row))}</span>
+        <span class="price-yuan">约 ¥${formatNumber(row.yuan, 4)}</span>
+      </div>`).join('')}</div>` : '<p class="empty-state">暂无价格</p>'}
+    </section>
+    <section class="model-dialog-section">
+      <div class="section-head"><h3>调用示例</h3><span class="panel-hint">将 sk-gugu-... 换成你的 API 密钥</span></div>
+      <div class="code-card">
+        <div class="code-card-head">
+          <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="model"></div>
+          <button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button>
+        </div>
+        <pre class="code-block" data-sample-output="model"></pre>
+      </div>
+    </section>
+    <footer class="model-dialog-foot">
+      <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
+      <a class="secondary-button compact" href="/docs#doc-${escapeHtml(model.id)}" data-route="/docs#doc-${escapeHtml(model.id)}">${icon('book')}全部参数说明</a>
+    </footer>`;
+  const source = modelSamples(model);
+  renderSampleTabs('model', language => source[language]);
+  dialog.showModal();
+  $('#modelDialogBody').scrollTop = 0;
 }
 
 let searchTimer = null;
@@ -290,6 +334,7 @@ function openKeyDialog(key = null) {
     form.elements.expires.value = key.expiresAt ? 'keep' : '';
     keepOption.textContent = key.expiresAt ? `保持不变（${formatDate(key.expiresAt)}）` : '保持不变';
   }
+  syncSelects(form);
   $('#keyDialog').showModal();
   form.elements.name.focus();
 }
@@ -366,6 +411,16 @@ function logResult(log) {
   return `<span class="status status-ok">${log.statusCode}</span>${taskText ? `<span class="muted">${escapeHtml(taskText)}</span>` : ''}`;
 }
 
+// Logs are kept for 30 days, so a few quick ranges cover every need.
+function logRange(value) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  if (value === 'today') return { from:today };
+  if (value === 'yesterday') return { from:new Date(today.getTime() - 86400_000), to:today };
+  if (value === '7') return { from:new Date(Date.now() - 7 * 86400_000) };
+  return {};
+}
+
 async function loadLogs({ reset = false } = {}) {
   const body = $('#logTable tbody');
   const more = $('#moreLogs');
@@ -378,8 +433,9 @@ async function loadLogs({ reset = false } = {}) {
   }
   const params = new URLSearchParams({ limit:'50' });
   for (const name of ['key', 'model', 'outcome']) if (form.elements[name].value) params.set(name, form.elements[name].value);
-  if (form.elements.from.value) params.set('from', new Date(`${form.elements.from.value}T00:00:00`).toISOString());
-  if (form.elements.to.value) params.set('to', new Date(new Date(`${form.elements.to.value}T00:00:00`).getTime() + 86400_000).toISOString());
+  const range = logRange(form.elements.range.value);
+  if (range.from) params.set('from', range.from.toISOString());
+  if (range.to) params.set('to', range.to.toISOString());
   if (!reset && state.logCursor) params.set('before', state.logCursor);
   more.disabled = true;
   try {
@@ -394,7 +450,7 @@ async function loadLogs({ reset = false } = {}) {
       <td data-label="耗时" class="num nowrap">${formatNumber(log.latencyMs, 0)} ms</td>
       <td data-label="请求 ID"><button class="id-button" type="button" data-copy="${escapeHtml(log.requestId)}" title="复制请求 ID">${escapeHtml(log.requestId.slice(0, 8))}${icon('copy')}</button></td>
     </tr>`).join('');
-    const filtered = ['key', 'model', 'outcome', 'from', 'to'].some(name => form.elements[name].value);
+    const filtered = ['key', 'model', 'outcome', 'range'].some(name => form.elements[name].value);
     if (reset) body.innerHTML = rows || `<tr><td colspan="8" class="empty-cell">${filtered ? '没有符合条件的调用记录，换个筛选条件试试。' : '还没有调用记录。'}</td></tr>`;
     else body.insertAdjacentHTML('beforeend', rows);
     state.logCursor = data.nextCursor;
@@ -432,7 +488,9 @@ function rechargeAmount() {
 
 function updateRechargeButton() {
   const amount = rechargeAmount();
-  $('#rechargeSubmit').textContent = Number.isInteger(amount) && amount >= 1 && amount <= 10000 ? `微信支付 ¥${amount}` : '微信支付';
+  const valid = Number.isInteger(amount) && amount >= 1 && amount <= 10000;
+  $('#rechargeSubmit').textContent = valid ? `微信支付 ¥${amount}` : '微信支付';
+  $('#rechargeSummary').innerHTML = valid ? `到账 <b>${formatNumber(amount * 10, 0)}</b> 积分` : '请选择或输入充值金额';
 }
 
 async function loadLedger() {
@@ -450,19 +508,25 @@ async function loadLedger() {
 
 function stopPayPolling() { clearTimeout(state.payTimer); state.payTimer = null; }
 
-function setPayState(mode, { title = '', message = '' } = {}) {
-  const panel = $('#payPanel');
-  panel.dataset.state = mode;
-  $('#payTitle').textContent = title;
-  $('#payStatus').textContent = message;
-  $('#payQr').hidden = mode !== 'pending' || !$('#payQr').getAttribute('src');
-  $('#payActions').hidden = mode !== 'pending';
+const PAY_RESULTS = {
+  paid:{ icon:'check', title:'支付成功', text:'积分已到账，可以继续调用了。' },
+  closed:{ icon:'x', title:'订单已关闭', text:'订单已超时或被取消，请重新发起支付。' },
+};
+
+function setPayState(mode) {
+  const dialog = $('#payDialog');
+  dialog.dataset.state = mode;
+  const result = PAY_RESULTS[mode];
+  if (!result) return;
+  $('#payResultIcon').innerHTML = icon(result.icon);
+  $('#payResultTitle').textContent = result.title;
+  $('#payResultText').textContent = result.text;
 }
 
-function finishPayment(title, message, mode) {
+function finishPayment(mode) {
   stopPayPolling();
   state.payOrder = null;
-  setPayState(mode, { title, message });
+  setPayState(mode);
 }
 
 async function checkPayment({ manual = false } = {}) {
@@ -472,13 +536,13 @@ async function checkPayment({ manual = false } = {}) {
     const data = await api(`/api/payments/wechat/orders/${orderId}/query`, { method:'POST' });
     if (state.payOrder !== orderId) return;
     if (data.order?.status === 'PAID') {
-      finishPayment('支付成功', '积分已到账，可以继续调用了。', 'paid');
+      finishPayment('paid');
       state.wallet = null;
       await refreshWallet();
       loadLedger();
-      toast('充值成功');
+      if (!$('#payDialog').open) toast('充值成功，积分已到账');
     } else if (data.order?.status === 'CLOSED') {
-      finishPayment('订单已关闭', '请重新选择金额发起支付。', 'closed');
+      finishPayment('closed');
     } else if (manual) toast('暂未查到支付结果，请稍候');
   } catch (error) { if (manual) toast(error.message); }
 }
@@ -488,7 +552,7 @@ function schedulePayPolling(startedAt = Date.now()) {
   state.payTimer = setTimeout(async () => {
     await checkPayment();
     if (!state.payOrder) return;
-    if (Date.now() - startedAt > 10 * 60_000) { $('#payStatus').textContent = '如已完成支付，请点击“我已支付”刷新结果。'; return; }
+    if (Date.now() - startedAt > 10 * 60_000) { $('#payStatus').textContent = '如已完成支付，请点击“我已支付”'; return; }
     schedulePayPolling(startedAt);
   }, 3000);
 }
@@ -506,13 +570,15 @@ async function submitRecharge(event) {
     const data = await api('/api/payments/wechat/orders', { method:'POST', body:{ amount:String(amount) } });
     state.payOrder = data.order.outTradeNo;
     const qr = $('#payQr');
+    qr.hidden = !data.qrCodeUrl;
     if (data.qrCodeUrl) qr.src = data.qrCodeUrl; else qr.removeAttribute('src');
     const link = $('#payLink');
     link.hidden = !data.paymentUrl;
     if (data.paymentUrl) link.href = data.paymentUrl;
-    $('#payAmount').innerHTML = `支付 <b>¥${escapeHtml(data.order.totalAmount)}</b>，到账 ${formatNumber(data.order.credits, 0)} 积分`;
-    setPayState('pending', { title:'微信扫码支付', message:'支付完成后积分自动到账，页面会自动刷新结果。' });
-    $('#payPanel').scrollIntoView({ behavior:'smooth', block:'nearest' });
+    $('#payAmount').innerHTML = `<b>¥${escapeHtml(data.order.totalAmount)}</b><span>到账 ${formatNumber(data.order.credits, 0)} 积分</span>`;
+    $('#payStatus').innerHTML = '<span class="pay-dot"></span>请使用微信扫一扫完成支付';
+    setPayState('pending');
+    $('#payDialog').showModal();
     schedulePayPolling();
   } catch (requestError) {
     error.textContent = requestError.message;
@@ -619,7 +685,10 @@ document.addEventListener('click', event => {
   if (copy) { event.preventDefault(); event.stopPropagation(); copyText(copy.dataset.copy); return; }
   const copyTarget = event.target.closest('[data-copy-target]');
   if (copyTarget) { copyText($(`#${copyTarget.dataset.copyTarget}`).textContent); return; }
-  if (event.target.closest('[data-copy-sample]')) { copyText(samples(state.sample)); return; }
+  const copySample = event.target.closest('[data-copy-sample]');
+  if (copySample) { copyText(copySample.closest('.code-card').querySelector('[data-sample-output]').textContent); return; }
+  const modelOpen = event.target.closest('[data-model-open]');
+  if (modelOpen) { openModelDialog(modelOpen.dataset.modelOpen); return; }
   const taskOpen = event.target.closest('[data-task-open]');
   if (taskOpen) { openTask(taskOpen.dataset.taskOpen); return; }
   if (event.target.closest('#accountButton')) { toggleAccountMenu(); return; }
@@ -639,7 +708,7 @@ document.addEventListener('click', event => {
   const loginMode = event.target.closest('[data-login-mode]');
   if (loginMode) setLoginMode(loginMode.dataset.loginMode);
   const sample = event.target.closest('[data-sample]');
-  if (sample) { state.sample = sample.dataset.sample; renderSampleTabs('overview'); }
+  if (sample) { state.sample = sample.dataset.sample; refreshSampleTabs(); }
   const range = event.target.closest('#usageRange [data-days]');
   if (range) setUsageRange(Number(range.dataset.days));
   const filter = event.target.closest('#modelFilter [data-filter]');
@@ -695,15 +764,23 @@ $('#moreTasks').addEventListener('click', () => loadTasks());
 $('#modelSearch').addEventListener('input', onModelSearch);
 $('#secretDialog').addEventListener('close', () => { $('#newSecret').textContent = ''; });
 $('#taskDrawer').addEventListener('close', () => { $$('#taskDrawer video').forEach(video => video.pause()); });
-// Clicking the dimmed backdrop closes the task drawer. Dialogs that hold
-// unsaved input or a one-time secret close only through their buttons.
-$('#taskDrawer').addEventListener('click', event => {
-  const drawer = event.currentTarget;
-  const box = drawer.getBoundingClientRect();
-  if (event.target === drawer && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) drawer.close();
+// Every dialog closes when the dimmed area outside it is clicked. The press
+// must also start outside, so selecting text and releasing outside is safe.
+let pressedOutside = false;
+const outside = (dialog, event) => {
+  const box = dialog.getBoundingClientRect();
+  return event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+};
+$$('dialog').forEach(dialog => {
+  dialog.addEventListener('pointerdown', event => { pressedOutside = outside(dialog, event); });
+  dialog.addEventListener('click', event => {
+    if (pressedOutside && outside(dialog, event)) dialog.close();
+    pressedOutside = false;
+  });
 });
 window.addEventListener('popstate', () => { if (state.user) route(); });
 
 hydrateIcons();
+enhanceSelects();
 showScreen('boot');
 loadSession().then(() => (state.user ? showApp() : showGuest()));

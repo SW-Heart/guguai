@@ -44,7 +44,7 @@ function barChart(host, { rows, series, format }) {
   let markup = '';
   for (let tick = 0; tick <= 4; tick++) {
     const value = (max / 4) * tick;
-    markup += `<line class="chart-grid${tick === 0 ? ' chart-base' : ''}" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
+    markup += `<line class="${tick === 0 ? 'chart-base' : 'chart-grid'}" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(value)}" y2="${y(value)}"/>`;
     markup += `<text class="chart-tick" x="${PAD.left - 8}" y="${y(value) + 4}" text-anchor="end">${escapeHtml(format(value, true))}</text>`;
   }
   const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(plotWidth / 64)));
@@ -60,7 +60,7 @@ function barChart(host, { rows, series, format }) {
       // 2px surface gap between stacked segments.
       const gap = base > 0 ? 2 : 0;
       const height = y(base) - top - gap;
-      markup += `<path d="${barPath(x, top, barWidth, height, item === visible.at(-1))}" fill="${item.color}"/>`;
+      markup += `<path class="chart-bar" data-index="${index}" d="${barPath(x, top, barWidth, height, item === visible.at(-1))}" fill="${item.color}"/>`;
       base += value;
     });
     if (index % labelEvery === 0 || index === rows.length - 1) {
@@ -70,6 +70,7 @@ function barChart(host, { rows, series, format }) {
   });
   svg.innerHTML = markup;
   host.append(svg);
+  host.classList.toggle('is-empty', !rows.some(row => total(row) > 0));
   const tip = document.createElement('div');
   tip.className = 'chart-tip';
   tip.hidden = true;
@@ -78,6 +79,8 @@ function barChart(host, { rows, series, format }) {
     const index = Number(target.dataset.index);
     const row = rows[index];
     $$('.chart-hit', svg).forEach(hit => hit.classList.toggle('is-active', hit === target));
+    $$('.chart-bar', svg).forEach(bar => bar.classList.toggle('is-active', bar.dataset.index === target.dataset.index));
+    svg.classList.add('is-hovering');
     tip.innerHTML = `<b>${escapeHtml(row.date)}</b>${series.map(item => `<span><i style="background:${item.color}"></i>${escapeHtml(item.label)}<em>${escapeHtml(format(Number(row[item.key] || 0)))}</em></span>`).join('')}`;
     tip.hidden = false;
     const scale = host.clientWidth / width;
@@ -85,7 +88,7 @@ function barChart(host, { rows, series, format }) {
     const left = Math.min(Math.max(center - tip.offsetWidth / 2, 0), host.clientWidth - tip.offsetWidth);
     tip.style.left = `${left}px`;
   };
-  const hide = () => { tip.hidden = true; $$('.chart-hit', svg).forEach(hit => hit.classList.remove('is-active')); };
+  const hide = () => { tip.hidden = true; svg.classList.remove('is-hovering'); $$('.chart-hit', svg).forEach(hit => hit.classList.remove('is-active')); };
   svg.addEventListener('pointermove', event => { if (event.target.classList.contains('chart-hit')) show(event.target); });
   svg.addEventListener('pointerleave', hide);
 }
@@ -95,11 +98,25 @@ function barChart(host, { rows, series, format }) {
 const CHART_COLORS = { brand:'#5655da', failed:'#c2412d' };
 const usageState = { days:30, data:null };
 
-function rankingTable(rows, nameLabel) {
-  if (!rows.length) return '<p class="empty-state">这段时间没有调用记录。</p>';
-  return `<div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">${nameLabel}</th><th scope="col" class="num">调用次数</th><th scope="col" class="num">失败</th><th scope="col" class="num">生成任务</th><th scope="col" class="num">消耗积分</th></tr></thead><tbody>${
-    rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td class="num">${formatNumber(row.requests, 0)}</td><td class="num">${row.errors ? formatNumber(row.errors, 0) : '—'}</td><td class="num">${formatNumber(row.tasks, 0)}</td><td class="num">${formatNumber(row.credits, 2)}</td></tr>`).join('')
-  }</tbody></table></div>`;
+// Top consumers as a ranked list with a share bar, instead of a dense table.
+function rankList(rows, { leading }) {
+  if (!rows.length) return '<li class="rank-empty">这段时间没有调用记录</li>';
+  const sorted = [...rows].sort((a, b) => b.credits - a.credits || b.requests - a.requests).slice(0, 8);
+  const byCredits = sorted.some(row => row.credits > 0);
+  const max = Math.max(...sorted.map(row => (byCredits ? row.credits : row.requests))) || 1;
+  return sorted.map((row, index) => {
+    const value = byCredits ? row.credits : row.requests;
+    const meta = [`${formatNumber(row.requests, 0)} 次调用`, row.tasks ? `${formatNumber(row.tasks, 0)} 个任务` : '', row.errors ? `失败 ${formatNumber(row.errors, 0)} 次` : ''].filter(Boolean).join(' · ');
+    return `<li class="rank-item">
+      <span class="rank-no">${index + 1}</span>
+      ${leading(row)}
+      <div class="rank-main">
+        <div class="rank-line"><b>${escapeHtml(row.name)}</b><span class="rank-value">${formatNumber(row.credits, 2)}<small> 积分</small></span></div>
+        <span class="rank-bar"><span style="width:${Math.max(2, value / max * 100)}%"></span></span>
+        <small class="rank-meta">${meta}</small>
+      </div>
+    </li>`;
+  }).join('');
 }
 
 function drawUsageCharts() {
@@ -122,19 +139,35 @@ export async function renderUsage() {
   $$('#usageRange [data-days]').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.days) === usageState.days)));
   const stats = $('#usageStats');
   stats.setAttribute('aria-busy', 'true');
+  if (!usageState.data) stats.innerHTML = '<div class="stat skeleton"></div>'.repeat(4);
   try {
     await loadCatalog().catch(() => {});
     const data = await api(`/api/console/usage?days=${usageState.days}`);
     usageState.data = data;
+    const { totals } = data;
     stats.innerHTML = `
-      <div class="stat"><span>消耗积分</span><b>${formatNumber(data.totals.credits, 2)}</b><small>约 ¥${formatNumber(data.totals.credits * 0.1, 2)}</small></div>
-      <div class="stat"><span>调用次数</span><b>${formatNumber(data.totals.requests, 0)}</b><small>${escapeHtml(data.from)} 至 ${escapeHtml(data.to)}</small></div>
-      <div class="stat"><span>失败次数</span><b>${formatNumber(data.totals.errors, 0)}</b><small>${data.totals.requests ? `占 ${formatNumber(data.totals.errors / data.totals.requests * 100, 1)}%` : '—'}</small></div>
-      <div class="stat"><span>生成任务</span><b>${formatNumber(data.totals.tasks, 0)}</b><small>失败的任务不计费</small></div>`;
+      <div class="stat"><span>消耗积分</span><b>${formatNumber(totals.credits, 2)}</b><small>约 ¥${formatNumber(totals.credits * 0.1, 2)}</small></div>
+      <div class="stat"><span>调用次数</span><b>${formatNumber(totals.requests, 0)}</b><small>${escapeHtml(data.from.slice(5))} 至 ${escapeHtml(data.to.slice(5))}</small></div>
+      <div class="stat"><span>成功率</span><b>${totals.requests ? `${formatNumber((totals.requests - totals.errors) / totals.requests * 100, 1)}%` : '—'}</b><small>${totals.errors ? `失败 ${formatNumber(totals.errors, 0)} 次` : '没有失败的请求'}</small></div>
+      <div class="stat"><span>生成任务</span><b>${formatNumber(totals.tasks, 0)}</b><small>失败的任务不计费</small></div>`;
+    $('#creditTotal').innerHTML = `<b>${formatNumber(totals.credits, 2)}</b> 积分`;
+    $('#requestTotal').innerHTML = `<b>${formatNumber(totals.requests, 0)}</b> 次`;
     drawUsageCharts();
-    $('#usageModels').innerHTML = rankingTable(data.models.map(row => ({ ...row, name:modelName(row.id) })), '模型');
-    $('#usageKeys').innerHTML = rankingTable(data.keys, '密钥');
-    $('#usageDaily tbody').innerHTML = [...data.daily].reverse().map(row => `<tr><td>${escapeHtml(row.date)}</td><td class="num">${formatNumber(row.requests, 0)}</td><td class="num">${row.errors ? formatNumber(row.errors, 0) : '—'}</td><td class="num">${formatNumber(row.tasks, 0)}</td><td class="num">${formatNumber(row.credits, 2)}</td></tr>`).join('');
+    const catalog = new Map((await loadCatalog().catch(() => [])).map(model => [model.id, model]));
+    $('#usageModels').innerHTML = rankList(data.models.map(row => ({ ...row, name:modelName(row.id) })), {
+      leading:row => modelLogoHtml(catalog.get(row.id) || { id:row.id, name:row.name }),
+    });
+    $('#usageKeys').innerHTML = rankList(data.keys, { leading:() => `<span class="model-logo is-icon">${icon('key')}</span>` });
+    const active = [...data.daily].reverse().filter(row => row.requests || row.tasks || row.credits);
+    const maxCredits = Math.max(0, ...active.map(row => row.credits)) || 1;
+    $('#dailyHint').textContent = active.length ? `${active.length} 天有调用` : '';
+    $('#usageDaily tbody').innerHTML = active.length ? active.map(row => `<tr>
+      <td data-label="日期" class="nowrap">${escapeHtml(row.date)}</td>
+      <td data-label="调用次数" class="num">${formatNumber(row.requests, 0)}</td>
+      <td data-label="成功率" class="num">${row.requests ? `<span class="${row.errors ? 'text-error' : ''}">${formatNumber((row.requests - row.errors) / row.requests * 100, 1)}%</span>` : '—'}</td>
+      <td data-label="生成任务" class="num">${formatNumber(row.tasks, 0)}</td>
+      <td data-label="消耗积分"><span class="inline-bar"><span class="inline-bar-track"><span style="width:${row.credits ? Math.max(3, row.credits / maxCredits * 100) : 0}%"></span></span><b>${formatNumber(row.credits, 2)}</b></span></td>
+    </tr>`).join('') : '<tr><td colspan="5" class="empty-cell">这段时间没有调用记录。</td></tr>';
   } catch (error) {
     stats.innerHTML = `<p class="empty-state">用量读取失败：${escapeHtml(error.message)}</p>`;
   } finally { stats.setAttribute('aria-busy', 'false'); }
