@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { normalizeImageRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
 import { decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
+import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
 import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 
 // OpenAI-compatible endpoints. Paths and payload shapes follow the OpenAI API
@@ -12,10 +13,11 @@ import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
-const RESULT_RETENTION_SECONDS = 6 * 24 * 3600;
-// Result links in task responses open without an API key, so they expire;
-// querying the task again returns a fresh link.
-const LINK_TTL_SECONDS = 24 * 3600;
+// API results are kept for 24 hours after they finish (see media retention).
+const RESULT_RETENTION_SECONDS = 24 * 3600;
+// Result links in task responses open without an API key; they stay valid
+// until the result itself expires.
+const LINK_TTL_SECONDS = RESULT_RETENTION_SECONDS;
 const LINK_SCOPE = 'api-content';
 const EXTENSIONS = Object.freeze({
   'image/png':'.png', 'image/jpeg':'.jpg', 'image/webp':'.webp', 'video/mp4':'.mp4', 'video/webm':'.webm', 'video/quicktime':'.mov',
@@ -201,12 +203,43 @@ export function createOpenAiCompatRoute({
     return { buffer:loaded.buffer, mimeType, kind:slot, name:String(loaded.name || '').replace(/[\r\n\u0000-\u001f]/g, '').slice(0, 120) };
   }
 
-  async function ingestReferences(userId, sources) {
-    const loaded = await Promise.all(sources.map(loadSource));
+  // A public https link is handed to the model provider as it is: nothing is
+  // downloaded or stored on our side. Uploaded files and data URLs have no
+  // link, so they are kept as short-lived reference files.
+  function externalReference({ source, slot, param }, modelId) {
+    if (typeof source !== 'string' || source.startsWith('data:')) return null;
+    let url;
+    try { url = new URL(source); } catch { throw new ApiError(400, `${param}：素材链接格式不正确`, { code:'invalid_reference', param }); }
+    if (url.protocol !== 'https:') throw new ApiError(400, `${param}：素材链接需为 https 地址`, { code:'invalid_reference', param });
+    if (url.username || url.password || source.length > 4096) throw new ApiError(400, `${param}：素材链接格式不正确`, { code:'invalid_reference', param });
+    // Reference video length is billed for some models and must be read from the file.
+    if (slot === 'video' && billsReferenceVideoSeconds(modelId)) return null;
+    const last = url.pathname.split('/').filter(Boolean).at(-1) || '';
+    let decoded = last;
+    try { decoded = decodeURIComponent(last); } catch { /* keep the raw name */ }
+    const name = decoded.replace(/[\r\n\u0000-\u001f]/g, '').slice(0, 120);
+    return { kind:slot, url:url.toString(), name };
+  }
+
+  async function ingestReferences(userId, sources, modelId) {
+    const external = sources.map(item => externalReference(item, modelId));
+    const loaded = await Promise.all(sources.map((item, index) => (external[index] ? null : loadSource(item))));
     const assets = [];
     try {
       await ensureUserDirs(userId);
-      for (const item of loaded) {
+      for (const [index, link] of external.entries()) {
+        if (!link) continue;
+        const createdAt = now();
+        const asset = {
+          id:`apiref-${randomBytes(12).toString('hex')}`, ownerId:userId, name:link.name || 'API 参考素材', kind:link.kind, mimeType:'', size:0,
+          storageName:'', externalUrl:link.url, source:'upload', apiReference:true,
+          sourceGenerationId:'', sourceUrl:'', originDeviceId:API_SCOPE.deviceId, originWorkspaceId:API_SCOPE.workspaceId, createdAt, updatedAt:createdAt,
+        };
+        await saveAsset(userId, asset);
+        assets[index] = asset;
+      }
+      for (const [index, item] of loaded.entries()) {
+        if (!item) continue;
         const id = `apiref-${randomBytes(12).toString('hex')}`;
         const createdAt = now();
         const extension = EXTENSIONS[item.mimeType] || '';
@@ -217,11 +250,12 @@ export function createOpenAiCompatRoute({
         };
         await fs.writeFile(path.join(assetFilesDir(userId), asset.storageName), item.buffer, { mode:0o600 });
         await saveAsset(userId, asset);
-        assets.push(asset);
+        assets[index] = asset;
       }
+      // Keep the caller's order: first/last frames depend on it.
       return assets;
     } catch (error) {
-      await discardAssets(userId, assets);
+      await discardAssets(userId, assets.filter(Boolean));
       throw error;
     }
   }
@@ -269,11 +303,11 @@ export function createOpenAiCompatRoute({
     return `${proto}://${req.headers.host}`;
   }
 
-  function contentUrl(req, userId, task, index) {
+  function contentUrl(req, userId, task, index, expiresAt) {
     const base = `${baseUrl(req)}/v1/${task.kind === 'video' ? 'videos' : 'images'}/${task.id}/content`;
     const params = new URLSearchParams(task.kind === 'video' ? {} : { index:String(index) });
     if (encodeCursor) {
-      const expires = Math.min(unix(now()) + LINK_TTL_SECONDS, unix(task.createdAt) + 30 * 24 * 3600);
+      const expires = Math.min(unix(now()) + LINK_TTL_SECONDS, expiresAt || Infinity);
       params.set('token', encodeCursor(LINK_SCOPE, { u:userId, t:task.id, i:String(index), e:expires }));
     }
     const query = params.toString();
@@ -298,7 +332,7 @@ export function createOpenAiCompatRoute({
       resolution:task.params.resolution,
       mode:task.params.mode,
       credits:state.credits,
-      url:state.status === 'completed' ? contentUrl(req, userId, task, 0) : null,
+      url:state.status === 'completed' ? contentUrl(req, userId, task, 0, completedAt + RESULT_RETENTION_SECONDS) : null,
       error:state.error,
     };
   }
@@ -319,7 +353,7 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       credits:state.credits,
-      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id)) })),
+      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id), completedAt ? completedAt + RESULT_RETENTION_SECONDS : null) })),
       error:state.error,
     };
   }
@@ -382,7 +416,7 @@ export function createOpenAiCompatRoute({
     const taskId = `${kind === 'video' ? 'video' : 'img'}_${requestId.slice(3, 35)}`;
     ctx.taskId = taskId;
 
-    const assets = await ingestReferences(user.id, sources);
+    const assets = await ingestReferences(user.id, sources, model.id);
     const task = { id:taskId, userId:user.id, keyId:key.id, kind, modelId:model.id, requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds, params:normalized.params, createdAt:now() };
     try { repo.createTask(task); }
     catch (error) {

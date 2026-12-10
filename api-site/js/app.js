@@ -1,8 +1,8 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
 import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=3';
-import { modelSamples, refreshSampleTabs, renderDocs, renderSampleTabs } from './docs.js?v=5';
+import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=8';
 import { hydrateIcons, icon } from './icons.js?v=1';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=4';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=5';
 import { enhanceSelects, syncSelects } from './select.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -259,20 +259,13 @@ function openModelDialog(modelId) {
     </section>
     <section class="model-dialog-section">
       <div class="section-head"><h3>调用示例</h3><span class="panel-hint">将 sk-gugu-... 换成你的 API 密钥</span></div>
-      <div class="code-card">
-        <div class="code-card-head">
-          <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="model"></div>
-          <button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button>
-        </div>
-        <pre class="code-block" data-sample-output="model"></pre>
-      </div>
+      ${sampleWidgetHtml('model', model)}
     </section>
     <footer class="model-dialog-foot">
       <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
       <a class="secondary-button compact" href="/docs#doc-${escapeHtml(model.id)}" data-route="/docs#doc-${escapeHtml(model.id)}">${icon('book')}全部参数说明</a>
     </footer>`;
-  const source = modelSamples(model);
-  renderSampleTabs('model', language => source[language]);
+  mountSampleWidget('model', model);
   dialog.showModal();
   $('#modelDialogBody').scrollTop = 0;
 }
@@ -715,6 +708,8 @@ document.addEventListener('click', event => {
   if (loginMode) setLoginMode(loginMode.dataset.loginMode);
   const sample = event.target.closest('[data-sample]');
   if (sample) { state.sample = sample.dataset.sample; refreshSampleTabs(); }
+  const scenario = event.target.closest('[data-scenario-tabs] [data-scenario]');
+  if (scenario) setSampleScenario(scenario.closest('[data-scenario-tabs]').dataset.scenarioTabs, scenario.dataset.scenario);
   const range = event.target.closest('#usageRange [data-days]');
   if (range) setUsageRange(Number(range.dataset.days));
   const filter = event.target.closest('#modelFilter [data-filter]');

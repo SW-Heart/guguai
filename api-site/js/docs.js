@@ -1,5 +1,6 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=3';
+import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=3';
+import { icon } from './icons.js?v=1';
 
 // ---------------------------------------------------------------- samples
 
@@ -34,40 +35,93 @@ export function refreshSampleTabs() {
   for (const name of sampleSources.keys()) renderSampleTabs(name);
 }
 
+// ---------------------------------------------------------------- model samples
+
+const EXAMPLE = { image:'https://example.com/reference.png', last:'https://example.com/last-frame.png', video:'https://example.com/reference.mp4', audio:'https://example.com/reference.mp3' };
+
+/** Which calling scenarios a model supports, in the order they are shown. */
+export function sampleScenarios(model) {
+  if (model.type === 'video') {
+    const reference = model.modes?.find(mode => mode.mode === 'reference');
+    const firstLast = model.modes?.find(mode => mode.mode === 'first_last');
+    return [
+      { id:'text', label:'文生视频' },
+      ...(reference ? [{ id:'url', label:'参考素材（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
+      ...(firstLast ? [{ id:'first_last', label:'首尾帧' }] : []),
+    ];
+  }
+  return [
+    { id:'text', label:'文生图' },
+    ...(model.limits?.reference_images ? [{ id:'url', label:'参考图（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
+  ];
+}
+
+const SCENARIO_NOTES = {
+  url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
+  file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
+  first_last:'input_reference 按顺序传首帧和尾帧两张图片，可以是链接、data URL 或上传的文件。',
+};
+
+const pyValue = value => Array.isArray(value) ? `[${value.map(pyValue).join(', ')}]` : typeof value === 'number' ? String(value) : `"${value}"`;
+const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', ')}]` : typeof value === 'number' ? String(value) : `'${value}'`;
+
 /**
- * Ready-to-run samples for one model: create a task, then query it with the
- * task ID until it finishes; the finished task carries the result links.
+ * Ready-to-run samples for one model and scenario: create a task (optionally
+ * with reference media), then query it with the task ID until it finishes;
+ * the finished task carries the result links.
  */
-export function modelSamples(model) {
+export function modelSamples(model, scenario = 'text') {
   const base = state.baseUrl || `${location.origin}/v1`;
   const video = model.type === 'video';
-  const mode = model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
+  const modeId = scenario === 'text' ? 'text' : scenario === 'first_last' ? 'first_last' : 'reference';
+  const mode = model.modes?.find(item => item.mode === modeId) || model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
   const size = video
     ? mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720'
     : model.parameters?.find(param => param.name === 'size')?.default;
   const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
-  const prompt = video ? '镜头缓慢推进，海浪拍打礁石' : '一只在雨夜霓虹街头散步的橘猫';
-  const path = video ? '/videos' : '/images/generations';
+  const withReference = scenario !== 'text';
+  const prompt = video
+    ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
+    : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
+  const path = video ? '/videos' : withReference ? '/images/edits' : '/images/generations';
   const queryPath = video ? '/videos' : '/images';
   const idExample = video ? 'video_xxx' : 'img_xxx';
   const interval = video ? 10 : 5;
   const fields = video
     ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
-    : [['model', model.id], ['prompt', prompt], ['n', 1], ...(size ? [['size', size]] : [])];
-  const json = (quote, keyQuote = quote) => fields.map(([key, value]) => `${keyQuote}${key}${keyQuote}: ${typeof value === 'number' ? value : `${quote}${value}${quote}`}`);
+    : [['model', model.id], ['prompt', prompt], ['n', Number(model.parameters?.find(param => param.name === 'n')?.default ?? 1)], ...(size ? [['size', size]] : [])];
+  const imageField = video ? 'input_reference' : 'image';
+  if (scenario === 'url') {
+    fields.push([imageField, [EXAMPLE.image]]);
+    if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
+    if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
+  }
+  if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
+  const resultText = video ? 'url 就是视频链接' : 'data[].url 就是图片链接';
   const resultPy = video ? 'print("视频链接:", task["url"])' : 'print("图片链接:", [item["url"] for item in task["data"]])';
   const resultJs = video ? "console.log('视频链接:', task.url);" : "console.log('图片链接:', task.data.map(item => item.url));";
-  const resultText = video ? 'url 就是视频链接' : 'data[].url 就是图片链接';
-  return {
-    python:`import time
-from openai import OpenAI
+  const upload = scenario === 'file';
+  const step1 = upload ? '1. 创建任务：用 multipart/form-data 上传本地图片，返回任务 ID' : '1. 创建任务，返回任务 ID';
+
+  const pyCreate = upload
+    ? `with open("reference.png", "rb") as image:
+    task = httpx.post(
+        "${base}${path}",
+        headers={"Authorization": "Bearer sk-gugu-..."},
+        data={${fields.map(([key, value]) => `"${key}": "${value}"`).join(', ')}},
+        files=[("${imageField}", ("reference.png", image, "image/png"))],
+        timeout=120,
+    ).json()`
+    : `task = client.post("${path}", cast_to=dict, body={
+${fields.map(([key, value]) => `    "${key}": ${pyValue(value)},`).join('\n')}
+})`;
+  const python = `import time
+${upload ? 'import httpx\n' : ''}from openai import OpenAI
 
 client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
 
-# 1. 创建任务，返回任务 ID
-task = client.post("${path}", cast_to=dict, body={
-    ${json('"').join(',\n    ')},
-})
+# ${step1}
+${pyCreate}
 task_id = task["id"]  # 例如 ${idExample}
 
 # 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 ${resultText}
@@ -79,16 +133,29 @@ while task["status"] in ("queued", "in_progress"):
 if task["status"] == "completed":
     ${resultPy}
 else:
-    print("生成失败:", task["error"]["message"])`,
-    node:`import OpenAI from 'openai';
+    print("生成失败:", task["error"]["message"])`;
+
+  const nodeCreate = upload
+    ? `const form = new FormData();
+${fields.map(([key, value]) => `form.append('${key}', '${value}');`).join('\n')}
+form.append('${imageField}', new Blob([await fs.readFile('reference.png')], { type: 'image/png' }), 'reference.png');
+let task = await fetch('${base}${path}', {
+  method: 'POST',
+  headers: { Authorization: \`Bearer \${process.env.GUGU_API_KEY}\` },
+  body: form,
+}).then(response => response.json());`
+    : `let task = await client.post('${path}', {
+  body: {
+${fields.map(([key, value]) => `    ${key}: ${jsValue(value)},`).join('\n')}
+  },
+});`;
+  const node = `${upload ? "import fs from 'node:fs/promises';\n" : ''}import OpenAI from 'openai';
 
 const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// 1. 创建任务，返回任务 ID
-let task = await client.post('${path}', {
-  body: { ${json("'", '').join(', ')} },
-});
+// ${step1}
+${nodeCreate}
 const taskId = task.id; // 例如 ${idExample}
 
 // 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 ${resultText}
@@ -99,17 +166,61 @@ while (['queued', 'in_progress'].includes(task.status)) {
 }
 
 if (task.status === 'completed') ${resultJs}
-else console.log('生成失败:', task.error.message);`,
-    curl:`# 1. 创建任务，返回 JSON 中的 id 就是任务 ID（例如 ${idExample}）
-curl ${base}${path} \\
+else console.log('生成失败:', task.error.message);`;
+
+  const curlCreate = upload
+    ? `curl ${base}${path} \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+${fields.map(([key, value]) => `  -F "${key}=${value}" \\`).join('\n')}
+  -F "${imageField}=@reference.png"`
+    : `curl ${base}${path} \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{${json('"').join(', ')}}'
+  -d '{
+${fields.map(([key, value]) => `    "${key}": ${JSON.stringify(value).replace(/","/g, '", "')}`).join(',\n')}
+  }'`;
+  const curl = `# ${step1.replace('返回任务 ID', '返回 JSON 中的 id 就是任务 ID')}（例如 ${idExample}）
+${curlCreate}
 
 # 2. 用任务 ID 查询：未完成时返回 status 和 progress，
 #    status 为 completed 时 ${resultText}，可直接下载
-curl ${base}${queryPath}/${idExample} -H "Authorization: Bearer $GUGU_API_KEY"`,
-  };
+curl ${base}${queryPath}/${idExample} -H "Authorization: Bearer $GUGU_API_KEY"`;
+  return { python, node, curl };
+}
+
+// A sample block with scenario tabs (text / reference link / local file / ...)
+// on top of the language tabs. Used in the model dialog and the API reference.
+const widgets = new Map();
+
+export function sampleWidgetHtml(name, model) {
+  const scenarios = sampleScenarios(model);
+  return `<div class="sample-widget">
+    ${scenarios.length > 1 ? `<div class="segmented scenario-tabs" role="tablist" aria-label="调用场景" data-scenario-tabs="${escapeHtml(name)}">${scenarios.map((item, index) => `<button type="button" role="tab" data-scenario="${item.id}" aria-selected="${index === 0}">${escapeHtml(item.label)}</button>`).join('')}</div>` : ''}
+    <div class="code-card">
+      <div class="code-card-head">
+        <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="${escapeHtml(name)}"></div>
+        <button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button>
+      </div>
+      <pre class="code-block" data-sample-output="${escapeHtml(name)}"></pre>
+    </div>
+    <p class="sample-note" data-sample-note="${escapeHtml(name)}" hidden></p>
+  </div>`;
+}
+
+export function setSampleScenario(name, scenario) {
+  const widget = widgets.get(name);
+  if (!widget) return;
+  widget.scenario = scenario;
+  $$(`[data-scenario-tabs="${name}"] [data-scenario]`).forEach(button => button.setAttribute('aria-selected', String(button.dataset.scenario === scenario)));
+  const note = $(`[data-sample-note="${name}"]`);
+  if (note) { note.textContent = SCENARIO_NOTES[scenario] || ''; note.hidden = !SCENARIO_NOTES[scenario]; }
+  const samplesFor = modelSamples(widget.model, scenario);
+  renderSampleTabs(name, language => samplesFor[language]);
+}
+
+export function mountSampleWidget(name, model) {
+  widgets.set(name, { model, scenario:'text' });
+  setSampleScenario(name, 'text');
 }
 
 // ---------------------------------------------------------------- docs
@@ -129,7 +240,7 @@ export async function renderDocs() {
   const videoSize = videoMode?.sizes?.find(item => item.resolution === '720p')?.size || videoMode?.sizes?.[0]?.size || '1280x720';
   const videoSeconds = String(videoMode?.default_seconds || videoMode?.seconds?.[0] || 5);
   const sections = [
-    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['images', '图片生成'], ['videos', '视频生成'],
+    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['images', '图片生成'], ['videos', '视频生成'], ['references', '参考素材'],
     ['tasks', '任务状态'], ['download', '下载结果'], ['errors', '错误处理'], ['billing', '计费'], ['limits', '频率限制与重试'], ['models', '模型参数'],
   ];
   toc.innerHTML = `<b>目录</b>${sections.map(([id, title]) => `<a href="#${id}">${title}</a>`).join('')}<div class="toc-models">${catalog.map(model => `<a href="#doc-${escapeHtml(model.id)}">${escapeHtml(model.name)}</a>`).join('')}</div>`;
@@ -235,13 +346,32 @@ export async function renderDocs() {
   "url": "${base}/videos/video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d/content?token=...",
   "error": null
 }`)}
-    <p>参考素材：</p>
+    <p>需要参考图、参考视频或参考音频时，见下方 <a href="#references">参考素材</a>。</p>
+
+    <h2 id="references">参考素材</h2>
+    <p>参考素材和其他参数放在同一个创建请求里提交，不需要单独上传接口。每个素材可以用下面三种方式之一传入，同一个请求里也可以混用：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">方式</th><th scope="col">写法</th><th scope="col">适合</th></tr></thead><tbody>
+      <tr><td>公网链接</td><td>JSON 中填 <code>https://</code> 链接，原样交给模型读取</td><td>素材已在对象存储或 CDN 上，推荐，最快</td></tr>
+      <tr><td>上传本地文件</td><td>请求改用 <code>multipart/form-data</code>，文件放在对应字段里，多个文件重复同一字段</td><td>素材在本地，不想先上传到别处</td></tr>
+      <tr><td>data URL</td><td>JSON 中填 <code>data:image/png;base64,...</code></td><td>素材较小，已经在内存里</td></tr>
+    </tbody></table></div>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">用于</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>image</code></td><td><code>POST /v1/images/edits</code></td><td>参考图，单张或数组，数量上限见各模型参数</td></tr>
+      <tr><td><code>input_reference</code></td><td><code>POST /v1/videos</code></td><td>参考图片，单张或数组；首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧</td></tr>
+      <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频数组，仅部分模型支持</td></tr>
+      <tr><td><code>reference_audios</code></td><td><code>POST /v1/videos</code></td><td>参考音频数组，仅部分模型支持</td></tr>
+    </tbody></table></div>
     <ul>
-      <li><code>input_reference</code>：参考图片，可以是上传的文件、https 链接、data URL，或它们组成的数组。首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧。</li>
-      <li><code>reference_videos</code>、<code>reference_audios</code>：参考视频和音频的链接数组，仅部分模型支持。</li>
-      <li>有参考素材时默认使用 <code>reference</code> 方式生成；没有时为 <code>text</code>。</li>
-      <li>图片不超过 20 MB，视频和音频不超过 25 MB；单次请求体不超过 50 MB，较大的素材请使用链接。</li>
+      <li>链接只支持 https，需要能被公网直接访问（不能要求登录或带特殊请求头），并直接返回文件本身。带有效期的签名链接请保证在任务完成前不过期。</li>
+      <li>链接不会经过我们中转，如果模型读取失败，任务会失败并自动退回积分，<code>error</code> 中会说明原因。</li>
+      <li>按参考视频时长计费的模型（如 HappyWan）需要读取参考视频的实际时长，这类参考视频会在提交时先下载校验。</li>
+      <li>图片支持 PNG、JPEG、WebP，单张不超过 20 MB；视频支持 MP4、WebM、MOV，音频支持 MP3、WAV、M4A、OGG、FLAC，单个不超过 25 MB。</li>
+      <li>整个请求体不超过 50 MB，素材较大时请使用链接。</li>
+      <li>有参考素材时默认按参考素材方式生成，不需要传 <code>mode</code>。</li>
+      <li>上传的文件和 data URL 只用于本次生成，24 小时内删除。</li>
     </ul>
+    <p>以 <code>${escapeHtml(video?.id || 'seedance-2.0')}</code> 为例，三种场景的完整写法（每个模型的示例见下方 <a href="#models">模型参数</a>）：</p>
+    ${video ? sampleWidgetHtml('doc-references', video) : ''}
 
     <h2 id="tasks">任务状态</h2>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">status</th><th scope="col">含义</th></tr></thead><tbody>
@@ -253,9 +383,9 @@ export async function renderDocs() {
     <p>建议图片每 5 秒、视频每 10 秒查询一次。多张图片中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
 
     <h2 id="download">下载结果</h2>
-    <p>任务完成后，查询结果中的链接可以直接打开或下载，不需要携带密钥。链接 24 小时内有效，过期后重新查询任务即可获得新链接。</p>
+    <p>任务完成后，查询结果中的链接可以直接打开或下载，不需要携带密钥。生成结果保存 24 小时，到期时间见 <code>expires_at</code>，到期后文件和链接都会失效，请及时下载保存。</p>
     ${codeBlock(`curl -L "<查询结果中的 url>" -o output.mp4`)}
-    <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。生成结果保存 6 天，<code>expires_at</code> 为到期时间，请及时下载保存。</p>
+    <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。</p>
     <p>使用 OpenAI SDK 时，也可以携带密钥调用 <code>GET /v1/videos/{id}/content</code> 或 <code>GET /v1/images/{id}/content?index=0</code> 下载，例如 Python 的 <code>client.videos.download_content(id)</code>。</p>
 
     <h2 id="errors">错误处理</h2>
@@ -298,8 +428,10 @@ export async function renderDocs() {
 
     <h2 id="models">模型参数</h2>
     <p>模型、可选参数和价格会随服务状态更新，以本页和 <code>GET /v1/models/{model}</code> 的返回为准。</p>
-    ${catalog.map(model => `<section class="doc-model" id="doc-${escapeHtml(model.id)}"><h3>${escapeHtml(model.name)} <code>${escapeHtml(model.id)}</code></h3>${modelSpecHtml(model)}</section>`).join('')}
+    ${catalog.map(model => `<section class="doc-model" id="doc-${escapeHtml(model.id)}"><h3>${escapeHtml(model.name)} <code>${escapeHtml(model.id)}</code></h3>${modelSpecHtml(model)}<h4>调用示例</h4>${sampleWidgetHtml(`doc-${model.id}`, model)}</section>`).join('')}
   `;
+  if (video) mountSampleWidget('doc-references', video);
+  catalog.forEach(model => mountSampleWidget(`doc-${model.id}`, model));
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }
 

@@ -472,6 +472,13 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .inline-bar b { min-width: 64px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .text-error { color: var(--error); }
 
+/* ------------------------------------------------------------ sample widget */
+.sample-widget { display: flex; flex-direction: column; gap: 10px; }
+.scenario-tabs { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
+.sample-widget .code-block { max-height: 420px; }
+.sample-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
+.doc-model .sample-widget { margin-top: var(--space-2); }
+
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1180px) {
   .key-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); }

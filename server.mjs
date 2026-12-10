@@ -1264,7 +1264,7 @@ async function applyLocalReadyAcknowledgement(userId, asset, { size, sha256, mim
   }
   return { asset };
 }
-async function deleteAssetRecord(userId, asset) { if (!asset) return; if (asset.objectKey) await deleteObject(asset.objectKey); deleteAsset(userId, asset.id); await fs.unlink(path.join(assetFilesDir(userId), asset.storageName)).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+async function deleteAssetRecord(userId, asset) { if (!asset) return; if (asset.objectKey) await deleteObject(asset.objectKey); deleteAsset(userId, asset.id); if (!asset.storageName) return; await fs.unlink(path.join(assetFilesDir(userId), asset.storageName)).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
 const publicAssetFields = Object.freeze([
   'id', 'name', 'category', 'kind', 'mimeType', 'size', 'sha256', 'width', 'height', 'source', 'createdAt', 'updatedAt', 'deliveryStatus', 'remoteStatus', 'sourceGenerationId', 'remoteExpiredAt',
 ]);
@@ -1554,6 +1554,8 @@ async function stagePlaceholderReference(userId, task, targetDir) {
   }
 }
 async function stageImageReference(userId, task, asset, targetDir) {
+  // A public link sent through the API goes to the provider unchanged.
+  if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
   let sourceFile;
   try {
@@ -1590,7 +1592,6 @@ async function resolveImageRefs(userId, ids, task = {}) {
   const referenceIds = ids.slice(0, task.referenceLimits?.image || 7);
   const scope = { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
   if (!referenceIds.length) return [];
-  if (!r2Reference) throw storageUnavailable('r2-reference');
   // Image providers may fetch the reference after submission. Always stage a
   // short-lived copy in the dedicated reference bucket.
   return withMediaTempDir(`image-reference-${task.id}`, async jobDir => {
@@ -1621,6 +1622,8 @@ async function resolveRefs(userId, ids, task = {}) {
         let url;
         if (asset.kind === 'image') {
           url = await stageImageReference(userId, task, asset, jobDir);
+        } else if (asset.externalUrl) {
+          url = asset.externalUrl;
         } else {
           const key = asset.objectKey || await uploadAsset(userId, asset);
           url = await signedAssetUrl(key, modelInputUrlExpiresSeconds);
@@ -1666,6 +1669,8 @@ async function validateReferenceAssets(userId, value, limits = null, { requireRe
 // so one reading per stored file is enough.
 const referenceVideoDurationCache = new Map();
 async function referenceVideoDurationSeconds(userId, asset) {
+  // Links are never kept for models billed by reference length (the API downloads those).
+  if (asset.externalUrl) throw Object.assign(new Error(`无法读取参考视频“${asset.name || '未命名文件'}”的时长，请上传视频文件后重试`), { statusCode:400 });
   const cacheKey = `${asset.id}:${asset.storageName || ''}:${asset.objectKey || ''}:${asset.size || ''}`;
   if (referenceVideoDurationCache.has(cacheKey)) return referenceVideoDurationCache.get(cacheKey);
   const permanentFile = asset.storageName ? path.join(assetFilesDir(userId), asset.storageName) : '';
@@ -1688,6 +1693,10 @@ async function billedReferenceVideoSeconds(userId, modelId, ids, scope = {}) {
   }
   // Round the combined length up to whole seconds, ignoring float noise.
   return total > 0 ? Math.ceil(Math.round(total * 1000) / 1000) : 0;
+}
+// Reference images we must copy to the reference bucket (links are used as they are).
+function stagedReferenceImageCount(userId, ids, scope = {}) {
+  return (ids || []).filter(id => { const asset = findAsset(userId, id, scope); return asset?.kind === 'image' && !asset.externalUrl; }).length;
 }
 function referenceAssetCounts(userId, ids, scope = {}) {
   const counts = { image: 0, video: 0, audio: 0 };
@@ -1722,6 +1731,7 @@ function assertReferenceCountsWithinLimits(counts, limits) {
   }
 }
 async function referenceAssetHasReadableSource(userId, asset) {
+  if (asset?.externalUrl) return true;
   if (!asset?.storageName) return false;
   const permanentFile = path.join(assetFilesDir(userId), asset.storageName);
   if (await fs.access(permanentFile).then(() => true).catch(() => false)) return true;
@@ -3004,6 +3014,7 @@ const generationRoute = createGenerationRouteHandler({
   validateReferenceAssets,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
+  stagedReferenceImageCount,
   billedReferenceVideoSeconds,
   billsReferenceVideoSeconds,
   normalizeQuoteReferenceCounts,

@@ -25,6 +25,7 @@ export function createGenerationRouteHandler({
   validateReferenceAssets,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
+  stagedReferenceImageCount = (userId, ids, scope) => referenceAssetCounts(userId, ids, scope).image,
   billedReferenceVideoSeconds = async () => 0,
   billsReferenceVideoSeconds = () => false,
   normalizeQuoteReferenceCounts,
@@ -382,7 +383,9 @@ export function createGenerationRouteHandler({
     const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;
     if (referenceVideoBilled && deferredReferences) return sendJson(res, 409, { error:'请先添加完参考视频再生成' }), true;
     const referenceVideoSeconds = referenceVideoBilled ? await billedReferenceVideoSeconds(user.id, videoRequest.modelId, referenceAssetIds, scope) : 0;
-    if (referenceCounts.image && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
+    // Deferred uploads and stored files need the reference bucket; public links do not.
+    const stagedImages = deferredReferences ? referenceCounts.image : stagedReferenceImageCount(user.id, referenceAssetIds, scope);
+    if (stagedImages && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
     const modelId = type === 'image' ? requestedImageModelId : videoRequest.modelId;
     if (!isModelEnabled(modelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
     const precheckSource = precheckSources.has(input.precheckSource) ? input.precheckSource : dramaProjectId ? 'drama' : type;
@@ -399,7 +402,7 @@ export function createGenerationRouteHandler({
     const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, referenceCounts }) : null;
     if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const provider = type === 'image' ? (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi') : routeSelection?.provider || videoRequest.provider;
-    if (type === 'video' && referenceCounts.image && !r2ReferencePublicBaseUrl) return sendJson(res, 503, { error:'图生视频参考图片暂时不可用，请稍后重试或联系支持' }), true;
+    if (type === 'video' && stagedImages && !r2ReferencePublicBaseUrl) return sendJson(res, 503, { error:'图生视频参考图片暂时不可用，请稍后重试或联系支持' }), true;
     if (!routeSelection && !providerReady(provider, type, videoRequest)) return sendJson(res, 503, { error:type === 'image' ? '图片生成服务尚未配置' : '视频生成服务尚未配置' }), true;
     const pricing = currentPricing();
     let pricingForTask = type === 'video' && videoRequest.pricing?.unit === 'second'

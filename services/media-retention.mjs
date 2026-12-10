@@ -8,6 +8,8 @@ const dayMs = 24 * 3600_000;
 export const MEDIA_RETENTION_DEFAULTS = Object.freeze({
   localCopyMs: 6 * dayMs,
   undeliveredMs: 30 * dayMs,
+  // API callers download results themselves, so API output is kept briefly.
+  apiResultMs: dayMs,
   referenceMs: dayMs,
 });
 
@@ -20,15 +22,17 @@ function timestamp(value) {
 // - Files the user uploaded came from their own computer: countdown starts at upload.
 // - Anything the platform produced starts counting once a device saved it.
 // - Output no device ever saved is kept longer, for that rare case only.
-export function cloudCopyExpiresAt(asset, { localCopyMs = MEDIA_RETENTION_DEFAULTS.localCopyMs, undeliveredMs = MEDIA_RETENTION_DEFAULTS.undeliveredMs } = {}) {
+export function cloudCopyExpiresAt(asset, { localCopyMs = MEDIA_RETENTION_DEFAULTS.localCopyMs, undeliveredMs = MEDIA_RETENTION_DEFAULTS.undeliveredMs, apiResultMs = MEDIA_RETENTION_DEFAULTS.apiResultMs } = {}) {
   if (!asset?.objectKey) return null;
+  if (asset.originDeviceId === API_DEVICE_ID) {
+    const storedAt = timestamp(asset.objectUploadedAt) ?? timestamp(asset.createdAt);
+    return storedAt === null ? null : storedAt + apiResultMs;
+  }
   const savedLocally = timestamp(asset.localReadyAt);
   if (savedLocally !== null) return savedLocally + localCopyMs;
   const uploadedAt = timestamp(asset.objectUploadedAt) ?? timestamp(asset.createdAt);
   if (uploadedAt === null) return null;
-  // API callers download results themselves; nothing waits for a device.
-  const shortLived = asset.source === 'upload' || asset.originDeviceId === API_DEVICE_ID;
-  return uploadedAt + (shortLived ? localCopyMs : undeliveredMs);
+  return uploadedAt + (asset.source === 'upload' ? localCopyMs : undeliveredMs);
 }
 
 export function createMediaRetentionService({
@@ -42,6 +46,7 @@ export function createMediaRetentionService({
   now = Date.now,
   localCopyMs = MEDIA_RETENTION_DEFAULTS.localCopyMs,
   undeliveredMs = MEDIA_RETENTION_DEFAULTS.undeliveredMs,
+  apiResultMs = MEDIA_RETENTION_DEFAULTS.apiResultMs,
   referenceMs = MEDIA_RETENTION_DEFAULTS.referenceMs,
   pageSize = 500,
   logger = console,
@@ -76,7 +81,7 @@ export function createMediaRetentionService({
       afterId = page.at(-1).id;
       for (const { userId, asset } of page) {
         result.scanned++;
-        const expiresAt = cloudCopyExpiresAt(asset, { localCopyMs, undeliveredMs });
+        const expiresAt = cloudCopyExpiresAt(asset, { localCopyMs, undeliveredMs, apiResultMs });
         const uploadedAt = timestamp(asset.objectUploadedAt) ?? timestamp(asset.createdAt);
         const due = (expiresAt !== null && expiresAt <= at) || (before !== null && uploadedAt !== null && uploadedAt < before);
         if (!due) continue;

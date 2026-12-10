@@ -54,12 +54,18 @@ function rawRequest(base, pathname, { host, headers = {} } = {}) {
 test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolation', { timeout:90_000 }, async t => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'api-platform-'));
   let upstreamSubmissions = 0;
+  const upstreamBodies = [];
   const upstream = createServer((req, res) => {
-    if (req.method === 'POST' && req.url.startsWith('/v1/images/generations')) {
+    if (req.method === 'POST' && /^\/v1\/images\/(generations|edits)/.test(req.url)) {
       upstreamSubmissions++;
-      req.resume();
-      res.writeHead(200, { 'Content-Type':'application/json' });
-      return res.end(JSON.stringify({ id:`up-${upstreamSubmissions}` }));
+      const chunks = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        upstreamBodies.push(Buffer.concat(chunks).toString('utf8'));
+        res.writeHead(200, { 'Content-Type':'application/json' });
+        res.end(JSON.stringify({ id:`up-${upstreamSubmissions}` }));
+      });
+      return;
     }
     if (req.method === 'GET' && req.url.startsWith('/v1/tasks/')) {
       res.writeHead(200, { 'Content-Type':'application/json' });
@@ -149,7 +155,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
     assert.equal(view.status, 200, pathname);
     assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
   }
-  assert.equal((await call('GET', '/styles/console.css?v=4')).status, 200);
+  assert.equal((await call('GET', '/styles/console.css?v=5')).status, 200);
   for (const pathname of ['/marketing.css', '/home.html', '/app.js', '/guguadmin.html']) assert.equal((await call('GET', pathname)).status, 404, `${pathname} is a website file`);
   for (const pathname of ['/styles/console.css', '/js/app.js', '/api-console.html']) assert.equal((await rawRequest(base, pathname, { host:`localhost:${port}` })).status, 404, `${pathname} is not served by the website`);
   assert.notEqual((await rawRequest(base, '/api/console/overview', { host:`localhost:${port}` })).status, 200, 'console APIs stay on the API host');
@@ -248,6 +254,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.equal((await fetch(`${base}/v1/images/${task.body.id}/content?index=0`)).status, 401, 'without a link token the key is still required');
   assert.equal(upstreamSubmissions, 1, 'idempotent retries never resubmit');
 
+
   const content = await call('GET', `/v1/images/${task.body.id}/content?index=0`, { bearer:secret });
   assert.ok([200, 302].includes(content.status));
   if (content.status === 302) assert.equal(content.headers.get('location'), `${upstreamBase}/result.png`);
@@ -323,6 +330,19 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const removed = await call('DELETE', `/v1/images/${task.body.id}`, { bearer:secret });
   assert.deepEqual(removed.body, { id:task.body.id, object:'image.deleted', deleted:true });
   assert.equal((await call('GET', `/v1/images/${task.body.id}`, { bearer:secret })).status, 404);
+
+  // A public reference link is passed to the provider as it is: no download,
+  // no reference storage needed (this test server has none).
+  const linkReference = 'https://example.com/assets/ref%20cat.png?sig=abc';
+  const linkedTask = await call('POST', '/v1/images/edits', { bearer:secret, body:{ model:'gpt-image-2', prompt:'改成水彩风格', image:[linkReference] } });
+  assert.equal(linkedTask.status, 200, JSON.stringify(linkedTask.body));
+  for (let attempt = 0; attempt < 60 && !upstreamBodies.some(body => body.includes('example.com')); attempt++) await new Promise(resolve => setTimeout(resolve, 250));
+  const forwarded = upstreamBodies.find(body => body.includes('example.com'));
+  assert.ok(forwarded, 'the provider received the reference');
+  assert.ok(forwarded.includes(linkReference) || forwarded.includes(JSON.stringify(linkReference).slice(1, -1)), forwarded);
+  const httpReference = await call('POST', '/v1/images/edits', { bearer:secret, body:{ model:'gpt-image-2', prompt:'猫', image:'http://example.com/a.png' } });
+  assert.equal(httpReference.status, 400);
+  assert.equal(httpReference.body.error.code, 'invalid_reference');
 });
 
 test('API platform stays paused unless explicitly enabled', { timeout:30_000 }, async t => {

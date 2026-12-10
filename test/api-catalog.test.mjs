@@ -104,9 +104,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=5'));
+  assert.ok(html.includes('/js/app.js?v=8'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=4'));
+  assert.ok(html.includes('/styles/console.css?v=5'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -122,8 +122,8 @@ test('API platform is a standalone front end with matching cache keys', async ()
     }
   }
   assert.equal(keys.get('core.js'), '3');
-  assert.equal(keys.get('docs.js'), '5');
-  assert.equal(keys.get('insights.js'), '4');
+  assert.equal(keys.get('docs.js'), '8');
+  assert.equal(keys.get('insights.js'), '5');
   assert.equal(keys.get('select.js'), '1');
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
@@ -132,12 +132,14 @@ test('API platform is a standalone front end with matching cache keys', async ()
   await assert.rejects(access(new URL('../public/api-console.html', import.meta.url)), 'the website no longer carries the API console');
 });
 
-test('cloud copies of API results follow the six-day retention', async () => {
+test('cloud copies of API results are kept for 24 hours', async () => {
   const { cloudCopyExpiresAt } = await import('../services/media-retention.mjs');
   const { API_DEVICE_ID } = await import('../repositories/api-platform.mjs');
   const uploadedAt = '2026-10-01T00:00:00.000Z';
   const day = 24 * 3600_000;
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:API_DEVICE_ID }), Date.parse(uploadedAt) + 6 * day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:API_DEVICE_ID }), Date.parse(uploadedAt) + day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:uploadedAt, originDeviceId:API_DEVICE_ID }), Date.parse(uploadedAt) + day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + 6 * day);
   assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + 30 * day);
 });
 

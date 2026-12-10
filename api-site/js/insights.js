@@ -292,7 +292,7 @@ function outputHtml(task, output) {
   const url = `/api/console/tasks/${encodeURIComponent(task.id)}/content?index=${output.index}`;
   const name = `${task.id}${task.kind === 'video' ? '' : `-${output.index + 1}`}`;
   if (!output.ready) return `<div class="output-tile is-empty"><span>${task.status === 'completed' || task.status === 'failed' ? '这一项没有生成成功，费用已退回' : '生成中'}</span></div>`;
-  if (task.expired) return '<div class="output-tile is-empty"><span>已超过 6 天保存期限</span></div>';
+  if (task.expired) return '<div class="output-tile is-empty"><span>已超过 24 小时保存期限</span></div>';
   const media = task.kind === 'video'
     ? `<video src="${url}" controls preload="metadata" playsinline></video>`
     : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="生成结果 ${output.index + 1}" loading="lazy"></a>`;
