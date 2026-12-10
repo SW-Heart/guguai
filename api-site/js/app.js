@@ -487,17 +487,13 @@ async function loadLogs({ reset = false } = {}) {
 
 // ---------------------------------------------------------------- billing
 
+const RECHARGE_AMOUNTS = [10, 100, 500, 1000, 5000];
 let selectedAmount = null;
 async function renderBilling() {
   refreshWallet();
   const presets = $('#amountPresets');
   if (!presets.children.length) {
-    let amounts = [10, 50, 100, 500];
-    try {
-      const data = await api('/api/public/credit-packages');
-      const packaged = (data.packages || []).map(item => Number(item.amount)).filter(value => Number.isInteger(value) && value >= 1 && value <= 10000);
-      if (packaged.length) amounts = packaged;
-    } catch { /* default amounts */ }
+    const amounts = RECHARGE_AMOUNTS;
     presets.innerHTML = amounts.map((amount, index) => `<button type="button" role="radio" aria-checked="${index === 0}" data-amount="${amount}"><b>¥${amount}</b><span>${formatNumber(amount * 10, 0)} 积分</span></button>`).join('');
     selectedAmount = amounts[0];
     updateRechargeButton();
