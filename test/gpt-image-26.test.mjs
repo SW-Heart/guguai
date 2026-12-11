@@ -66,6 +66,16 @@ test('GPT Image 2.6 uses flare-A with reference images and flare新 without', as
   assert.equal(task.submissionAttempts.at(-1).upstreamModel, 'gpt-image-2.6-flare-A');
 });
 
+test('GPT Image 2.6 sends square 4K edits as 4096x4096 and leaves other sizes as listed', async () => {
+  const sizes = [];
+  const wj = provider(async (url, options) => { sizes.push(JSON.parse(options.body).size); return { data:[{ url:'https://cdn.example/out.png' }] }; });
+  await wj.createImage({ prompt:'test', size:'1:1', quality:'4k' }, ['https://cdn.example/a.png']);
+  await wj.createImage({ prompt:'test', size:'1:1', quality:'4k' }, []);
+  await wj.createImage({ prompt:'test', size:'16:9', quality:'4k' }, ['https://cdn.example/a.png']);
+  await wj.createImage({ prompt:'test', size:'1:1', quality:'2k' }, ['https://cdn.example/a.png']);
+  assert.deepEqual(sizes, ['4096x4096', '3840x3840', '3840x2160', '2048x2048']);
+});
+
 test('GPT Image 2.6 retries only before connecting and never replays a lost response', async () => {
   let calls = 0;
   const retried = provider(async () => {

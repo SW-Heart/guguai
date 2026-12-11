@@ -1,4 +1,4 @@
-import { GPT_IMAGE_26_MODEL_ID, gptImage26Size, gptImage26UpstreamModel } from '../lib/gpt-image-26.mjs';
+import { GPT_IMAGE_26_MODEL_ID, gptImage26RequestSize, gptImage26UpstreamModel } from '../lib/gpt-image-26.mjs';
 import { isPreconnectFailure, transportErrorCodes, transportErrorDiagnostics } from './transport.mjs';
 
 // WJ image generation is synchronous: one POST returns the finished image URL.
@@ -17,7 +17,7 @@ export function createWjImageProvider({
   const authorization = () => `Bearer ${String(apiKey || '').trim()}`;
 
   async function createImage(task, refs = []) {
-    const size = gptImage26Size(task.size || '1:1', task.quality || '1k');
+    const size = gptImage26RequestSize(task.size || '1:1', task.quality || '1k', refs.length > 0);
     if (!size) throw Object.assign(new Error('GPT Image 2.6 不支持该画面比例或清晰度'), { provider:'wj', upstreamTerminal:true });
     const upstreamModel = gptImage26UpstreamModel(refs.length > 0);
     const payload = {
