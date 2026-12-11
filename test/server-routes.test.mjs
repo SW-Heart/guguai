@@ -151,10 +151,14 @@ test('system routes expose readiness and drain state without touching applicatio
   const res = response();
   assert.equal(await route({ method:'GET' }, res, new URL('http://localhost/healthz')), true);
   assert.equal(await route({ method:'GET' }, res, new URL('http://localhost/readyz')), true);
-  assert.equal(await route({ method:'GET' }, res, new URL('http://localhost/metrics')), true);
+  assert.equal(await route({ method:'GET', socket:{ remoteAddress:'127.0.0.1' }, headers:{} }, res, new URL('http://localhost/metrics')), true);
+  assert.equal(await route({ method:'GET', socket:{ remoteAddress:'127.0.0.1' }, headers:{ 'x-real-ip':'51.38.236.77' } }, res, new URL('http://localhost/metrics')), true);
+  assert.equal(await route({ method:'GET', socket:{ remoteAddress:'203.0.113.9' }, headers:{} }, res, new URL('http://localhost/metrics')), true);
   assert.deepEqual(calls, [
     ['json', 200, { status:'ok', uptimeSeconds:Math.round(process.uptime()) }],
     ['json', 200, { status:'ready', queue:{ pending:2 } }],
     ['text', 200, 'gugu_pending 2\n'],
+    ['text', 404, 'Not Found'],
+    ['text', 404, 'Not Found'],
   ]);
 });

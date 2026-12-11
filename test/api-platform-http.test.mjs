@@ -353,6 +353,13 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const httpReference = await call('POST', '/v1/images/edits', { bearer:secret, body:{ model:'gpt-image-2', prompt:'猫', image:'http://example.com/a.png' } });
   assert.equal(httpReference.status, 400);
   assert.equal(httpReference.body.error.code, 'invalid_reference');
+  // Links into loopback, private networks or cloud metadata are never forwarded.
+  for (const internal of ['https://127.0.0.1/x.png', 'https://169.254.169.254/x.png', 'https://[::1]/x.png', 'https://localhost/x.png', 'https://10.0.0.8/x.png', 'https://[::ffff:127.0.0.1]/x.png']) {
+    const rejected = await call('POST', '/v1/images/edits', { bearer:secret, body:{ model:'gpt-image-2', prompt:'猫', image:internal } });
+    assert.equal(rejected.status, 400, internal);
+    assert.equal(rejected.body.error.code, 'invalid_reference', internal);
+  }
+  assert.ok(!upstreamBodies.some(body => /169\.254\.169\.254|127\.0\.0\.1\/x|localhost\/x/.test(body)));
 });
 
 test('API platform stays paused unless explicitly enabled', { timeout:30_000 }, async t => {

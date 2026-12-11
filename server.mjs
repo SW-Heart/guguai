@@ -2805,6 +2805,7 @@ const systemRoute = createSystemRouteHandler({
   metricsText,
 });
 const authRoute = createAuthRouteHandler({
+  passwordSignupEnabled:process.env.PASSWORD_SIGNUP_ENABLED === '1',
   bodyJson,
   sendJson,
   clientIp,

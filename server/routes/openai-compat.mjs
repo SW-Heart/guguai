@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { normalizeImageRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
-import { decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
+import { assertPublicUrl, decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
 import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
 import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 
@@ -223,6 +223,12 @@ export function createOpenAiCompatRoute({
 
   async function ingestReferences(userId, sources, modelId) {
     const external = sources.map(item => externalReference(item, modelId));
+    await Promise.all(external.map(async (link, index) => {
+      if (!link) return;
+      const { param } = sources[index];
+      try { await assertPublicUrl(link.url); }
+      catch (error) { throw new ApiError(400, `${param}：${error.publicMessage || '素材链接必须是公开可访问的地址'}`, { code:'invalid_reference', param }); }
+    }));
     const loaded = await Promise.all(sources.map((item, index) => (external[index] ? null : loadSource(item))));
     const assets = [];
     try {

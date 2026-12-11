@@ -31,6 +31,7 @@ export function createAuthRouteHandler({
   tokenHash,
   clearSessionCookie,
   profileNicknamePattern,
+  passwordSignupEnabled = false,
 } = {}) {
   return async function handleAuthRoute(req, res, url) {
     if (url.pathname === '/api/auth/captcha' && req.method === 'GET') {
@@ -89,6 +90,8 @@ export function createAuthRouteHandler({
       return true;
     }
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
+      // New accounts are created through phone verification only.
+      if (!passwordSignupEnabled) { sendJson(res, 403, { error:'请使用手机号验证码注册' }); return true; }
       const input = await bodyJson(req);
       const username = String(input.username || '').trim().toLowerCase();
       const password = String(input.password || '');

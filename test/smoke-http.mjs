@@ -30,6 +30,7 @@ const child = spawn(process.execPath, ['server.mjs'], {
     PORT: String(port),
     NODE_ENV: 'development',
     GUGU_TEST_ALLOW_BROWSER_WORKSPACE: '1',
+    PASSWORD_SIGNUP_ENABLED: '1',
     DUOMI_API_KEY: 'smoke-key',
     YUAN_PER_CREDIT: '0.1',
     LLM_INPUT_PRICE_YUAN_PER_MILLION: '3',
