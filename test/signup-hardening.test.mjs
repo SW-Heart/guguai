@@ -84,3 +84,49 @@ test('the SMS send route reports captcha failures, blocks and sends to the alert
   await send();
   assert.deepEqual(events, [['captcha', '198.51.100.9'], ['blocked', 'global', '198.51.100.9'], ['sent', '198.51.100.9']]);
 });
+
+test('a new SMS account triggers one sign-up notification; an existing or concurrently created account does not', async () => {
+  const notified = [];
+  const accounts = new Map();
+  let nextId = 0;
+  const route = createAuthRouteHandler({
+    bodyJson:async () => ({ phone:'13800138000', code:'123456' }),
+    sendJson:() => {},
+    clientIp:() => '198.51.100.20',
+    normalizePhoneNumber:value => value,
+    smsConfig:{ configured:true },
+    smsVerifyLimiter:{ isBlocked:() => false, reset:() => {}, recordFailure:() => {} },
+    checkSmsVerifyCode:async () => ({ verified:true }),
+    findUserByPhoneNumber:phone => accounts.get(phone) || null,
+    createSmsUser:({ user }) => { if (!accounts.has(user.phoneNumber)) accounts.set(user.phoneNumber, user); return accounts.get(user.phoneNumber); },
+    hashPassword:async () => 'hash',
+    randomId:() => `user-${++nextId}`,
+    randomSecret:() => 'secret',
+    ensureUserDirs:async () => {},
+    createSession:() => 'token',
+    setSessionCookie:() => {},
+    publicUser:user => user,
+    now:() => '2026-12-11T00:00:00.000Z',
+    signupSource:() => 'desktop',
+    onUserCreated:event => notified.push(event),
+  });
+  const login = () => route({ method:'POST' }, {}, new URL('http://x/api/auth/sms/login'));
+  await login();
+  await login();
+  assert.equal(notified.length, 1);
+  assert.equal(notified[0].user.phoneNumber, '13800138000');
+  assert.equal(notified[0].source, 'desktop');
+  assert.equal(notified[0].ip, '198.51.100.20');
+
+  // Lost a race: the repository hands back the account another request created.
+  const raced = createAuthRouteHandler({ ...{
+    bodyJson:async () => ({ phone:'13900139000', code:'123456' }), sendJson:() => {}, clientIp:() => 'x', normalizePhoneNumber:v => v,
+    smsConfig:{ configured:true }, smsVerifyLimiter:{ isBlocked:() => false, reset:() => {}, recordFailure:() => {} },
+    checkSmsVerifyCode:async () => ({ verified:true }), findUserByPhoneNumber:() => null,
+    createSmsUser:() => ({ id:'someone-else', phoneNumber:'13900139000', status:'active' }),
+    hashPassword:async () => 'h', randomId:() => 'mine', randomSecret:() => 's', ensureUserDirs:async () => {},
+    createSession:() => 't', setSessionCookie:() => {}, publicUser:u => u, now:() => 'n',
+  }, onUserCreated:event => notified.push(event) });
+  await raced({ method:'POST' }, {}, new URL('http://x/api/auth/sms/login'));
+  assert.equal(notified.length, 1);
+});

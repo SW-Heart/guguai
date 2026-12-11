@@ -32,6 +32,8 @@ export function createAuthRouteHandler({
   tokenHash,
   clearSessionCookie,
   profileNicknamePattern,
+  signupSource = () => 'web',
+  onUserCreated = () => {},
   passwordSignupEnabled = false,
 } = {}) {
   return async function handleAuthRoute(req, res, url) {
@@ -87,7 +89,13 @@ export function createAuthRouteHandler({
       if (user?.status === 'disabled') { sendJson(res, 403, { error:'账号已停用，请联系管理员' }); return true; }
       if (!user) {
         const createdAt = now();
-        user = createSmsUser({ user:{ id:randomId(), username:phone, phoneNumber:phone, role:'user', status:'active', credits:0, creditBalanceMicro:0, creditHeldMicro:0, passwordHash:await hashPassword(randomSecret()), createdAt, updatedAt:createdAt } });
+        const newUserId = randomId();
+        user = createSmsUser({ user:{ id:newUserId, username:phone, phoneNumber:phone, role:'user', status:'active', credits:0, creditBalanceMicro:0, creditHeldMicro:0, passwordHash:await hashPassword(randomSecret()), createdAt, updatedAt:createdAt } });
+        // A concurrent sign-up may already have created this number's account.
+        if (user?.id === newUserId) {
+          try { onUserCreated({ user, source:signupSource(req), ip:clientIp(req) }); }
+          catch { /* Notifications must never block sign-up. */ }
+        }
       }
       if (!user) { sendJson(res, 500, { error:'创建短信账号失败，请稍后再试' }); return true; }
       await ensureUserDirs(user.id);

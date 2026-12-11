@@ -98,7 +98,7 @@ import { getNotification, listNotifications, markAllNotificationsRead, markNotif
 import { appendSystemEvent } from './lib/audit.mjs';
 import { handleClientErrorReport, installServerErrorCapture, isClientAbort, reportServerError } from './lib/error-tracker.mjs';
 import { backfillIssues, pruneErrorHistory } from './lib/error-issues.mjs';
-import { notifyGenerationFailure, notifySmsAlert } from './lib/feishu.mjs';
+import { dispatchNewUserNotification, notifyGenerationFailure, notifySmsAlert } from './lib/feishu.mjs';
 import { putSupportLogObject, supportLogMaxBytes, supportLogObjectKey, supportLogStorageReady, SUPPORT_LOG_MIME } from './lib/support-logs.mjs';
 import {
   closePaymentOrder,
@@ -2827,6 +2827,8 @@ const authRoute = createAuthRouteHandler({
   smsConfig,
   smsSendLimiter,
   smsAlerts,
+  signupSource:req => (isApiSiteRequest(req) ? 'api' : isDesktopRequest(req) ? 'desktop' : 'web'),
+  onUserCreated:dispatchNewUserNotification,
   smsVerifyLimiter,
   sendSmsVerifyCode,
   checkSmsVerifyCode,

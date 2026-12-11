@@ -50,3 +50,14 @@ test('the Feishu card summarises volume, block reasons and top clients', () => {
   assert.match(text, /198\.51\.100\.1（60）/);
   assert.match(text, /SMS_GLOBAL_HOURLY_LIMIT/);
 });
+
+test('the new-user card shows the account, sign-up channel, IP and today\'s count', () => {
+  const card = __test.newUserCard({ user:{ id:'u1', username:'13800138000', phoneNumber:'13800138000' }, source:'desktop', ip:'198.51.100.20', todayCount:3, createdAt:new Date('2026-12-11T08:00:00Z') });
+  assert.equal(card.card.header.title.content, '新用户注册');
+  const text = card.card.elements.map(element => element.text.content).join('\n');
+  assert.match(text, /账号：13800138000/);
+  assert.match(text, /手机号验证码（桌面客户端）/);
+  assert.match(text, /IP：198\.51\.100\.20/);
+  assert.match(text, /今天第 3 位新用户/);
+  assert.match(text, /2026/);
+});
