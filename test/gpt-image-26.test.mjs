@@ -53,6 +53,19 @@ test('GPT Image 2.6 sends reference images to edits as image_url entries', async
   assert.equal((await wj.createImage({ prompt:'合成', size:'4:3', quality:'2k' }, refs)).url, 'https://cdn.example/edit.png');
 });
 
+test('GPT Image 2.6 uses flare-A with reference images and flare新 without', async () => {
+  const sent = [];
+  const wj = provider(async (url, options) => { sent.push([url.split('/').at(-1), JSON.parse(options.body).model]); return { data:[{ url:'https://cdn.example/out.png' }] }; });
+  for (const generationRetryCount of [0, 1, 3]) {
+    await wj.createImage({ prompt:'test', size:'1:1', quality:'1k', generationRetryCount }, []);
+    await wj.createImage({ prompt:'test', size:'1:1', quality:'1k', generationRetryCount }, ['https://cdn.example/a.png']);
+  }
+  assert.deepEqual(sent, Array(3).fill([['generations', 'gpt-image-2.6-flare新'], ['edits', 'gpt-image-2.6-flare-A']]).flat());
+  const task = { prompt:'test', size:'1:1', quality:'1k' };
+  await assert.rejects(provider(async () => { throw Object.assign(new Error('524'), { upstreamStatus:524 }); }).createImage(task, ['https://cdn.example/a.png']));
+  assert.equal(task.submissionAttempts.at(-1).upstreamModel, 'gpt-image-2.6-flare-A');
+});
+
 test('GPT Image 2.6 retries only before connecting and never replays a lost response', async () => {
   let calls = 0;
   const retried = provider(async () => {

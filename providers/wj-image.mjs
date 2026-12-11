@@ -1,4 +1,4 @@
-import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_UPSTREAM_MODEL, gptImage26Size } from '../lib/gpt-image-26.mjs';
+import { GPT_IMAGE_26_MODEL_ID, gptImage26Size, gptImage26UpstreamModel } from '../lib/gpt-image-26.mjs';
 import { isPreconnectFailure, transportErrorCodes, transportErrorDiagnostics } from './transport.mjs';
 
 // WJ image generation is synchronous: one POST returns the finished image URL.
@@ -19,8 +19,9 @@ export function createWjImageProvider({
   async function createImage(task, refs = []) {
     const size = gptImage26Size(task.size || '1:1', task.quality || '1k');
     if (!size) throw Object.assign(new Error('GPT Image 2.6 不支持该画面比例或清晰度'), { provider:'wj', upstreamTerminal:true });
+    const upstreamModel = gptImage26UpstreamModel(refs.length > 0);
     const payload = {
-      model:GPT_IMAGE_26_UPSTREAM_MODEL, prompt:task.prompt, size, n:1, response_format:'url',
+      model:upstreamModel, prompt:task.prompt, size, n:1, response_format:'url',
       ...(refs.length ? { images:refs.slice(0, 16).map(url => ({ image_url:url })) } : {}),
     };
     const endpoint = `${baseUrl}/v1/images/${refs.length ? 'edits' : 'generations'}`;
@@ -51,13 +52,13 @@ export function createWjImageProvider({
           };
           task.submissionAttempts = [...(task.submissionAttempts || []), {
             generationAttempt:(Number(task.generationRetryCount) || 0) + 1,
-            attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry, ...diagnostics,
+            attempt, upstreamModel, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry, ...diagnostics,
           }].slice(-20);
           // A 4xx answer is the upstream declining this request (prompt, references or size), not a network fault.
           const status = Number(error.upstreamStatus);
           const rejected = status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status);
           (rejected ? console.warn : console.error)(`[image] WJ submission ${rejected ? 'rejected' : 'transport failure'}`, {
-            generationId:task.id, model:GPT_IMAGE_26_MODEL_ID, attempt, phase, safeToRetry, ...diagnostics,
+            generationId:task.id, model:GPT_IMAGE_26_MODEL_ID, upstreamModel, attempt, phase, safeToRetry, ...diagnostics,
             detail:upstreamRequestErrorDetail(error),
           });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
