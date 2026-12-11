@@ -60,3 +60,27 @@ test('a cancel that lands while references are checked stops the deferred task f
   assert.equal(tasks.get('gen-race').creditStatus, 'refunded');
   assert.equal(sent.at(-1).status, 409);
 });
+
+test('the SMS send route reports captcha failures, blocks and sends to the alert monitor', async () => {
+  const events = [];
+  const smsAlerts = { recordSent:ip => events.push(['sent', ip]), recordBlocked:(reason, ip) => events.push(['blocked', reason, ip]), recordCaptchaFailure:ip => events.push(['captcha', ip]) };
+  let captchaOk = false, blockedReason = '';
+  const route = createAuthRouteHandler({
+    bodyJson:async () => ({ phone:'13800138000', captchaId:'c', captchaCode:'x' }),
+    sendJson:() => {},
+    clientIp:() => '198.51.100.9',
+    normalizePhoneNumber:value => value,
+    captchaStore:{ verify:() => ({ ok:captchaOk }) },
+    smsConfig:{ configured:true, intervalSeconds:60, validTimeSeconds:300 },
+    smsSendLimiter:{ check:() => (blockedReason ? { remainingMs:1000, reason:blockedReason } : { remainingMs:0, reason:'' }), record:() => {} },
+    sendSmsVerifyCode:async () => {},
+    smsAlerts,
+  });
+  const send = () => route({ method:'POST' }, {}, new URL('http://x/api/auth/sms/send'));
+  await send();
+  captchaOk = true; blockedReason = 'global';
+  await send();
+  blockedReason = '';
+  await send();
+  assert.deepEqual(events, [['captcha', '198.51.100.9'], ['blocked', 'global', '198.51.100.9'], ['sent', '198.51.100.9']]);
+});

@@ -6,6 +6,7 @@ export function createAuthRouteHandler({
   captchaStore,
   smsConfig,
   smsSendLimiter,
+  smsAlerts = { recordSent() {}, recordBlocked() {}, recordCaptchaFailure() {} },
   smsVerifyLimiter,
   sendSmsVerifyCode,
   checkSmsVerifyCode,
@@ -43,10 +44,11 @@ export function createAuthRouteHandler({
       const phone = normalizePhoneNumber(input.phone);
       if (!phone) { sendJson(res, 400, { error:'请输入正确的手机号' }); return true; }
       const captcha = captchaStore.verify(input.captchaId, input.captchaCode, clientIp(req));
-      if (!captcha.ok) { sendJson(res, 400, { error:'人机验证失败，请刷新验证码后重试' }); return true; }
+      if (!captcha.ok) { smsAlerts.recordCaptchaFailure(clientIp(req)); sendJson(res, 400, { error:'人机验证失败，请刷新验证码后重试' }); return true; }
       if (!smsConfig.configured) { sendJson(res, 503, { error:'短信登录服务尚未配置' }); return true; }
       const limit = smsSendLimiter.check(req, phone);
       if (limit.remainingMs > 0) {
+        smsAlerts.recordBlocked(limit.reason, clientIp(req));
         const seconds = Math.ceil(limit.remainingMs / 1000);
         const error = limit.reason === 'cooldown' ? `请 ${seconds} 秒后再试`
           : limit.reason === 'phone' ? '该手机号今天获取验证码次数过多，请明天再试'
@@ -57,6 +59,7 @@ export function createAuthRouteHandler({
       try {
         await sendSmsVerifyCode({ phone, config:smsConfig });
         smsSendLimiter.record(req, phone);
+        smsAlerts.recordSent(clientIp(req));
         sendJson(res, 200, { ok:true, cooldownSeconds:smsConfig.intervalSeconds, expiresIn:smsConfig.validTimeSeconds });
       } catch (error) {
         sendJson(res, error.statusCode || 502, { error:error.publicMessage || '短信服务暂时不可用，请稍后再试' });

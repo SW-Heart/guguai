@@ -83,6 +83,7 @@ import { createApiConsoleRoute } from './server/routes/api-console.mjs';
 import { createApiPlatformRepository, API_LOG_RETENTION_DAYS } from './repositories/api-platform.mjs';
 import { buildApiModelCatalog } from './lib/api-catalog.mjs';
 import { handleAdminRequest } from './lib/admin-api.mjs';
+import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
 import { currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
@@ -97,7 +98,7 @@ import { getNotification, listNotifications, markAllNotificationsRead, markNotif
 import { appendSystemEvent } from './lib/audit.mjs';
 import { handleClientErrorReport, installServerErrorCapture, isClientAbort, reportServerError } from './lib/error-tracker.mjs';
 import { backfillIssues, pruneErrorHistory } from './lib/error-issues.mjs';
-import { notifyGenerationFailure } from './lib/feishu.mjs';
+import { notifyGenerationFailure, notifySmsAlert } from './lib/feishu.mjs';
 import { putSupportLogObject, supportLogMaxBytes, supportLogObjectKey, supportLogStorageReady, SUPPORT_LOG_MIME } from './lib/support-logs.mjs';
 import {
   closePaymentOrder,
@@ -283,11 +284,15 @@ const loginLimiter = createLoginAttemptLimiter({ maxAttempts: 8, windowMs: 15 * 
 const smsConfig = smsConfigFromEnv();
 const captchaStore = createCaptchaStore();
 const positiveIntEnv = (name, fallback) => { const value = Number(process.env[name]); return Number.isSafeInteger(value) && value > 0 ? value : fallback; };
+const smsAlerts = createSmsAlertMonitor({
+  notify: alert => notifySmsAlert(alert),
+  sendThreshold: positiveIntEnv('SMS_ALERT_HOURLY_THRESHOLD', 30),
+});
 const smsSendLimiter = createSmsSendLimiter({
   intervalMs: smsConfig.intervalSeconds * 1000,
   phoneDailyLimit: positiveIntEnv('SMS_PHONE_DAILY_LIMIT', 10),
   ipHourlyLimit: positiveIntEnv('SMS_IP_HOURLY_LIMIT', 20),
-  globalHourlyLimit: positiveIntEnv('SMS_GLOBAL_HOURLY_LIMIT', 600),
+  globalHourlyLimit: positiveIntEnv('SMS_GLOBAL_HOURLY_LIMIT', 100),
 });
 const smsVerifyLimiter = createLoginAttemptLimiter({ maxAttempts: 6, windowMs: 15 * 60_000 });
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -2821,6 +2826,7 @@ const authRoute = createAuthRouteHandler({
   captchaStore,
   smsConfig,
   smsSendLimiter,
+  smsAlerts,
   smsVerifyLimiter,
   sendSmsVerifyCode,
   checkSmsVerifyCode,
