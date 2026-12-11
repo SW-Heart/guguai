@@ -67,3 +67,17 @@ test('profile preferences merge without touching nickname or password', () => {
   assert.equal(updated.passwordHash, 'scrypt:x:y');
   assert.equal(updateUserProfile(user.id, { nickname: '偏好用户' }).preferences.autoPromptRepair, false);
 });
+
+test('a nickname can never look like a phone number, so it cannot squat a future SMS account', () => {
+  const squatter = makeUser('squatter_account');
+  insertUser(squatter);
+  for (const nickname of ['13800138000', '138-0013-8000', '138_0013_8000', '12']) {
+    assert.throws(
+      () => updateUserProfile(squatter.id, { nickname }),
+      error => error.statusCode === 400 && error.message === '昵称不能只包含数字',
+      nickname,
+    );
+  }
+  updateUserProfile(squatter.id, { nickname: '用户138' });
+  assert.equal(findUserByLogin('用户138').id, squatter.id);
+});

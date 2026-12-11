@@ -96,6 +96,9 @@ export function createAccountRepository({ sql, tx, parseUserRow } = {}) {
       const current = findUserById(userId);
       if (!current) return null;
       const nextNickname = nickname === undefined ? (current.nickname || null) : (String(nickname || '').trim() || null);
+      if (nickname !== undefined && nextNickname && /^[\d_-]+$/.test(nextNickname)) {
+        throw Object.assign(new Error('昵称不能只包含数字'), { statusCode: 400 });
+      }
       if (nextNickname && loginNameTaken(nextNickname, { excludeUserId: userId })) {
         throw Object.assign(new Error('昵称已被占用'), { statusCode: 409 });
       }

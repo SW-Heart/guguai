@@ -8,7 +8,12 @@ import { createWechatOrder, queryWechatOrder, wechatOrderForUser, handleWechatNo
 
 const redemptionLimiter = createLoginAttemptLimiter({ maxAttempts:10, windowMs:10 * 60_000 });
 
+// Refunds return cash against the account's whole balance, so they are handled
+// by support rather than requested directly.
+const REFUND_CONTACT_MESSAGE = '如需退款，请联系客服处理';
+
 export function createAccountRouteHandler({
+  selfServiceRefundEnabled = false,
   bodyForm,
   bodyJson,
   sendJson,
@@ -138,6 +143,7 @@ export function createAccountRouteHandler({
       const user = requireUser(req, res);
       if (!user) return true;
       const [, id, action] = wechatMatch;
+      if (action === 'refunds' && !selfServiceRefundEnabled) { sendJson(res, 403, { error:REFUND_CONTACT_MESSAGE }); return true; }
       const result = action === 'query' ? await queryWechatOrder(user.id, id)
         : action === 'refunds' ? await refundWechatOrder(user.id, id, await bodyJson(req))
         : { order: wechatOrderForUser(user.id, id) };
@@ -171,6 +177,7 @@ export function createAccountRouteHandler({
       const [, outTradeNo, action] = alipayOrderActionMatch;
       if (action === 'query') { sendJson(res, 200, await queryPaymentOrder(user.id, outTradeNo)); return true; }
       if (action === 'close') { sendJson(res, 200, await closePaymentOrder(user.id, outTradeNo)); return true; }
+      if (!selfServiceRefundEnabled) { sendJson(res, 403, { error:REFUND_CONTACT_MESSAGE }); return true; }
       sendJson(res, 200, await refundPaymentOrder(user.id, outTradeNo, await bodyJson(req)));
       return true;
     }

@@ -282,7 +282,13 @@ const r2ReferenceImageCleanupTimers = new Map();
 const loginLimiter = createLoginAttemptLimiter({ maxAttempts: 8, windowMs: 15 * 60_000 });
 const smsConfig = smsConfigFromEnv();
 const captchaStore = createCaptchaStore();
-const smsSendLimiter = createSmsSendLimiter({ intervalMs: smsConfig.intervalSeconds * 1000 });
+const positiveIntEnv = (name, fallback) => { const value = Number(process.env[name]); return Number.isSafeInteger(value) && value > 0 ? value : fallback; };
+const smsSendLimiter = createSmsSendLimiter({
+  intervalMs: smsConfig.intervalSeconds * 1000,
+  phoneDailyLimit: positiveIntEnv('SMS_PHONE_DAILY_LIMIT', 10),
+  ipHourlyLimit: positiveIntEnv('SMS_IP_HOURLY_LIMIT', 20),
+  globalHourlyLimit: positiveIntEnv('SMS_GLOBAL_HOURLY_LIMIT', 600),
+});
 const smsVerifyLimiter = createLoginAttemptLimiter({ maxAttempts: 6, windowMs: 15 * 60_000 });
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
 const videoTypes = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
@@ -2585,9 +2591,11 @@ async function runGenerationJob(job) {
     task = findGeneration(job.userId, job.generationId);
     if (task) {
       generationJobGuards.set(task.id, { id:job.id, owner:generationJobOwner, leaseToken:job.leaseToken });
+      // A refunded task is never run again, whatever its stored status says.
       if (!(job.kind === 'refund_reconcile'
         ? task.status !== 'failed' || task.creditStatus !== 'refund_failed'
-        : (['completed', 'failed'].includes(task.status) && !task.archivePending))) {
+        : ((['completed', 'failed'].includes(task.status) && !task.archivePending)
+          || (task.creditStatus === 'refunded' && task.status !== 'completed')))) {
         await generationAttemptContext.run(task, () => processGenerationTask(job.userId, task, job.kind));
       }
     }
@@ -2840,6 +2848,7 @@ const authRoute = createAuthRouteHandler({
   profileNicknamePattern,
 });
 const accountRoute = createAccountRouteHandler({
+  selfServiceRefundEnabled:process.env.PAYMENT_SELF_REFUND_ENABLED === '1',
   bodyForm,
   bodyJson,
   sendJson,
@@ -2979,6 +2988,7 @@ const filesRoute = createFilesRouteHandler({
 });
 const videoUpscale = createVideoUpscaleService({
   provider: aliyunVsrProvider,
+  probeSource: key => probeVideo(aliyunVsrProvider.presignedObjectUrl(key)),
   findGeneration,
   saveGeneration,
   enqueueGenerationJob: job => { enqueueGenerationJob(job); drainGenerationJobs(); },

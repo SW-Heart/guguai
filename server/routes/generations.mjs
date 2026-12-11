@@ -203,6 +203,11 @@ export function createGenerationRouteHandler({
       const first = tasks[0];
       if (tasks.some(task => task.type !== first.type || task.requestId !== first.requestId)) return sendJson(res, 400, { error:'待启动生成任务不属于同一批次' }), true;
       const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, first.referenceLimits, { scope });
+      // A cancel may have landed while the references were checked: start
+      // only from the stored state, read again after the last await.
+      const current = taskIds.map(id => findGeneration(user.id, id, scope));
+      if (current.some(task => !task || !task.awaitingReferences || task.status !== 'queued' || ['refunded', 'refund_failed'].includes(task.creditStatus))) return sendJson(res, 409, { error:'生成任务已启动或不再等待素材' }), true;
+      tasks.splice(0, tasks.length, ...current);
       const actualCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
       const expectedCounts = normalizeQuoteReferenceCounts(first.expectedReferenceCounts);
       if (['image','video','audio'].some(kind => actualCounts[kind] !== expectedCounts[kind])) return sendJson(res, 409, { error:'上传后的素材类型或数量与扣费时不一致，请重新生成' }), true;
@@ -222,8 +227,13 @@ export function createGenerationRouteHandler({
       const taskIds = [...new Set((Array.isArray(input.taskIds) ? input.taskIds : []).map(safeId).filter(Boolean))];
       if (!taskIds.length || taskIds.length > 10) return sendJson(res, 400, { error:'待取消生成任务无效' }), true;
       const tasks = taskIds.map(id => findGeneration(user.id, id, scope)).filter(task => task?.awaitingReferences && task.status === 'queued');
+      // Claim every task before the first await so a concurrent complete
+      // can no longer start what is being refunded.
       for (const task of tasks) {
         task.awaitingReferences = false;
+        saveGeneration(user.id, task);
+      }
+      for (const task of tasks) {
         await failGeneration(user.id, task, new Error(String(input.error || '素材准备失败').slice(0, 300)));
         task.finishedAt = now();
         saveGeneration(user.id, task);

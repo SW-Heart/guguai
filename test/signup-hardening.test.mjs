@@ -27,3 +27,36 @@ test('password sign-up is closed unless explicitly enabled', async () => {
   assert.equal(await closed({ method:'POST' }, {}, new URL('http://x/api/auth/register')), true);
   assert.deepEqual(sent.pop(), [403, { error:'请使用手机号验证码注册' }]);
 });
+
+test('a cancel that lands while references are checked stops the deferred task from starting', async () => {
+  const { createGenerationRouteHandler } = await import('../server/routes/generations.mjs');
+  const tasks = new Map([['gen-race', { id:'gen-race', type:'image', requestId:'req-race', status:'queued', awaitingReferences:true, creditStatus:'charged', expectedReferenceCounts:{ image:1, video:0, audio:0 }, referenceLimits:{} }]]);
+  const clone = value => value && JSON.parse(JSON.stringify(value));
+  const jobs = [];
+  const sent = [];
+  let route;
+  const bodies = { complete:{ taskIds:['gen-race'], referenceAssetIds:['asset-1'] }, cancel:{ taskIds:['gen-race'] } };
+  route = createGenerationRouteHandler({
+    bodyJson:async req => req.body,
+    sendJson:(_res, status, body) => sent.push({ status, body }),
+    requireUser:() => ({ id:'user-1' }),
+    requireDesktopWorkspaceScope:() => ({ deviceId:'d', workspaceId:'w' }),
+    findGeneration:(_userId, id) => clone(tasks.get(id)),
+    saveGeneration:(_userId, task) => tasks.set(task.id, clone(task)),
+    safeId:value => String(value || '').replace(/[^\w-]/g, ''),
+    // The user cancels while the references are still being checked.
+    validateReferenceAssets:async ids => { await route({ method:'POST', body:bodies.cancel }, {}, new URL('http://x/api/generations/references/cancel')); return ids; },
+    referenceAssetCounts:() => ({ image:1, video:0, audio:0 }),
+    normalizeQuoteReferenceCounts:counts => counts,
+    enqueueGenerationJob:job => jobs.push(job),
+    failGeneration:async (_userId, task) => { task.status = 'failed'; task.creditStatus = 'refunded'; },
+    publicGeneration:task => ({ id:task.id, status:task.status }),
+    walletOf:() => ({ balance:0 }),
+    now:() => '2026-12-11T00:00:00.000Z',
+  });
+  await route({ method:'POST', body:bodies.complete }, {}, new URL('http://x/api/generations/references/complete'));
+  assert.equal(jobs.length, 0);
+  assert.equal(tasks.get('gen-race').status, 'failed');
+  assert.equal(tasks.get('gen-race').creditStatus, 'refunded');
+  assert.equal(sent.at(-1).status, 409);
+});

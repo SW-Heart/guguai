@@ -19,6 +19,7 @@ function httpError(statusCode, message, extra = {}) {
 }
 
 export function createVideoUpscaleService({
+  probeSource = null,
   provider,
   findGeneration,
   saveGeneration,
@@ -139,6 +140,23 @@ export function createVideoUpscaleService({
     const uploaded = await provider.headSource(task.upscale.sourceKey);
     if (!uploaded?.size) throw httpError(409, '视频还没有上传完成，请重试');
     if (uploaded.size > VIDEO_UPSCALE_LIMITS.maxBytes) throw httpError(409, '视频文件超过 1GB，暂不支持放大');
+    // The price was set from the chosen work; the uploaded file is what gets
+    // processed, so it must not be longer or larger than what was charged.
+    if (!probeSource) throw httpError(503, '高清放大暂时不可用，请稍后重试');
+    let probed;
+    try { probed = await probeSource(task.upscale.sourceKey); } catch { throw httpError(409, '无法读取上传的视频，请重新上传'); }
+    const billedSeconds = Number(task.duration) || 0;
+    const sourcePixels = (Number(task.upscale.sourceWidth) || 0) * (Number(task.upscale.sourceHeight) || 0);
+    if (!Number.isFinite(probed?.durationSeconds) || probed.durationSeconds > billedSeconds + 1
+      || !(probed.width > 0 && probed.height > 0) || probed.width * probed.height > sourcePixels * 1.05) {
+      throw httpError(409, '上传的视频与所选作品不一致，请重新上传');
+    }
+    // A cancel or upload expiry may have refunded the task during the awaits.
+    const current = findGeneration(user.id, task.id, scope);
+    if (!current || !current.awaitingReferences || current.status !== 'queued' || ['refunded', 'refund_failed'].includes(current.creditStatus)) {
+      return { task:publicGeneration(current || task), balance:walletOf(user.id).balance };
+    }
+    Object.assign(task, current);
     task.upscale = { ...task.upscale, sourceBytes:uploaded.size, uploadedAt:now() };
     task.awaitingReferences = false;
     task.progressStage = 'submitting';
@@ -156,6 +174,7 @@ export function createVideoUpscaleService({
 
   async function expireUpload(userId, task) {
     task.awaitingReferences = false;
+    saveGeneration(userId, task);
     await failGeneration(userId, task, new Error('视频上传未完成，请重新发起高清放大'));
     task.finishedAt = now();
     saveGeneration(userId, task);

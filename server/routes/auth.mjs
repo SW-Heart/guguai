@@ -45,9 +45,13 @@ export function createAuthRouteHandler({
       const captcha = captchaStore.verify(input.captchaId, input.captchaCode, clientIp(req));
       if (!captcha.ok) { sendJson(res, 400, { error:'人机验证失败，请刷新验证码后重试' }); return true; }
       if (!smsConfig.configured) { sendJson(res, 503, { error:'短信登录服务尚未配置' }); return true; }
-      const remainingMs = smsSendLimiter.remainingMs(req, phone);
-      if (remainingMs > 0) {
-        sendJson(res, 429, { error:`请 ${Math.ceil(remainingMs / 1000)} 秒后再试`, cooldownSeconds:Math.ceil(remainingMs / 1000) });
+      const limit = smsSendLimiter.check(req, phone);
+      if (limit.remainingMs > 0) {
+        const seconds = Math.ceil(limit.remainingMs / 1000);
+        const error = limit.reason === 'cooldown' ? `请 ${seconds} 秒后再试`
+          : limit.reason === 'phone' ? '该手机号今天获取验证码次数过多，请明天再试'
+            : '获取验证码过于频繁，请稍后再试';
+        sendJson(res, 429, { error, cooldownSeconds:seconds });
         return true;
       }
       try {
@@ -147,6 +151,8 @@ export function createAuthRouteHandler({
         if (input.nickname !== null && typeof input.nickname !== 'string') { sendJson(res, 400, { error:'昵称格式不正确' }); return true; }
         nickname = input.nickname === null ? '' : input.nickname.trim();
         if (nickname && !profileNicknamePattern.test(nickname)) { sendJson(res, 400, { error:'昵称需为 2–24 位中文、字母、数字、下划线或短横线' }); return true; }
+        // Phone numbers are login names: a nickname must never look like one.
+        if (nickname && /^[\d_-]+$/.test(nickname)) { sendJson(res, 400, { error:'昵称不能只包含数字' }); return true; }
       }
       let passwordHash;
       if (hasPassword) {

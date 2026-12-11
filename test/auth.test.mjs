@@ -70,17 +70,47 @@ test('login limiter enforces thresholds and a hard entry bound', () => {
 });
 
 test('captcha challenges are single-use and bound to the client IP', () => {
-  const store = createCaptchaStore({ ttlMs: 1000 });
+  const store = createCaptchaStore({ ttlMs: 1000, generateCode: () => 'K7MPX' });
   const challenge = store.issue('192.0.2.10', 100);
-  assert.match(challenge.image, /^data:image\/svg\+xml;base64,/);
-  const svg = Buffer.from(challenge.image.split(',')[1], 'base64').toString('utf8');
-  const answer = [...svg.matchAll(/<text[^>]*>([^<])<\/text>/g)].map(match => match[1]).join('');
-  assert.equal(answer.length, 5);
+  assert.match(challenge.image, /^data:image\/png;base64,/);
+  const png = Buffer.from(challenge.image.split(',')[1], 'base64');
+  assert.equal(png.subarray(1, 4).toString('latin1'), 'PNG');
+  // The answer must only exist as pixels, never as readable text.
+  assert.ok(!png.toString('latin1').includes('K7MPX'));
+  const answer = 'k7mpx';
   assert.equal(store.verify(challenge.challengeId, answer, '192.0.2.11', 100).ok, false);
   assert.equal(store.verify(challenge.challengeId, answer, '192.0.2.10', 100).ok, true);
   assert.equal(store.verify(challenge.challengeId, answer, '192.0.2.10', 100).ok, false);
   const expired = store.issue('192.0.2.10', 100);
   assert.equal(store.verify(expired.challengeId, answer, '192.0.2.10', 1101).ok, false);
+});
+
+test('SMS sends are capped per number, per client and site-wide regardless of IP or number rotation', () => {
+  const req = ip => ({ socket: { remoteAddress: ip }, headers: {} });
+  const perPhone = createSmsSendLimiter({ intervalMs: 60_000, phoneDailyLimit: 3, ipHourlyLimit: 100, globalHourlyLimit: 100 });
+  let at = 1_000_000;
+  for (let index = 0; index < 3; index++) {
+    // Rotating IPs does not reset the per-number cooldown or daily cap.
+    assert.equal(perPhone.check(req(`198.51.100.${index}`), '13800138000', at).remainingMs, 0);
+    perPhone.record(req(`198.51.100.${index}`), '13800138000', at);
+    assert.equal(perPhone.check(req('198.51.100.99'), '13800138000', at + 1000).reason, 'cooldown');
+    at += 61_000;
+  }
+  assert.equal(perPhone.check(req('198.51.100.50'), '13800138000', at).reason, 'phone');
+  assert.equal(perPhone.check(req('198.51.100.50'), '13800138000', at + 24 * 3600_000).remainingMs, 0);
+
+  const perIp = createSmsSendLimiter({ intervalMs: 60_000, phoneDailyLimit: 10, ipHourlyLimit: 2, globalHourlyLimit: 100 });
+  perIp.record(req('203.0.113.7'), '13800000001', 0);
+  perIp.record(req('203.0.113.7'), '13800000002', 1);
+  // Rotating numbers does not get around the per-client cap.
+  assert.equal(perIp.check(req('203.0.113.7'), '13800000003', 2).reason, 'ip');
+  assert.equal(perIp.check(req('203.0.113.8'), '13800000003', 2).remainingMs, 0);
+
+  const site = createSmsSendLimiter({ intervalMs: 60_000, phoneDailyLimit: 10, ipHourlyLimit: 10, globalHourlyLimit: 2 });
+  site.record(req('203.0.113.1'), '13800000001', 0);
+  site.record(req('203.0.113.2'), '13800000002', 1);
+  assert.equal(site.check(req('203.0.113.3'), '13800000003', 2).reason, 'global');
+  assert.equal(site.check(req('203.0.113.3'), '13800000003', 3600_001).remainingMs, 0);
 });
 
 test('phone normalization accepts mainland formats and SMS send limiter has a cooldown', () => {

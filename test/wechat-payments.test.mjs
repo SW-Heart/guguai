@@ -285,3 +285,22 @@ test('custom input takes precedence, clearing it restores preset, and invalid in
   assert.equal(valid('1'), true);
   assert.equal(valid('10000'), true);
 });
+
+test('refunds cannot be requested directly unless self-service refunds are enabled', async () => {
+  for (const [enabled, expected] of [[false, 403], [true, 'handled']]) {
+    const sent = [];
+    const route = createAccountRouteHandler({
+      selfServiceRefundEnabled: enabled,
+      requireUser: () => ({ id: 'wx-user' }),
+      bodyJson: async () => { throw Object.assign(new Error('handled'), { statusCode: 499 }); },
+      sendJson: (_res, status, body) => sent.push([status, body]),
+    });
+    for (const path of ['/api/payments/wechat/orders/WX123/refunds', '/api/payments/alipay/orders/GUGU123/refunds']) {
+      if (enabled) await assert.rejects(route({ method: 'POST' }, {}, new URL(`https://example.com${path}`)), /handled/);
+      else {
+        assert.equal(await route({ method: 'POST' }, {}, new URL(`https://example.com${path}`)), true);
+        assert.deepEqual(sent.pop(), [403, { error: '如需退款，请联系客服处理' }]);
+      }
+    }
+  }
+});

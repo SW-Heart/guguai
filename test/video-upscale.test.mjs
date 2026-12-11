@@ -135,12 +135,13 @@ test('the source sweeper deletes only objects older than the retention window', 
   assert.deepEqual(deleted, ['/video-upscale/u/old.mp4']);
 });
 
-function serviceHarness({ source = {}, head = { size:2_000_000 }, balance = 100 } = {}) {
+function serviceHarness({ source = {}, head = { size:2_000_000 }, balance = 100, probe = async () => ({ durationSeconds:5.02, width:1280, height:720 }) } = {}) {
   const tasks = new Map([['src-1', { id:'src-1', type:'video', status:'completed', assetId:'asset-1', prompt:'城市夜景', aspectRatio:'16:9', duration:5, ...source }]]);
   const charges = [];
   const jobs = [];
   const failures = [];
   const service = createVideoUpscaleService({
+    probeSource:key => probe(key, tasks),
     provider:{
       configured:true,
       sourceKey:(userId, taskId) => `video-upscale/${userId}/${taskId}.mp4`,
@@ -222,6 +223,37 @@ test('completing an upload checks the stored object before starting the job', as
   assert.equal(result.task.awaitingReferences, false);
   assert.deepEqual(ready.jobs, [{ userId:'user-1', generationId:'req-upscale-5' }]);
   assert.equal(ready.tasks.get('req-upscale-5').upscale.sourceBytes, 2_000_000);
+});
+
+test('the uploaded file must match what was charged: longer or larger videos are refused', async () => {
+  const longer = serviceHarness({ probe:async () => ({ durationSeconds:120, width:1280, height:720 }) });
+  await longer.service.create({ user, scope, input:{ ...input, requestId:'req-upscale-long' } });
+  await assert.rejects(longer.service.complete({ user, scope, input:{ taskId:'req-upscale-long' } }), /与所选作品不一致/);
+  assert.equal(longer.jobs.length, 0);
+  assert.equal(longer.tasks.get('req-upscale-long').awaitingReferences, true);
+
+  const larger = serviceHarness({ probe:async () => ({ durationSeconds:5, width:3840, height:2160 }) });
+  await larger.service.create({ user, scope, input:{ ...input, requestId:'req-upscale-big' } });
+  await assert.rejects(larger.service.complete({ user, scope, input:{ taskId:'req-upscale-big' } }), /与所选作品不一致/);
+  assert.equal(larger.jobs.length, 0);
+
+  const unreadable = serviceHarness({ probe:async () => { throw new Error('moov atom not found'); } });
+  await unreadable.service.create({ user, scope, input:{ ...input, requestId:'req-upscale-bad' } });
+  await assert.rejects(unreadable.service.complete({ user, scope, input:{ taskId:'req-upscale-bad' } }), /无法读取上传的视频/);
+  assert.equal(unreadable.jobs.length, 0);
+});
+
+test('a task refunded while the upload is being checked is never started', async () => {
+  const harness = serviceHarness({ probe:async (_key, tasks) => {
+    // Upload expiry refunds the task while the probe is still running.
+    const stored = tasks.get('req-upscale-race');
+    tasks.set('req-upscale-race', { ...stored, awaitingReferences:false, status:'failed', creditStatus:'refunded' });
+    return { durationSeconds:5, width:1280, height:720 };
+  } });
+  await harness.service.create({ user, scope, input:{ ...input, requestId:'req-upscale-race' } });
+  const result = await harness.service.complete({ user, scope, input:{ taskId:'req-upscale-race' } });
+  assert.equal(result.task.status, 'failed');
+  assert.equal(harness.jobs.length, 0);
 });
 
 test('abandoned uploads expire and are refunded through the shared failure path', async () => {

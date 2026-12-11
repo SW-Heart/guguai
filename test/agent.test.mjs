@@ -1440,3 +1440,24 @@ test('resource shortages reported as api_error also enable bounded busy retries'
  const gateway=createAgentGateway({config,fetchImpl:async()=>new Response(`data: ${JSON.stringify(payload)}\n\ndata: [DONE]\n\n`,{headers:{'content-type':'text/event-stream'}})});
  const result=await gateway.complete({model:'m',messages:[]});assert.equal(result.upstreamError.retryable,true);assert.equal(result.upstreamError.code,'service_busy');assert.doesNotMatch(JSON.stringify(result),/private request details/);
 });
+
+test('stopping a reply mid-stream charges the prompt and the streamed text instead of releasing the hold',async()=>{
+ const f=fixture();f.repo.enqueue(f.session,{clientId:'stop-mid',text:'写一段很长的介绍'});
+ const settled=[];let reconciled=0;
+ const billing={rates:llmRatesFromEnv(),reserve:async()=>({}),release:async()=>({}),reconcile:async()=>{reconciled++;return {};},settle:async(_userId,_id,result,metadata)=>{settled.push({result,metadata});return {};}};
+ let runtime;
+ const gateway={config:{model:'test-model',maxTokens:1000},contextWindow:async()=>384000,complete:async({onDelta,signal})=>{
+  onDelta('这是已经生成并展示给用户的一段回复内容。');
+  setTimeout(()=>runtime.interrupt(f.session.id),0);
+  await new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(new Error('回复中途断开'),{billingReconcileRequired:true,retryableReply:true}))));
+ }};
+ runtime=createAgentRuntime({repository:f.repo,gateway,tools:{definitions:()=>[],images:async()=>[],get:()=>({}),execute:async()=>({ok:true})},skills:{search:async()=>[]},billing,waitForRetry:async()=>{}});
+ try{
+  await runtime.kick(f.session.id);
+  assert.equal(reconciled,0);
+  assert.equal(settled.length,1);
+  assert.ok(settled[0].result.usage.inputTokens>0);
+  assert.ok(settled[0].result.usage.outputTokens>0);
+  assert.equal(settled[0].metadata.estimatedUsage,true);
+ }finally{await runtime.stop();f.db.close();}
+});
