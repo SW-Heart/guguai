@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=9">
+  <link rel="stylesheet" href="/styles/console.css?v=10">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -79,6 +79,20 @@
     <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台概览"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
     <div class="top-actions">
       <a class="balance-pill" href="/billing" data-route="/billing" title="充值"><i data-icon="wallet"></i><b id="headerBalance">—</b><span>积分</span></a>
+      <div class="notice-center">
+        <button class="notice-button" type="button" id="noticeButton" aria-label="消息通知" aria-haspopup="dialog" aria-expanded="false" aria-controls="noticePanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><b class="notice-badge" id="noticeBadge" aria-hidden="true" hidden>0</b></button>
+        <section class="notice-panel" id="noticePanel" aria-labelledby="noticePanelTitle" hidden>
+          <div class="notice-panel-head">
+            <div class="notice-panel-title"><h2 id="noticePanelTitle">消息通知</h2><span id="noticeSummary" aria-live="polite"></span></div>
+            <button class="notice-read-all" type="button" id="noticeReadAll" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg>全部已读</button>
+          </div>
+          <div class="segmented full notice-filter" id="noticeFilter" aria-label="消息筛选">
+            <button type="button" data-notice-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-notice-filter="unread" aria-pressed="false">未读<em id="noticeUnreadTabCount"></em></button>
+          </div>
+          <div class="notice-list" id="noticeList"></div>
+        </section>
+      </div>
       <div class="account-menu">
         <button class="account-button" type="button" id="accountButton" aria-haspopup="menu" aria-expanded="false" aria-controls="accountPopover">
           <span class="avatar" id="accountAvatar" aria-hidden="true"></span><span class="account-name" id="accountName"></span><i data-icon="chevronDown"></i>
@@ -375,6 +389,25 @@
     <div class="model-dialog-body" id="modelDialogBody"></div>
   </dialog>
 
+  <dialog class="console-dialog notice-dialog" id="noticeDialog" aria-labelledby="noticeDialogTitle" aria-describedby="noticeDialogBody">
+    <header class="notice-dialog-head">
+      <span class="notice-dialog-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span>
+      <div class="notice-dialog-heading">
+        <h2 id="noticeDialogTitle">消息通知</h2>
+        <p class="notice-dialog-meta"><time id="noticeDialogTime"></time><span id="noticeDialogStep" hidden></span></p>
+      </div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="关闭消息"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </header>
+    <div class="notice-dialog-body" id="noticeDialogBody" tabindex="-1" autofocus></div>
+    <footer class="notice-dialog-foot">
+      <span class="notice-dialog-dots" id="noticeDialogDots" aria-hidden="true" hidden></span>
+      <div class="notice-dialog-actions">
+        <button class="secondary-button" type="button" id="noticeDialogLater" hidden>稍后再看</button>
+        <button class="primary-button" type="button" id="noticeDialogDone">知道了</button>
+      </div>
+    </footer>
+  </dialog>
+
   <dialog class="console-dialog pay-dialog" id="payDialog" aria-labelledby="payTitle" data-state="pending">
     <button class="icon-button dialog-close" type="button" data-action="close-dialog" aria-label="关闭"><i data-icon="x"></i></button>
     <div class="pay-pending">
@@ -396,6 +429,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=12"></script>
+  <script type="module" src="/js/app.js?v=13"></script>
 </body>
 </html>

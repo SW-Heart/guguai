@@ -269,6 +269,13 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const redeem = await call('POST', '/api/credits/redeem', { body:{ code:'UNKNOWN-CODE' } });
   assert.equal(redeem.status, 409, 'the top-up page can redeem codes on the API site');
   assert.match(redeem.body.error, /兑换码无效/);
+  const notices = await call('GET', '/api/notifications?limit=200&view=summary');
+  assert.equal(notices.status, 200, 'the API site shows the same messages as the client');
+  assert.ok(Array.isArray(notices.body.items));
+  assert.equal(typeof notices.body.unreadCount, 'number');
+  assert.equal((await call('POST', '/api/notifications/read-all', { body:{} })).status, 200);
+  assert.equal((await call('GET', '/api/notifications/unknown-id')).status, 404);
+  assert.equal((await call('POST', '/api/notifications/unknown-id/read', { body:{} })).status, 404);
 
   const limited = await call('POST', '/api/console/keys', { body:{ name:'限额', creditLimit:0.5 } });
   const overLimit = await call('POST', '/v1/images/generations', { bearer:limited.body.secret, body:request });

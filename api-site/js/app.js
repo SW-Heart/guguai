@@ -5,6 +5,7 @@ import { hydrateIcons, icon } from './icons.js?v=1';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=6';
 import { enhanceSelects, syncSelects } from './select.js?v=1';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=1';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
@@ -48,6 +49,7 @@ function showApp() {
   showScreen('app');
   renderAccount();
   route();
+  startNotices();
 }
 
 // ---------------------------------------------------------------- account
@@ -89,6 +91,7 @@ function signedOut() {
   state.user = null;
   state.wallet = null;
   state.keys = [];
+  stopNotices();
   showGuest();
 }
 hooks.onSignedOut = () => { signedOut(); toast('登录已过期，请重新登录'); };
@@ -134,6 +137,7 @@ function route() {
   closeAccountMenu();
   if (path !== '/tasks') stopTaskPolling();
   view?.render();
+  noticePageChanged();
 }
 
 function setMenu(open) {
@@ -851,5 +855,6 @@ window.addEventListener('popstate', () => { if (state.user) route(); });
 
 hydrateIcons();
 enhanceSelects();
+initNotices();
 showScreen('boot');
 loadSession().then(() => (state.user ? showApp() : showGuest()));

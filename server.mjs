@@ -3122,6 +3122,8 @@ function apiSiteApiAllowed(pathname) {
     || pathname.startsWith('/api/public/')
     || pathname === '/api/credits'
     || pathname === '/api/credits/redeem'
+    || pathname === '/api/notifications'
+    || /^\/api\/notifications\/[\w-]+(?:\/read)?$/.test(pathname)
     || pathname === '/api/payments/wechat/orders'
     || /^\/api\/payments\/wechat\/orders\/[A-Za-z0-9_-]+(?:\/query)?$/.test(pathname);
 }
@@ -3364,7 +3366,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/public/credit-packages' && req.method === 'GET') return sendJson(res, 200, publicCreditPackages());
     if (apiPlatformEnabled && url.pathname === '/api/public/api-models' && req.method === 'GET') return await apiConsoleRoute(req, res, url);
     if (apiPlatformEnabled && url.pathname === '/api/public/site-links' && req.method === 'GET') return sendJson(res, 200, { apiSiteUrl:apiSiteUrl(req) });
-    if (desktopAppOnly && url.pathname.startsWith('/api/') && !isDesktopRequest(req) && !websiteApiAllowed(url.pathname)) return sendJson(res, 404, { error: '请使用 GuGu AI 客户端' });
+    // API-site requests reaching this point already passed apiSiteApiAllowed.
+    if (desktopAppOnly && url.pathname.startsWith('/api/') && !isDesktopRequest(req) && !websiteApiAllowed(url.pathname) && !isApiSiteRequest(req)) return sendJson(res, 404, { error: '请使用 GuGu AI 客户端' });
     if (await authRoute(req, res, url)) return;
     if (await accountRoute(req, res, url)) return;
 
