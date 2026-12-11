@@ -1,4 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
+import { nanoBananaModel } from '../lib/nano-banana.mjs';
 
 export function createDuomiProvider({
   baseUrl,
@@ -29,8 +30,7 @@ export function createDuomiProvider({
     }
   }
 
-  const NANO_BANANA_MODEL_ID = 'nano-banana-2.1';
-  const isNanoBananaTask = task => task?.modelId === NANO_BANANA_MODEL_ID || task?.model === NANO_BANANA_MODEL_ID || task?.model === 'gemini-nano-banana-2.1';
+  const nanoBananaTaskModel = task => nanoBananaModel(task?.modelId) || nanoBananaModel(task?.model);
   const MIDJOURNEY_MODEL_ID = 'midjourney';
   const isMidjourneyTask = task => task?.modelId === MIDJOURNEY_MODEL_ID || task?.model === MIDJOURNEY_MODEL_ID;
   function midjourneyPrompt(task, refs) {
@@ -56,7 +56,7 @@ export function createDuomiProvider({
 
   async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, modelId = '' } = {}) {
     const midjourney = modelId === MIDJOURNEY_MODEL_ID;
-    const nanoBanana = modelId === NANO_BANANA_MODEL_ID;
+    const nanoBanana = Boolean(nanoBananaModel(modelId));
     const wrapped = midjourney || nanoBanana;
     let consecutiveErrors = 0;
     let firstRequest = true;
@@ -120,10 +120,11 @@ export function createDuomiProvider({
 
   async function createImage(task, refs, hooks = {}) {
     const midjourney = isMidjourneyTask(task);
-    const nanoBanana = isNanoBananaTask(task);
+    const nanoBananaSpec = nanoBananaTaskModel(task);
+    const nanoBanana = Boolean(nanoBananaSpec);
     const payload = midjourney
       ? { action: 'generate', prompt: midjourneyPrompt(task, refs) }
-      : nanoBanana ? { model:'gemini-nano-banana-2.1', prompt:task.prompt, aspect_ratio:task.size, image_size:String(task.quality || '1k').toUpperCase(), ...(refs.length ? { image_urls:refs.slice(0, 7) } : { oversea:false }) }
+      : nanoBanana ? { model:nanoBananaSpec.upstreamModel, prompt:task.prompt, aspect_ratio:task.size, image_size:String(task.quality || '1k').toUpperCase(), ...(refs.length ? { image_urls:refs.slice(0, 7) } : { oversea:false }) }
       : { model: task.model, prompt: task.prompt, size: task.size, quality: task.quality };
     if (!midjourney && !nanoBanana && refs.length) payload.image = refs.slice(0, 7);
     const submission = await trackProviderSubmission((async () => {
@@ -171,7 +172,7 @@ export function createDuomiProvider({
       return String(submittedTaskId);
     })());
     if (submission?.pending) return submission;
-    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId: midjourney ? MIDJOURNEY_MODEL_ID : nanoBanana ? NANO_BANANA_MODEL_ID : '' });
+    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId: midjourney ? MIDJOURNEY_MODEL_ID : nanoBanana ? nanoBananaSpec.id : '' });
   }
 
   async function pollVideo(task, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false } = {}) {

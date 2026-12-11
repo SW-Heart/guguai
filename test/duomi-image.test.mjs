@@ -190,3 +190,19 @@ test('Nano Banana rejects provider errors without losing the failure', async () 
   const provider = isolatedDuomi(async () => ({ code:400, msg:'参数错误' }));
   await assert.rejects(provider.createImage({ modelId:'nano-banana-2.1' }, []), error => error.upstreamTerminal === true);
 });
+
+test('Nano Banana 3 submits the gemini-nano-banana-3 model at every resolution up to 8K', async () => {
+  for (const quality of ['1k','2k','4k','8k']) for (const refs of [[], ['https://cdn.example/reference.png']]) {
+    const provider = isolatedDuomi(async (url, options) => {
+      assert.equal(url, `https://duomi.example/api/gemini/${refs.length ? 'nano-banana-edit' : 'nano-banana'}`);
+      assert.deepEqual(JSON.parse(options.body), { model:'gemini-nano-banana-3', prompt:'一只猫', aspect_ratio:'1:1', image_size:quality.toUpperCase(), ...(refs.length ? { image_urls:refs } : { oversea:false }) });
+      return { code:200, data:{ task_id:'banana3-task' } };
+    });
+    assert.deepEqual(await provider.createImage({ modelId:'nano-banana-3', prompt:'一只猫', size:'1:1', quality }, refs, { deferPolling:true }), { pending:true, provider:'duomi', taskId:'banana3-task' });
+  }
+  const provider = isolatedDuomi(async url => {
+    assert.equal(url, 'https://duomi.example/api/gemini/nano-banana/banana3-task');
+    return { code:200, data:{ state:'succeeded', data:{ images:[{ url:'https://cdn.example/banana3.png' }] } } };
+  });
+  assert.equal((await provider.pollImage('banana3-task', {}, Date.now(), { modelId:'nano-banana-3', immediate:true, pollOnce:true })).url, 'https://cdn.example/banana3.png');
+});

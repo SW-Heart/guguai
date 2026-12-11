@@ -60,8 +60,8 @@ test('Minimax price changes refresh both versioned frontend entries', async () =
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const drama = await readFile(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-  assert.match(html, /src="\/app\.js\?v=660"/);
-  assert.match(app, /import\('\.\/drama-studio\.js\?v=331'\)/);
+  assert.match(html, /src="\/app\.js\?v=661"/);
+  assert.match(app, /import\('\.\/drama-studio\.js\?v=332'\)/);
   assert.doesNotMatch(html, /app\.js\?v=462\b/);
   assert.doesNotMatch(app, /drama-studio\.js\?v=205\b/);
   assert.match(drama, /限时特惠 ¥0\.05\/s 起/);
@@ -155,4 +155,9 @@ test('Nano Banana costs 1 credit at 1K and 2 credits at 2K/4K regardless of the 
   const prices = __test.publicPlatformPrices(pricing, { models:[] }).filter(item => item.modelId === 'nano-banana-2.1');
   assert.deepEqual(prices.map(item => [item.quality,item.credits]), [['1K',1],['2K',2],['4K',2]]);
   assert.deepEqual(modelPriceFields(pricing).filter(item => item.modelId === 'nano-banana-2.1').map(item => item.amount), [1,2,2]);
+});
+
+test('Nano Banana 3 costs 1.5/1.5/2/4 credits at 1K/2K/4K/8K', () => {
+  const pricing = { imagePerRequest:9, videoPerSecond:1, version:1 };
+  assert.deepEqual(modelPriceFields(pricing).filter(item => item.modelId === 'nano-banana-3').map(item => [item.quality, item.amount]), [['1K',1.5],['2K',1.5],['4K',2],['8K',4]]);
 });

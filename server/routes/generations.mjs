@@ -2,7 +2,8 @@ import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gp
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
 import { modelRouteCharge } from '../../lib/model-routes.mjs';
-import { modelPrice, videoBillingUnit, NANO_BANANA_CREDITS } from '../../lib/pricing.mjs';
+import { modelPrice, videoBillingUnit } from '../../lib/pricing.mjs';
+import { nanoBananaModel } from '../../lib/nano-banana.mjs';
 import { publicPrecheckHits } from './prompt-precheck.mjs';
 import { applyDramaStyle, projectDramaStyleSnapshot } from '../../lib/drama-style.mjs';
 
@@ -345,7 +346,8 @@ export function createGenerationRouteHandler({
     const isMidjourney = requestedImageModelId === midjourneyModelId;
     const seedream = seedreamModel(requestedImageModelId);
     const isSeedream = Boolean(seedream);
-    const isNanoBanana = requestedImageModelId === 'nano-banana-2.1';
+    const nanoBanana = type === 'image' ? nanoBananaModel(requestedImageModelId) : null;
+    const isNanoBanana = Boolean(nanoBanana);
     const isGptImage26 = requestedImageModelId === GPT_IMAGE_26_MODEL_ID;
     const isTuziImage = requestedImageModelId === tuziImageModelId;
     const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions) : null;
@@ -365,7 +367,7 @@ export function createGenerationRouteHandler({
     if (type === 'image' && !isSeedream && !isTuziImage && !imageSizes.has(size)) return sendJson(res, 400, { error:'不支持的图片比例' }), true;
     const imageQuality = String(input.quality || (isSeedream ? seedreamQualityForSize(size, seedream.id) || '2k' : isTuziImage || isNanoBanana || isGptImage26 ? '1k' : 'medium')).toLowerCase();
     if (type === 'image' && isTuziImage && !tuziImageTiers.has(imageQuality)) return sendJson(res, 400, { error:'不支持的 GPT Image 2.5 清晰度' }), true;
-    if (type === 'image' && isNanoBanana && !tuziImageTiers.has(imageQuality)) return sendJson(res, 400, { error:'不支持的 Nano Banana 2.1 清晰度' }), true;
+    if (type === 'image' && isNanoBanana && !nanoBanana.qualities.includes(imageQuality)) return sendJson(res, 400, { error:`${nanoBanana.label} 清晰度可选 ${nanoBanana.qualities.map(item => item.toUpperCase()).join('、')}` }), true;
     if (type === 'image' && isGptImage26 && !GPT_IMAGE_26_QUALITIES.includes(imageQuality)) return sendJson(res, 400, { error:'GPT Image 2.6 清晰度可选 1K、2K、4K' }), true;
     if (type === 'image' && isGptImage26 && !gptImage26Size(size, imageQuality)) return sendJson(res, 400, { error:'GPT Image 2.6 暂不支持该画面比例，请重新选择' }), true;
     if (type === 'image' && isSeedream && !seedream.qualities.includes(imageQuality)) return sendJson(res, 400, { error:seedreamQualityError(seedream.id) }), true;
@@ -412,7 +414,7 @@ export function createGenerationRouteHandler({
       : isSeedream
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(seedream.credits) }
       : isNanoBanana
-        ? { ...pricing, imagePerRequestMicro:creditsToMicro(NANO_BANANA_CREDITS[imageQuality]) }
+        ? { ...pricing, imagePerRequestMicro:creditsToMicro(nanoBanana.credits[imageQuality]) }
       : isGptImage26
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(GPT_IMAGE_26_CREDITS) }
       : isTuziImage

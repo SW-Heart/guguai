@@ -1,4 +1,4 @@
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=17';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=18';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=1';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=9';
 import { createConfigSync } from './state/config-sync.js?v=2';
@@ -2327,8 +2327,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=198');
-const importDramaStudio = () => import('./drama-studio.js?v=331');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=199');
+const importDramaStudio = () => import('./drama-studio.js?v=332');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3193,6 +3193,7 @@ function generationModelName(task) {
   if (modelId === 'seedream-5.0') return 'Seedream 5.0';
   if (modelId === 'seedream-5.5') return 'Seedream 5.5';
   if (modelId === 'nano-banana-2.1') return 'Nano Banana 2.1';
+  if (modelId === 'nano-banana-3') return 'Nano Banana 3';
   if (modelId === 'midjourney') return 'Midjourney';
   if (modelId === 'video-upscale') return '高清放大';
   const configuredModels = Array.isArray(state.config?.videoCapabilities?.models) ? state.config.videoCapabilities.models : [];
@@ -3232,7 +3233,7 @@ function generationParameterRows(task) {
       rows.push(detailRow('画面比例', selection.aspect === 'auto' ? '自动' : selection.aspect));
       rows.push(detailRow('输出尺寸', task.size === 'auto' ? '自动' : String(task.size || '—').replace('x', ' × ')));
       rows.push(detailRow('清晰度', String(task.quality || '1k').toUpperCase()));
-    } else if (['nano-banana-2.1', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(task.modelId)) {
+    } else if (['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(task.modelId)) {
       rows.push(detailRow('画面比例', task.size || '—'));
       rows.push(detailRow('清晰度', String(task.quality || '1k').toUpperCase()));
     } else {
@@ -4246,6 +4247,7 @@ $$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').
 $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').forEach(button => button.onclick = () => { const select = $(`#${group.dataset.select}`); if (!select) return; select.value = button.dataset.value; syncRatioGridSelection(group, button.dataset.value); }));
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
+$('.segmented[data-select="imageQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); });
 function bindRatioMoreToggle(toggle, extras) {
   if (!toggle) return;
   toggle.onclick = () => { const opening = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', String(opening)); extras.forEach(button => button.classList.toggle('hidden', !opening && !button.classList.contains('selected'))); };
@@ -4422,17 +4424,21 @@ function syncImageModelParameters() {
   imageQualityModelId = modelId;
   const isMidjourney = modelId === 'midjourney';
   const isTuzi = modelId === 'gpt-image-2.5';
-  const isNanoBanana = modelId === 'nano-banana-2.1' || modelId === 'gpt-image-2.6';
+  const isNanoBanana = ['nano-banana-2.1', 'nano-banana-3', 'gpt-image-2.6'].includes(modelId);
   const isSeedream = modelId === 'seedream-5.0' || modelId === 'seedream-5.5';
   syncImageSizeChoices(modelId);
   const qualitySelect = $('#imageQuality');
   const qualityGroup = $('.segmented[data-select="imageQuality"]');
-  const qualities = modelId === 'seedream-5.5' ? [['1k','1K'],['1.5k','1.5K'],['2k','2K']] : isSeedream ? [['2k','2K'],['3k','3K'],['4k','4K']] : isNanoBanana ? [['1k','1K'],['2k','2K'],['4k','4K']] : [['low','低'],['medium','中'],['high','高']];
+  const qualities = modelId === 'seedream-5.5' ? [['1k','1K'],['1.5k','1.5K'],['2k','2K']] : isSeedream ? [['2k','2K'],['3k','3K'],['4k','4K']] : modelId === 'nano-banana-3' ? [['1k','1K'],['2k','2K'],['4k','4K'],['8k','8K']] : isNanoBanana ? [['1k','1K'],['2k','2K'],['4k','4K']] : [['low','低'],['medium','中'],['high','高']];
   if (qualitySelect && qualityGroup) {
     const current = qualitySelect.value;
     qualitySelect.innerHTML = qualities.map(([value,label]) => `<option value="${value}">${label}</option>`).join('');
     const defaultQuality = isSeedream || isNanoBanana ? qualities[0][0] : 'medium';
     qualitySelect.value = !modelChanged && qualities.some(([value]) => value === current) ? current : defaultQuality;
+    if (qualityGroup.querySelectorAll('button').length !== qualities.length) {
+      qualityGroup.innerHTML = qualities.map(() => '<button type="button"></button>').join('');
+      qualityGroup.querySelectorAll('button').forEach(button => button.onclick = () => { qualityGroup.querySelectorAll('button').forEach(x => x.classList.toggle('selected', x === button)); qualitySelect.value = button.dataset.value; });
+    }
     qualityGroup.querySelectorAll('button').forEach((button,index) => { button.dataset.value = qualities[index][0]; button.textContent = qualities[index][1]; });
     qualityGroup.parentElement.querySelector('.field-label').textContent = isSeedream || isNanoBanana ? '清晰度' : '质量';
     syncSegmentedControl('imageQuality');
@@ -4914,9 +4920,9 @@ function updateImageCost() {
   const count = imageQuantityValue(quantity.value) ?? imageQuantityConfig().min;
   const isMidjourney = $('#imageModel')?.value === 'midjourney';
   const selectedModel = $('#imageModel')?.value;
-  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : '标准';
+  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : '标准';
   const configuredPrice = state.config.modelPrices?.find(item => item.modelId === selectedModel && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
-  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyImageCredits : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
+  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyImageCredits : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
   cost.textContent = creditText((isMidjourney ? count / 4 : count) * unitPrice);
   updateImageQuantityButtons(count);
 }

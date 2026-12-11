@@ -166,3 +166,10 @@ test('Minimax API publishes the exact frame sizes and the client default duratio
   assert.equal(normalizeVideoRequest(minimax, { prompt:'海浪', aspect_ratio:'16:9', resolution:'1088p' }).params.size, '1920x1088');
   assert.throws(() => normalizeVideoRequest(minimax, { prompt:'海浪', size:'1366x768' }), error => error.apiParam === 'size');
 });
+
+test('Nano Banana 3 API exposes 1k through 8k', () => {
+  const entry = buildApiModelCatalog({ imageModels:[{ id:'nano-banana-3', label:'Nano Banana 3' }], imageAspectRatios:['1:1','16:9'], prices:[], videoCapabilities:{ models:[] } }).find(m => m.id === 'nano-banana-3');
+  assert.deepEqual(entry.parameters.find(p => p.name === 'quality').values, ['1k','2k','4k','8k']);
+  assert.equal(normalizeImageRequest(entry, { prompt:'猫', size:'16:9', quality:'8K' }).input.quality, '8k');
+  assert.throws(() => normalizeImageRequest(entry, { prompt:'猫', quality:'16k' }), error => error.apiParam === 'quality');
+});

@@ -1,4 +1,4 @@
-import { canvasGenerationOptions } from './canvas-generation.js?v=30';
+import { canvasGenerationOptions } from './canvas-generation.js?v=31';
 
 
 export function addGenerationReference(draft, file, config) {
