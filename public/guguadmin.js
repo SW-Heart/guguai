@@ -2135,13 +2135,13 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const availableTotal = items.filter(item => routeIsEnabled(item, data) && item.catalogStatus === 'available').length;
     const issueTotal = items.filter(item => routeNeedsAttention(item, data)).length;
     const chips = [['', `全部 ${families.length}`], ...families.map(modelId => [modelId, routeModelLabels[modelId] || modelId])];
-    root.innerHTML = `<div class="panel-head"><div><h3>视频模型调用线路</h3><p>共 ${items.length} 条线路 · ${availableTotal} 条可用${issueTotal ? ` · <span class="danger-text">${issueTotal} 条需要处理</span>` : ''} · 每 10 分钟自动检查一次；自动模式按优先级选择可用线路。</p></div><button class="btn" id="checkAllRoutes" type="button">检查全部线路</button></div>
+    root.innerHTML = `<div class="panel-head"><div><h3>视频模型调用线路</h3><p>共 ${items.length} 条线路 · ${availableTotal} 条可用${issueTotal ? ` · <span class="danger-text">${issueTotal} 条需要处理</span>` : ''} · 每 10 分钟自动检查一次；自动模式按优先级选择可用线路，负载均衡模式把任务交给较空闲的线路。</p></div><button class="btn" id="checkAllRoutes" type="button">检查全部线路</button></div>
       <div class="route-toolbar"><div class="chips" role="group" aria-label="按模型筛选线路">${chips.map(([value, label]) => `<button class="chip" type="button" data-route-filter="${esc(value)}" aria-pressed="${String(value === activeFamily)}">${esc(label)}</button>`).join('')}</div></div>
       <div class="route-groups">${groups.map(key => {
       const [modelId, quality] = key.split(':');
       const routes = items.filter(item => item.logicalModelId === modelId && item.quality === quality).sort((a, b) => Number(a.priority) - Number(b.priority));
       const policies = (data.policies || []).filter(item => normalizeModelId(item.logicalModelId) === modelId && item.quality === quality);
-      const policy = policies.find(item => item.logicalModelId === modelId && item.forcedRouteId) || policies.find(item => item.forcedRouteId) || policies[0];
+      const policy = policies.find(item => item.logicalModelId === modelId && item.forcedRouteId) || policies.find(item => item.forcedRouteId) || policies.find(item => item.strategy === 'balanced') || policies[0];
       const forcedRouteId = replacements.get(policy?.forcedRouteId) || policy?.forcedRouteId;
       const publicPriceModelId = modelId;
       const price = (data.prices || []).find(item => item.modelId === publicPriceModelId && item.quality === quality);
@@ -2153,7 +2153,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       return `<section class="route-group${activeFamily && activeFamily !== modelId ? ' route-group-hidden' : ''}" data-route-group="${esc(modelId)}">
         <header>
           <div class="route-group-title"><h4>${esc(label)}<span class="tag">${esc(quality)}</span></h4><div class="route-group-meta">${priceText}<span>${routes.length} 条线路 · ${usable} 条可用</span>${hint ? `<span>${esc(hint)}</span>` : ''}</div></div>
-          <div class="route-header-actions"><label class="route-policy">选路方式<select data-route-policy="${esc(key)}" data-version="${policy?.version || 1}"><option value="" data-hint="按优先级依次选择可用线路">自动（按优先级）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" data-hint="优先级 ${esc(route.priority)} · ${esc(route.adminEnabled ? status(route.catalogStatus) : route.autoDisabled ? '已自动停用' : '已停用')}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-route="${esc(key)}" type="button">新增线路</button></div>
+          <div class="route-header-actions"><label class="route-policy">选路方式<select data-route-policy="${esc(key)}" data-version="${policy?.version || 1}"><option value="" data-hint="按优先级依次选择可用线路" ${policy?.strategy !== 'balanced' && !forcedRouteId ? 'selected' : ''}>自动（按优先级）</option><option value="__balanced__" data-hint="新任务交给正在处理任务最少的线路，按第一条可用线路的价格收费，失败时换其他线路" ${policy?.strategy === 'balanced' && !forcedRouteId ? 'selected' : ''}>负载均衡（按空闲程度分配）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" data-hint="优先级 ${esc(route.priority)} · ${esc(route.adminEnabled ? status(route.catalogStatus) : route.autoDisabled ? '已自动停用' : '已停用')}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-route="${esc(key)}" type="button">新增线路</button></div>
         </header>
         ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(label)} ${esc(quality)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-num">成本</th><th class="is-num">用户价</th><th>最近检查</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => routeRowMarkup(route, isSelected(route))).join('')}</tbody></table></div>` : '<div class="route-empty"><span>该分组还没有线路，新增后用户才能使用这一清晰度。</span></div>'}
       </section>`;
@@ -2185,7 +2185,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const previous = [...select.options].find(option => option.defaultSelected)?.value || '';
     select.disabled = true;
     try {
-      const result = await api('/api/admin/model-route-policy', { method: 'PATCH', body: JSON.stringify({ logicalModelId, quality, forcedRouteId: select.value, expectedVersion: Number(select.dataset.version) }) });
+      const result = await api('/api/admin/model-route-policy', { method: 'PATCH', body: JSON.stringify({ logicalModelId, quality, ...(select.value === '__balanced__' ? { strategy: 'balanced', forcedRouteId: '' } : { strategy: 'priority', forcedRouteId: select.value }), expectedVersion: Number(select.dataset.version) }) });
       if (state.routeData) {
         const policies = state.routeData.policies || [];
         const exists = policies.some(policy => policy.logicalModelId === logicalModelId && policy.quality === quality);
@@ -2193,7 +2193,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
         renderRoutePanel(state.routeData);
         renderModelPanel(state.modelItems, state.routeData);
       }
-      toast(select.value ? '已改为固定使用所选线路' : '已恢复自动选路');
+      toast(select.value === '__balanced__' ? '已改为负载均衡' : select.value ? '已改为固定使用所选线路' : '已恢复自动选路');
     } catch (error) { toastError(error); select.value = previous; select.disabled = false; }
   }
 

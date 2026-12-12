@@ -16,8 +16,10 @@ import {
   publicModelPrices,
   modelRouteCharge,
   modelRouteQualities,
+  publicRoutePriceVersion,
   routeCredential,
   SEEDANCE_ROUTE_MODEL_IDS,
+  selectAndClaimModelRoute,
   selectModelRoute,
   updateModelRoute,
   updateModelRouteCredential,
@@ -160,6 +162,55 @@ test('Seedance route selection, pricing and catalog health', async t => {
     assert.equal(selectModelRoute(request).id, primary.id);
     updateModelRoute(primary.id, { adminEnabled:false }, { expectedVersion:primary.version });
     assert.equal(visible(), undefined);
+  });
+
+  await t.test('balanced policy sends each job to the least busy channel at the quoted price and retries any untried channel', () => {
+    const modelId = 'minimax-h3-15s';
+    const base = sql("SELECT id FROM model_routes WHERE logical_model_id=:modelId AND quality='480p'").get({ modelId }).id;
+    const baseRoute = listModelRoutes().find(item => item.id === base);
+    const second = createAvailableRoute({ logicalModelId:modelId, quality:'480p', credentialId:'autodl-main', upstreamModelId:'minimax_h3_zm_u08', durations:[4,5,6,7,8,9,10,11,12,13,14,15], priority:2, costYuan:0.04, salePriceYuan:baseRoute.salePriceYuan });
+    const pricier = createAvailableRoute({ logicalModelId:modelId, quality:'480p', credentialId:'autodl-main', upstreamModelId:'minimax_h3_other', durations:[5], priority:3, costYuan:0.04, salePriceYuan:9 });
+    const request = { logicalModelId:modelId, quality:'480p', duration:5, aspectRatio:'9:16', referenceCounts:{ image:1 } };
+    routeTest.clearRouteReservations();
+    // Priority mode keeps sending everything to the first channel.
+    assert.equal(selectAndClaimModelRoute(request).id, base);
+    assert.equal(selectAndClaimModelRoute(request).id, base);
+    assert.throws(() => updateRoutePolicy(modelId, '480p', '', { strategy:'random' }), /选路方式无效/);
+    const policy = updateRoutePolicy(modelId, '480p', base, { strategy:'balanced' });
+    assert.equal(policy.strategy, 'balanced');
+    assert.equal(policy.forcedRouteId, '');
+    routeTest.clearRouteReservations();
+    const quote = selectModelRoute(request);
+    assert.equal(quote.id, base, 'quotes come from the first channel');
+    // Jobs arriving together, before any is saved, spread over every channel,
+    // the first channel first; each is charged the quoted price.
+    const burst = Array.from({ length:6 }, () => selectAndClaimModelRoute(request));
+    assert.deepEqual(burst.map(route => route.id), [base, second.id, pricier.id, base, second.id, pricier.id]);
+    for (const route of burst) {
+      assert.equal(publicRoutePriceVersion(route), publicRoutePriceVersion(quote));
+      assert.equal(modelRouteCharge(route, 5).totalMicro, modelRouteCharge(quote, 5).totalMicro);
+    }
+    assert.equal(modelRouteCharge(burst[2], 5).unitCostYuan, 0.04, 'the cost is that of the channel doing the work');
+    // Saved jobs in progress count instead of reservations; finished and long
+    // stuck jobs do not count.
+    routeTest.clearRouteReservations();
+    sql(`INSERT INTO users(id, username, password_hash, created_at, doc_json) VALUES('lb-user', 'lb-user', 'hash', 'now', '{}')`).run();
+    const at = new Date().toISOString();
+    const stuck = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString();
+    const job = (id, routeId, status = 'running', createdAt = at) => sql(`INSERT INTO generations(id, user_id, type, status, created_at, updated_at, doc_json) VALUES(:id, 'lb-user', 'video', :status, :createdAt, :createdAt, :doc)`).run({ id, status, createdAt, doc:JSON.stringify({ routeId }) });
+    job('lb-0', base); job('lb-1', base); job('lb-2', second.id); job('lb-3', pricier.id, 'queued');
+    job('lb-4', second.id, 'completed'); job('lb-5', second.id, 'running', stuck);
+    assert.equal(selectAndClaimModelRoute(request).id, second.id, 'ties go to the higher priority channel');
+    assert.equal(selectAndClaimModelRoute(request).id, pricier.id);
+    assert.equal(selectAndClaimModelRoute(request).id, base);
+    // A retry after the second channel failed may go back to a higher-priority one.
+    routeTest.clearRouteReservations();
+    assert.equal(selectAndClaimModelRoute({ ...request, excludeRouteIds:[second.id], afterPriority:2 }).id, pricier.id);
+    assert.equal(selectAndClaimModelRoute({ ...request, excludeRouteIds:[second.id, pricier.id], afterPriority:3 }).id, base);
+    assert.equal(updateRoutePolicy(modelId, '480p', '', { strategy:'priority' }).strategy, 'priority');
+    assert.equal(selectAndClaimModelRoute(request).id, base);
+    sql("DELETE FROM generations WHERE user_id='lb-user'").run();
+    routeTest.clearRouteReservations();
   });
 
   await t.test('Seedance 2.5 1080p appears only with an available configured route', () => {
