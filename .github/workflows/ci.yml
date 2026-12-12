@@ -84,13 +84,19 @@ jobs:
           DESKTOP_API_BASE: ${{ vars.DESKTOP_API_BASE }}
           DESKTOP_UPDATE_PUBLIC_URL: ${{ vars.DESKTOP_UPDATE_PUBLIC_URL }}
 
+      - name: Scan Windows installer and unpacked app with Microsoft Defender
+        id: defender
+        timeout-minutes: 20
+        run: node scripts/scan-windows-release.mjs
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: gugu-ai-windows-x64-${{ github.run_number }}
           path: |
-            release/*.exe
-            release/*.exe.blockmap
+            release/${{ steps.defender.outputs.installer }}
+            release/${{ steps.defender.outputs.installer }}.sha256
+            release/${{ steps.defender.outputs.installer }}.blockmap
             release/latest.yml
           if-no-files-found: error
           retention-days: 30

@@ -400,13 +400,25 @@ DESKTOP_API_BASE=https://guguai.xyz \
 
 Windows 包固定由 `.github/workflows/ci.yml` 的 `windows-latest` job 构建，不在 macOS 本地配置 Wine 或执行 `--win`。CI 同时使用 `macos-14` 生成 macOS arm64 包。
 
+### Windows 安装包安全检查
+
+Windows 构建结束后，CI 更新 Microsoft Defender 病毒库，并对安装包和 `win-unpacked` 目录分别执行[自定义扫描](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus)。扫描不修改文件，也不受构建机目录排除项影响。病毒库更新失败、扫描异常、跳过或检出威胁都会阻止 Windows Artifact 上传。查看 Actions 中的扫描日志，先区分运行环境故障和实际检出。
+
+扫描通过后，CI 生成 `GuGu-AI-<版本>-win-x64.exe.sha256`。把同一次构建的完整产物放在 `release/`，运行 `npm run desktop:release -- --skip-build` 预览。正式上传前会重新核对 SHA-256 以及 `latest.yml` 中的版本、文件名、大小和 SHA-512。旧版产物缺少校验文件时无法直接发布，请使用经过扫描的构建产物。
+
+发布后，在下载目录用 PowerShell 执行 `Get-FileHash -Algorithm SHA256 -LiteralPath .\latest-windows.exe`，按实际文件名调整路径。将结果与更新目录下的 `latest-windows.exe.sha256` 和对应版本的 CI 记录对比，忽略字母大小写。哈希只能核对文件一致性，不能替代发布者签名或病毒扫描。
+
+收到报毒反馈时，记录安全软件名称、提示原文、威胁名称、文件路径、版本、下载来源和发生阶段。截图先遮住个人信息。SmartScreen 提示应用无法识别时，核对下载来源和文件哈希。若安全软件已检出威胁，先保留隔离，暂停分发受影响的文件，核对构建记录并复查。不要让用户关闭防护或添加排除项。怀疑 Defender 误报时，经发布负责人确认后，通过[微软文件分析入口](https://www.microsoft.com/en-us/wdsi/filesubmission)选择软件开发者身份，提交命中的官方文件和检测信息并记录跟踪编号。其他安全软件请联系对应厂商复核。
+
+### 桌面发布步骤
+
 使用 GitHub Actions 发布构建包只需要：
 
 1. 修改 `package.json` 的 `version`，例如从 `0.1.0` 改为 `0.1.1`。
 2. 运行 `npm run check` 和 `npm test`，只提交并推送本次版本相关改动。
 3. 执行 `gh workflow run ci.yml --ref main`。推送 `main` 本身只运行质量检查，不会自动启动桌面打包 job；只有明确需要 tag 发布时，才创建与 `package.json.version` 匹配的 `v*` tag。
 4. 在 Actions 中等待 `quality`、Windows x64 和 macOS arm64 三个 job 成功。
-5. 下载两个 Artifact，分别测试 Windows 安装包和 macOS arm64 DMG/ZIP。
+5. 下载两个 Artifact，保留 Windows 的 EXE、同名 .exe.sha256、.exe.blockmap 和 latest.yml，分别测试 Windows 安装包和 macOS arm64 DMG/ZIP。
 6. 测试正式包确认无误后，调用 `$gugu-desktop-oss-publish` Skill；Skill 会再次核对版本、feed、blockmap、官网稳定别名和目标目录，并在上传前要求明确确认。
 7. 已安装客户端会自动检查更新；也可以点击页面左侧导航底部的「更新」。客户端刚启动或从托盘重新打开时，发现可用更新会弹窗提示；用户已经在工作台中操作时则静默下载，下载完成后只在左下角显示“重启更新”。确认后客户端会关闭并打开对应安装包，用户按系统提示重新安装覆盖。
 
@@ -422,7 +434,7 @@ npm run desktop:release -- --mandatory --publish
 
 更新采用 electron-updater 的 Generic feed。electron-builder 会为 zip/安装包生成 `.blockmap`；客户端有旧版本缓存时会通过 HTTP Range 请求只下载差异块，差分失败才回退为完整包。首次安装、跨架构或缓存不可用时仍需要完整下载。OSS/CDN 必须支持 HTTPS、Range 和正确的 `Content-Length`，并且不能长期缓存 `latest*.yml` 或官网稳定下载别名。
 
-OSS 上传仍然是人工步骤，不属于 GitHub Actions。`$gugu-desktop-oss-publish` Skill 会读取本地 `.env.desktop-release` 或当前 shell 中的 OSS 配置，执行 `npm run desktop:release -- --publish --skip-build`。它会先上传当前版本的安装包、feed 和 blockmap，最后同步 `latest-mac.dmg`、`latest-windows.exe` 两个官网稳定别名；不会构建新包、不会删除旧版本，且不会把 OSS 密钥写入仓库或 CI。当前 Codex 环境同时提供 `gugu-desktop-release` skill；下次说明“更新版本”即可按本项目流程完成版本修改、校验、远端写入确认、CI 构建和 Artifact 验收。
+OSS 上传仍然是人工步骤，不属于 GitHub Actions。`$gugu-desktop-oss-publish` Skill 会读取本地 `.env.desktop-release` 或当前 shell 中的 OSS 配置，执行 `npm run desktop:release -- --publish --skip-build`。它会先上传当前版本的安装包、feed 和 blockmap，最后同步 `latest-mac.dmg`、`latest-windows.exe` 两个官网稳定别名和 `latest-windows.exe.sha256`；不会构建新包、不会删除旧版本，且不会把 OSS 密钥写入仓库或 CI。当前 Codex 环境同时提供 `gugu-desktop-release` skill；下次说明“更新版本”即可按本项目流程完成版本修改、校验、远端写入确认、CI 构建和 Artifact 验收。
 
 未签名 macOS 客户端不使用 ShipIt 替换应用。客户端仅借助 Generic feed 检查版本，并从同源 HTTPS 地址下载 DMG；下载完成后会按 `latest-mac.yml` 中的文件大小和 SHA-512 校验安装包。用户确认“退出并安装”后，会启动独立安装引导进程，GuGu AI 完全退出后才挂载并打开 DMG，避免 Finder 因旧版本仍在运行而无法覆盖。随后用户在 Finder 中将新版本拖入「应用程序」并选择覆盖即可。
 

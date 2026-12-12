@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyWindowsRelease, windowsInstaller } from './windows-release.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
@@ -18,6 +19,8 @@ const mandatory = args.includes('--mandatory') || ['1', 'true', 'yes'].includes(
 const builderTargets = args.filter(value => ['--mac', '--win', '--linux', '--all', '--x64', '--arm64', '--ia32', '--universal'].includes(value));
 const valueArg = name => args.find(value => value.startsWith(`${name}=`))?.slice(name.length + 1) || '';
 const version = packageJson.version;
+const windowsName = windowsInstaller(version);
+const checksumName = windowsName + '.sha256';
 const updatePrefix = String(valueArg('--prefix') || process.env.DESKTOP_UPDATE_OSS_PREFIX || 'model-studio/desktop-updates').replace(/^\/+|\/+$/g, '');
 const publicUrl = String(valueArg('--base-url') || process.env.DESKTOP_UPDATE_PUBLIC_URL || process.env.GUGU_UPDATE_URL || '').trim().replace(/\/$/, '');
 const apiBase = String(valueArg('--api-base') || process.env.DESKTOP_API_BASE || process.env.GUGU_API_BASE || packageJson.guguApiBase || '').trim().replace(/\/$/, '');
@@ -27,6 +30,7 @@ const mimeTypes = {
   '.zip': 'application/zip',
   '.dmg': 'application/x-apple-diskimage',
   '.exe': 'application/vnd.microsoft.portable-executable',
+  '.sha256': 'text/plain; charset=utf-8',
   '.nsis.7z': 'application/x-7z-compressed',
   '.7z': 'application/x-7z-compressed',
   '.blockmap': 'application/octet-stream',
@@ -44,8 +48,8 @@ function usage() {
   npm run desktop:release -- --publish --skip-build 已有 release/ 文件时直接上传
   npm run desktop:release -- --mandatory --publish 发布需要强制安装的破坏性更新
 
-发布时还会在同一 OSS 目录同步两个稳定官网别名：
-  latest-windows.exe、latest-mac.dmg（仅这两个别名会被覆盖）
+发布时还会在同一 OSS 目录同步官网安装包与 Windows 校验文件：
+  latest-windows.exe、latest-mac.dmg、latest-windows.exe.sha256
 
 可选参数：
   --mandatory      将 latest*.yml 标记为必须更新，隐藏“稍后提醒”
@@ -80,9 +84,12 @@ function run(command, commandArgs) {
 
 function isPublishable(name) {
   if (name === 'builder-debug.yml') return false;
+  if (/\.exe(?:\.blockmap|\.sha256)?$/i.test(name)) {
+    return [windowsName, windowsName + '.blockmap', checksumName].includes(name);
+  }
   if (name.endsWith('.blockmap')) return name.includes(version);
   if (/^latest(?:-(?:mac|linux|win))?\.yml$/i.test(name)) return true;
-  return name.includes(version) && /\.(dmg|zip|exe|7z|AppImage|deb|rpm)$/i.test(name);
+  return name.includes(version) && /\.(dmg|zip|7z|AppImage|deb|rpm)$/i.test(name);
 }
 
 function contentType(name) {
@@ -139,10 +146,18 @@ const stableAliases = [
     objectName: 'latest-mac.dmg',
   },
   {
-    sourceName: files.find(name => name.includes(version) && /-win-x64\.exe$/i.test(name)),
+    sourceName: files.find(name => name === windowsName),
     objectName: 'latest-windows.exe',
   },
+  {
+    sourceName: files.find(name => name === checksumName),
+    objectName: 'latest-windows.exe.sha256',
+  },
 ].filter(entry => entry.sourceName);
+if (publish || (skipBuild && files.includes(checksumName))) {
+  if (!files.includes(checksumName)) throw new Error(`缺少 ${checksumName}，请下载通过 Defender 扫描的完整 Windows Artifact`);
+  console.log('Windows SHA-256 校验通过', await verifyWindowsRelease(releaseDir, version));
+}
 console.log(`\n版本 ${version} 待发布文件（${files.length} 个）：`);
 files.forEach(file => console.log(`  - ${file}`));
 console.log('\n官网稳定下载别名（发布时同步）：');
@@ -158,8 +173,8 @@ const missing = required.filter(name => !process.env[name]);
 if (missing.length) throw new Error(`缺少桌面更新 OSS 配置：${missing.join(', ')}`);
 if (!publicUrl) throw new Error('发布时必须提供 DESKTOP_UPDATE_PUBLIC_URL 或 GUGU_UPDATE_URL');
 if (!apiBase) throw new Error('发布时必须提供 DESKTOP_API_BASE 或 GUGU_API_BASE');
-if (stableAliases.length !== 2) {
-  throw new Error('发布清单必须同时包含当前版本的 macOS arm64 DMG 与 Windows x64 EXE，才能同步官网稳定下载别名');
+if (stableAliases.length !== 3) {
+  throw new Error('发布清单必须同时包含当前版本的 macOS arm64 DMG、Windows x64 EXE 和 SHA-256 校验文件');
 }
 
 const ossTimeout = Number(process.env.DESKTOP_UPDATE_OSS_TIMEOUT_MS || 600000);
