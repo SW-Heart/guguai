@@ -243,6 +243,7 @@ test('disk errors stop automatic downloads and explicit retry restarts them', as
   await new Promise(setImmediate);
   assert.equal(harness.timers.length, 0);
   assert.equal(harness.controller.downloadState('disk').status, 'failed');
+  assert.equal(harness.controller.downloadState('disk').error, '磁盘已满');
   harness.controller.queueDesktopHydration([file]);
   assert.equal(harness.downloadCount, 1);
   harness.controller.retryDownload('disk');
@@ -254,7 +255,7 @@ test('repeated download failure requests backup once and eventually stops', asyn
   const harness = createHarness();
   const file = { id:'network', kind:'video', deliveryStatus:'awaiting_local', remoteStatus:'pending' };
   harness.state.files.push(file);
-  harness.bridge.media.downloadRemote = async () => { throw new Error('temporary network failure'); };
+  harness.bridge.media.downloadRemote = async () => { throw new Error("Error invoking remote method 'media:download-remote': Error: net::ERR_HTTP2_PROTOCOL_ERROR"); };
   harness.controller.queueDesktopHydration([file]);
   await new Promise(setImmediate);
   for (let i = 0; i < 6; i++) {
@@ -264,6 +265,7 @@ test('repeated download failure requests backup once and eventually stops', asyn
   }
   assert.equal(harness.timers.length, 0);
   assert.equal(harness.controller.downloadState(file.id).status, 'failed');
+  assert.equal(harness.controller.downloadState(file.id).error, '文件暂未保存，请检查网络后重试');
   assert.equal(harness.apiCalls.filter(url => url.endsWith('/archive')).length, 1);
 });
 

@@ -43,10 +43,10 @@ test('shipped islands import the same immutable runtime without embedding React'
 
 test('both paths to React components use fresh cache keys from the HTML entry', () => {
   const entries = [
-    ['public/index.html', '/app.js?v=661'],
+    ['public/index.html', '/app.js?v=662'],
     ['public/app.js', './features/projects/library.js?v=5'],
     ['public/app.js', './features/agent/workspace.js?v=199'],
-    ['public/app.js', './drama-studio.js?v=332'],
+    ['public/app.js', './drama-studio.js?v=333'],
     ['public/features/projects/library.js', '../../vendor/ui/create-project.js?v=5'],
     ['public/features/agent/workspace.js', '../../vendor/ui/create-project.js?v=5'],
     ['public/features/agent/workspace.js', '../drama/director-workspace.js?v=223'],

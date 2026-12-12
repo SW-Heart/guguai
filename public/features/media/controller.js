@@ -444,8 +444,8 @@ export function createMediaController({
       notifyChanged();
       return null;
     }
-    if (result?.downloadError) throw Object.assign(new Error(result.downloadError), { retryable:result.retryable });
-    if (result?.unavailable) throw Object.assign(new Error(`远端文件已不存在（${result.status || 404}）`), { unavailable:true });
+    if (result?.downloadError) throw Object.assign(new Error(result.downloadError), { retryable:result.retryable, userMessage:result.downloadError });
+    if (result?.unavailable) throw Object.assign(new Error(`远端文件已不存在（${result.status || 404}）`), { unavailable:true, userMessage:'文件已不存在，无法保存到本地' });
     if (!result?.id) throw new Error('素材保存失败，请重试');
     if (merge) applyDesktopLocalAsset(file, result);
     if (!requestIsCurrent(requestAccount, requestEpoch)) return null;
@@ -481,7 +481,8 @@ export function createMediaController({
           const retryDelay = error?.unavailable || error?.retryable === false ? 0 : desktopHydrationRetryDelay(failureCount);
           desktopDownloadStates.set(assetId, {
             status:retryDelay ? 'retrying' : 'failed',
-            error:error.message,
+            // Raw failures (IPC prefixes, status codes) stay in the console log.
+            error:error?.userMessage || '文件暂未保存，请检查网络后重试',
             backupReady:file?.deliveryStatus === 'remote_backed_up' && file?.remoteStatus === 'ready',
           });
           if (failureCount === 2 && retryDelay) {

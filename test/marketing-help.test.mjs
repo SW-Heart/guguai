@@ -106,10 +106,10 @@ test('all changed marketing entries and help imports use consistent current cach
     assert.doesNotMatch(html, /marketing\.(?:js\?v=(?:1[6789]|2[0-7])|css\?v=(?:[789]|1[0-9]|20))\b/);
   }
   const help = await read('public/help.html');
-  assert.ok(help.includes('/help.js?v=11'));
+  assert.ok(help.includes('/help.js?v=12'));
   assert.doesNotMatch(help, /help\.js\?v=(?:[1-9]|10)\b/);
   const script = await read('public/help.js');
-  assert.ok(script.includes('./help-content.js?v=10'));
+  assert.ok(script.includes('./help-content.js?v=11'));
   assert.ok(script.includes('./help-copy.js?v=2'));
   assert.doesNotMatch(script, /help-copy\.js\?v=1\b/);
   await access(new URL('../public/help-copy.js', import.meta.url));

@@ -4,7 +4,11 @@ export { validateDownloadedMedia } from './media-integrity.mjs';
 
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
-export async function fetchRemoteMedia(electronSession, url, { sameOriginHeaders = {}, maxRedirects = 5, sameOriginFetch = globalThis.fetch, signal } = {}) {
+// Chromium network-layer failures (HTTP/2 stream resets from proxies or CDNs,
+// dropped QUIC sessions, ...) are usually transient and specific to its stack.
+export const isChromiumNetworkError = error => /\bnet::ERR_[A-Z0-9_]+/.test(String(error?.message || ''));
+
+export async function fetchRemoteMedia(electronSession, url, { sameOriginHeaders = {}, maxRedirects = 5, sameOriginFetch = globalThis.fetch, crossOriginFetch, signal } = {}) {
   const source = new URL(url);
   let target = source;
   for (let redirects = 0; redirects <= maxRedirects; redirects += 1) {
@@ -14,7 +18,8 @@ export async function fetchRemoteMedia(electronSession, url, { sameOriginHeaders
     // Resolve only same-origin hops with Node's standards-compliant fetch so
     // authentication headers can never follow a redirect to object storage.
     if (!sameOrigin) {
-      try { return await electronSession.fetch(target.toString(), {
+      const fetchCrossOrigin = crossOriginFetch || ((...args) => electronSession.fetch(...args));
+      try { return await fetchCrossOrigin(target.toString(), {
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'follow',
@@ -54,14 +59,14 @@ export function createDownloadDeadline({ timeoutMs = 60_000 } = {}) {
   return { signal:controller.signal, touch, close:() => clearTimeout(timer) };
 }
 
-async function downloadMediaAttempt(electronSession, url, target, { headers = {}, kind, mimeType, timeoutMs, fetchMedia = fetchRemoteMedia } = {}) {
+async function downloadMediaAttempt(electronSession, url, target, { headers = {}, kind, mimeType, timeoutMs, fetchMedia = fetchRemoteMedia, crossOriginFetch } = {}) {
   const [{ createWriteStream }, fs, { Readable, Transform }, { pipeline }, { createHash }] = await Promise.all([
     import('node:fs'), import('node:fs/promises'), import('node:stream'), import('node:stream/promises'), import('node:crypto'),
   ]);
   const deadline = createDownloadDeadline({ timeoutMs });
   let downloadUrl=url;
   try {
-    const response = await fetchMedia(electronSession, url, { sameOriginHeaders:headers, signal:deadline.signal });
+    const response = await fetchMedia(electronSession, url, { sameOriginHeaders:headers, signal:deadline.signal, ...(crossOriginFetch ? { crossOriginFetch } : {}) });
     downloadUrl=response.url||url;
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => {});
@@ -94,8 +99,20 @@ async function downloadMediaAttempt(electronSession, url, target, { headers = {}
 
 export async function downloadMediaToFile(electronSession,url,target,options={}) {
   try { return await downloadMediaAttempt(electronSession,url,target,options); }
-  catch(error) {
+  catch(firstError) {
+    let error=firstError;
     if(['ENOSPC','EACCES','EPERM','EROFS'].includes(error.code))throw error;
+    // Retry storage hops once outside Chromium: Node's fetch speaks HTTP/1.1,
+    // so an HTTP/2 reset from a proxy or CDN does not repeat there.
+    if(isChromiumNetworkError(error)){
+      try { return await downloadMediaAttempt(electronSession,url,target,{...options,crossOriginFetch:options.nodeFetch||globalThis.fetch}); }
+      catch(retryError) {
+        if(['ENOSPC','EACCES','EPERM','EROFS'].includes(retryError.code))throw retryError;
+        retryError.downloadUrl ||= error.downloadUrl;
+        retryError.networkError=true;
+        error=retryError;
+      }
+    }
     const alternate=tuziImageRetryUrl(error.downloadUrl||url,options.kind);
     if(!alternate)throw error;
     return downloadMediaAttempt(electronSession,alternate,target,{...options,headers:{}});

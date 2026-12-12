@@ -126,3 +126,27 @@ test('CDN generic types are inferred from the video container and truncated bodi
     await assert.rejects(access(target));
   } finally { await rm(dir, { recursive:true, force:true }); }
 });
+
+test('Chromium HTTP/2 failures retry the storage hop once outside Chromium', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'media-h2-'));
+  const target = path.join(dir, 'video.part');
+  const sameOriginFetch = async () => new Response(null, { status:302, headers:{ location:'https://storage.example.com/signed.mp4' } });
+  const electronSession = { fetch:async () => { throw new Error('net::ERR_HTTP2_PROTOCOL_ERROR'); } };
+  const nodeCalls = [];
+  try {
+    const saved = await downloadMediaToFile(electronSession, 'https://studio.example.com/api/files/a/direct', target, {
+      kind:'video',
+      fetchMedia:(session, url, options) => fetchRemoteMedia(session, url, { ...options, sameOriginFetch }),
+      nodeFetch:async (url, options) => { nodeCalls.push([url, options.headers, options.credentials]); return new Response(mp4, { headers:{ 'content-type':'video/mp4' } }); },
+    });
+    assert.equal(saved.size, mp4.length);
+    assert.deepEqual(nodeCalls, [['https://storage.example.com/signed.mp4', {}, 'omit']]);
+
+    await assert.rejects(downloadMediaToFile(electronSession, 'https://studio.example.com/api/files/a/direct', target, {
+      kind:'video',
+      fetchMedia:(session, url, options) => fetchRemoteMedia(session, url, { ...options, sameOriginFetch }),
+      nodeFetch:async () => { throw new TypeError('fetch failed'); },
+    }), error => error.networkError === true);
+    await assert.rejects(access(target));
+  } finally { await rm(dir, { recursive:true, force:true }); }
+});

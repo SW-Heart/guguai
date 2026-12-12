@@ -9,7 +9,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { downloadMediaToFile, validateDownloadedMedia } from './media-download.mjs';
+import { downloadMediaToFile, isChromiumNetworkError, validateDownloadedMedia } from './media-download.mjs';
 import { inspectLocalMedia } from './local-media-state.mjs';
 import { createThumbnailCache } from './media-thumbnails.mjs';
 import { accountWorkspacePath, configuredWorkspaceRoot, normalizeAccountId } from './workspace-scope.mjs';
@@ -791,6 +791,12 @@ async function downloadRemoteAsset(payload = {}) {
   let task;
   task = downloadRemoteAssetInternal(payload).catch(error => {
     if (['ENOSPC', 'EACCES', 'EPERM', 'EROFS'].includes(error.code)) return { downloadError:'本地磁盘空间不足或目录不可写，请检查后重试', retryable:false };
+    // The page keeps retrying with backoff; show readable text instead of a
+    // Chromium error code if every attempt fails.
+    if (error.networkError || isChromiumNetworkError(error)) {
+      console.warn('[media] 下载网络错误', { assetId:cloudAssetId, message:error.message });
+      return { downloadError:'网络连接不稳定，文件暂未保存，请检查网络后重试', retryable:true };
+    }
     throw error;
   }).finally(() => {
     if (remoteDownloadLocks.get(cloudAssetId) === task) remoteDownloadLocks.delete(cloudAssetId);

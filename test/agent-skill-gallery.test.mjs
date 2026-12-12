@@ -104,7 +104,7 @@ test('preview, use, retry and disposal keep skill selection inside the current e
 
 test('skill gallery cache versions are connected through HTML and the app entry', () => {
   for (const [path, refs] of [
-    ['index.html', ['/app.js?v=661', '/styles.css?v=446']],
+    ['index.html', ['/app.js?v=662', '/styles.css?v=446']],
     ['app.js', ['./features/agent/workspace.js?v=199']],
     ['features/agent/workspace.js', ['./skill-gallery.js?v=8']],
   ]) {

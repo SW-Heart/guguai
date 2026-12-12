@@ -22,7 +22,7 @@ import { createAccountScope } from './state/account-scope.js?v=2';
 import { createNotificationController } from './features/notifications/controller.js?v=11';
 import { resetAccountState } from './state/account-state.js?v=2';
 import { createAccountLifecycle } from './state/account-lifecycle.js?v=1';
-import { createMediaController } from './features/media/controller.js?v=14';
+import { createMediaController } from './features/media/controller.js?v=15';
 import { createVideoPreviews } from './features/media/video-previews.js?v=6';
 import { createJustifiedFileLayout } from './features/media/justified-layout.js?v=4';
 import { mediaRatio, rememberMediaRatio } from './features/media/media-ratio.js?v=1';
@@ -316,14 +316,14 @@ function mergeTasksIntoLoadedHistory(tasks = []) {
 }
 function desktopSyncMarkup(task) {
   const delivery = mediaController.downloadState(task?.assetId);
-  if (delivery?.status === 'failed') return `<div class="skeleton-progress" role="status"><span>${esc(delivery.error || '下载失败')}</span><button type="button" class="retry-local-download" data-asset-id="${esc(task.assetId)}">重试下载</button></div>`;
-  const label = delivery?.status === 'retrying' ? '下载暂时失败，等待重试…' : '正在准备文件…';
+  if (delivery?.status === 'failed') return `<div class="skeleton-progress" role="status"><span>${esc(delivery.error || '保存失败')}</span><button type="button" class="retry-local-download" data-asset-id="${esc(task.assetId)}">重新保存</button></div>`;
+  const label = delivery?.status === 'retrying' ? '网络较慢，仍在保存…' : '正在保存到本地…';
   return `<div class="skeleton-progress" role="status" aria-live="polite" aria-label="${label}"><div class="skeleton-progress-head"><span><i aria-hidden="true"></i>${label}</span></div></div>`;
 }
 function requireDesktopLocalAsset(file) {
   if (file?.localStatus === 'missing') { toast('文件不存在，请重新选择'); return false; }
   if (!isDesktopAssetSyncing(file)) return true;
-  toast('素材正在准备，请稍后再预览');
+  toast('文件还在保存，请稍后再预览');
   return false;
 }
 // Desktops that advertise video covers return a still frame for local videos.
@@ -704,8 +704,6 @@ const fullDateText = value => value ? new Date(value).toLocaleString('zh-CN', { 
 const creditPresentation = createCreditPresentation({ getState:() => state, escapeHtml:esc, formatFullDate:fullDateText });
 const { creditText, compactCreditText, creditEntryAmount, creditDateText, creditModelName, creditGenerationType, creditSpendType, creditEarnType, creditEntryStatus, signedCreditAmount, renderCreditRows } = creditPresentation;
 const statusText = value => ({ queued:'生成中', running:'生成中', completed:'已完成', failed:'失败' })[value] || value;
-const generationStage = status => status === 'queued' ? 1 : status === 'running' ? 3 : status === 'completed' ? 5 : 0;
-const generationStages = ['排队', '准备', '生成', '增强', '完成'];
 const taskFailure = task => {
   if (task?.failure && typeof task.failure === 'object') return {
     code: String(task.failure.code || 'UNKNOWN'),
@@ -2328,7 +2326,7 @@ function loadReferenceCanvasStyles() {
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
 const importAgentWorkspace = () => import('./features/agent/workspace.js?v=199');
-const importDramaStudio = () => import('./drama-studio.js?v=332');
+const importDramaStudio = () => import('./drama-studio.js?v=333');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3518,7 +3516,7 @@ function openGenerationDetail(id) {
   const status = $('#generationDetailStatus'); status.className = `detail-status ${displayStatus}`; status.textContent = statusText(displayStatus);
   $('#generationDetailPrompt').textContent = task.prompt;
   const promptElement = $('#generationDetailPrompt'); const promptToggle = $('#generationDetailPromptToggle'); promptElement.classList.remove('expanded'); promptToggle.classList.add('hidden'); promptToggle.setAttribute('aria-expanded', 'false'); promptToggle.textContent = '展开全部'; requestAnimationFrame(() => { const overflowing = promptElement.scrollHeight > promptElement.clientHeight + 1; promptToggle.classList.toggle('hidden', !overflowing); });
-  const fileText = localSyncing ? '正在准备文件' : localReady ? `${formatBytes(asset.size)}${asset.width && asset.height ? ` · ${asset.width} × ${asset.height} px` : ''}` : '暂无成品文件';
+  const fileText = localSyncing ? '正在保存到本地' : localReady ? `${formatBytes(asset.size)}${asset.width && asset.height ? ` · ${asset.width} × ${asset.height} px` : ''}` : '暂无成品文件';
   $('#generationCoreMeta').innerHTML = generationParameterRows(task);
   $('#generationDetailMeta').innerHTML = generationSupplementalRows(task, fileText);
   const error = $('#generationDetailError'); const failure = taskFailure(task); error.textContent = taskErrorText(task); error.classList.toggle('hidden', !failure);

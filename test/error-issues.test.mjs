@@ -137,6 +137,7 @@ test('前端上报过滤噪音，分来源归类', () => {
     { kind: 'weird', message: 'TypeError: b', source: 'https://guguai.xyz/drama-studio.js?v=2' },
     { kind: 'main', message: '(node:38942) ExperimentalWarning: SQLite is an experimental feature and might change at any time' },
     { kind: 'main', message: "Error occurred in handler for 'media:download-remote': Error: net::ERR_TIMED_OUT" },
+    { kind: 'main', message: "Error occurred in handler for 'media:download-remote': Error: net::ERR_HTTP2_PROTOCOL_ERROR" },
     { kind: 'main', message: '(node:38942) electron: Failed to load URL: https://guguai.xyz/ with error: ERR_CONNECTION_CLOSED' },
     { kind: 'main', message: "Error occurred in handler for 'media:download-remote': Error: 下载连接或传输停滞，请重试" },
     { kind: 'main', message: "Cannot download differentially, fallback to full download: Error: ENOENT: no such file or directory, open 'C:\\Users\\u\\AppData\\Local\\model-studio-updater\\installer.exe'" },
