@@ -2447,6 +2447,17 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       };
     });
   }
+  function renderIssueBadge(count) {
+    const navBadge = $('[data-issue-open]');
+    if (!navBadge) return;
+    navBadge.hidden = !count;
+    navBadge.textContent = count > 99 ? '99+' : String(count);
+    if (count) navBadge.setAttribute('aria-label', `${count} 个未处理问题`); else navBadge.removeAttribute('aria-label');
+  }
+  async function refreshIssueBadge() {
+    if (!state.admin) return;
+    try { renderIssueBadge(Number((await api('/api/admin/error-issues/open-count')).openCount) || 0); } catch {}
+  }
   async function fetchIssues() {
     const table = $('#issueTable'); if (!table) return;
     const token = nextRequest('issues');
@@ -2464,6 +2475,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       if (tabs) { tabs.innerHTML = issueTabsMarkup(state.issueCounts); bindIssueTabs(); }
       const resolveAll = $('[data-resolve-all]');
       if (resolveAll) resolveAll.disabled = !Number(state.issueCounts.open || 0);
+      if (issueFilterParams().toString() === '') renderIssueBadge(Number(state.issueCounts.open) || 0); else refreshIssueBadge();
       const items = data.items || [];
       const filtered = issueFilterParams().toString() !== '';
       const emptyTitle = state.filters.issues.status === 'open' ? '没有未处理的问题' : `暂无${issueStatusLabels[state.filters.issues.status] || ''}的问题`;
@@ -2756,6 +2768,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     clearTimeout(logUnreadTimer);
     if (!state.admin) return;
     void refreshFeedbackBadge();
+    void refreshIssueBadge();
     const seen = readLogSeen();
     const params = new URLSearchParams();
     unreadLogCategories.forEach(key => { if (seen[key]) params.set(key, seen[key]); });

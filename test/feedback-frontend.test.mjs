@@ -31,10 +31,18 @@ test('feedback entry is wired into the account menu and versioned imports', asyn
   assert.ok(html.includes('/app.js?v=663'));
   assert.ok(html.includes('/styles.css?v=446'));
   assert.ok(app.includes("./features/feedback/controller.js?v=1"));
-  assert.ok(adminHtml.includes('/guguadmin.js?v=93'));
+  assert.ok(adminHtml.includes('/guguadmin.js?v=94'));
   assert.ok(adminHtml.includes('/guguadmin.css?v=41'));
   assert.ok(adminHtml.includes('data-view="feedback"'));
   assert.ok(admin.includes('feedback: loadFeedback'));
+});
+
+test('admin sidebar shows open issue count on the issues entry', async () => {
+  const [admin, adminHtml] = await Promise.all(['public/guguadmin.js', 'public/guguadmin.html'].map(file => readFile(new URL(`../${file}`, import.meta.url), 'utf8')));
+  const nav = adminHtml.slice(adminHtml.indexOf('data-view="issues"'), adminHtml.indexOf('data-view="logs"'));
+  assert.ok(nav.includes('class="nav-badge" data-issue-open hidden'));
+  assert.ok(admin.includes("/api/admin/error-issues/open-count"));
+  assert.ok(admin.includes('void refreshIssueBadge();'));
 });
 
 test('generic segmented handler does not take over feedback category buttons', async () => {

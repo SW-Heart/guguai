@@ -130,7 +130,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=93/);
+  assert.match(adminHtml, /guguadmin\.js\?v=94/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -662,6 +662,9 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(afterResolve.data.counts.ignored, 1);
   const overviewIssues = await admin.call('/api/admin/overview');
   assert.equal(overviewIssues.data.exceptions.openIssues, afterResolve.data.counts.open);
+  const openCount = await admin.call('/api/admin/error-issues/open-count');
+  assert.equal(openCount.response.status, 200);
+  assert.equal(openCount.data.openCount, afterResolve.data.counts.open);
 
   const disabled = await admin.call(`/api/admin/users/${target.id}/disable`, { method: 'POST', headers: { Origin: base, 'X-CSRF-Token': csrf }, body: {} });
   assert.equal(disabled.response.status, 200);
