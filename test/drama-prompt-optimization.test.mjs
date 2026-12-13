@@ -106,6 +106,7 @@ test('optimization uses the existing AI billing service and never persists uncon
     const body = JSON.parse(options.prompt);
     assert.equal(body.video.duration, 15); assert.equal(body.video.model, 'seedance-2.5');
     assert.deepEqual(body.mentionTokens, ['@小美.png']);
+    assert.equal(options.maxOutputTokens, 32_000);
     assert.match(options.system, /short-drama\/references\/storyboard-handoff.md/);
     assert.match(options.system, /video-production\/references\/camera-and-blocking.md/);
     assert.match(options.system, /seedance-creation-bible\/references\/seedance-25-writing.md/);

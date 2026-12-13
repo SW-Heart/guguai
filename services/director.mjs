@@ -27,6 +27,9 @@ import {
   validateStoryboard,
 } from '../lib/drama-analysis.mjs';
 
+// 文本模型默认先思考再输出，思考也占输出额度；按结果长度估算会被思考耗尽（finish_reason: length），统一给足上限。
+export const LLM_JSON_MAX_OUTPUT_TOKENS = 32_000;
+
 export function createDirectorService({
   now = () => new Date().toISOString(),
   randomId = randomUUID,
@@ -459,7 +462,7 @@ export function createDirectorService({
 
   async function analyzeScript({ userId, script, scope = {}, saveProject }) {
     if (typeof saveProject !== 'function') throw new TypeError('导演服务缺少 saveProject 依赖');
-    const maxOutputTokens = 4096;
+    const maxOutputTokens = LLM_JSON_MAX_OUTPUT_TOKENS;
     const requestId = randomId();
     const inputTokenUpperBound = conservativeInputTokenUpperBound(scriptAnalysisSystemPrompt, script);
     const reservedMicro = llmReservationMicro(inputTokenUpperBound, maxOutputTokens, llmRates);
@@ -503,7 +506,7 @@ export function createDirectorService({
   async function createStoryboard({ userId, project, saveProject }) {
     if (typeof saveProject !== 'function') throw new TypeError('导演服务缺少 saveProject 依赖');
     const baseRevision = Number(project.revision);
-    const maxOutputTokens = 8_000;
+    const maxOutputTokens = LLM_JSON_MAX_OUTPUT_TOKENS;
     const requestId = randomId();
     const prompt = `${project.style ? '画面表现由项目设置另行控制。只规划故事与镜头内容，不固定真人、动漫或三维媒介，不因画风修改人物、年代、服装、陈设与情节。\n' : ''}原始剧本：\n${project.script}\n\n已确认分析：\n${JSON.stringify(project.analysis)}`;
     const inputTokenUpperBound = conservativeInputTokenUpperBound(storyboardSystemPrompt, prompt);
@@ -540,7 +543,7 @@ export function createDirectorService({
 更新或生成必须引用已有 targetId。新增内容与生成分两轮计划，不能编造 ID。尊重 lockedIds；保留已有台词、已选版本和用户指定首尾帧。修改只提交变化字段。没有必要操作时 actions 可为空。
 用户委托剩余制作时：先补齐故事，再为缺失素材生成角色与场景图，然后生成未完成镜头，检查并拼接；不要重复生成已完成内容。单次最多 80 个操作。所有模型调用与生成会按项目现有积分规则计费。画布项目数据是唯一事实来源。`;
     const prompt = JSON.stringify({message,project:publicDramaProject(project)});
-    const requestId=randomId(); const maxOutputTokens=6000;
+    const requestId=randomId(); const maxOutputTokens=LLM_JSON_MAX_OUTPUT_TOKENS;
     const reserved=await reserveLlmCredits(userId,requestId,llmReservationMicro(conservativeInputTokenUpperBound(system,prompt),maxOutputTokens,llmRates),{projectId:project.id,skillName:'director-agent',skillVersion:'1.0.0'});
     if(reserved.error)throwReservationError(reserved,true);
     let settled;
@@ -561,7 +564,7 @@ export function createDirectorService({
     input.riskCueMatches = collectPromptRepairCues(prompt, { modelId:shot.generation?.modelId }).map(({ category, term, start, level, context, review }) => ({ category, term, start, level, context, review }));
     const system = `${promptOptimizationSystem}\n\n以下是当前任务的创作资料。只取与本镜有关的写作方法，保持上面的输出格式、@引用和平台能力约束：\n${JSON.stringify(guidance)}`;
     const requestId = randomId();
-    const maxOutputTokens = Math.min(16000, maxLength * 2 + 1200);
+    const maxOutputTokens = LLM_JSON_MAX_OUTPUT_TOKENS;
     const metadata = { projectId:project.id, skillName:'prompt-optimization', skillVersion:'1.0.0' };
     const reserved = await reserveLlmCredits(userId, requestId, llmReservationMicro(conservativeInputTokenUpperBound(system, JSON.stringify(input)), maxOutputTokens, llmRates), metadata);
     if (reserved.error) throwReservationError(reserved, true);

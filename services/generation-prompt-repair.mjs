@@ -109,7 +109,7 @@ export async function repairGenerationPrompt(task, error, { callLlm, config, sav
     const result = await callLlm({ system: promptRepairSystem, prompt: JSON.stringify({ prompt: repairPrompt, originalPrompt: task.userPrompt || task.originalPrompt || task.prompt,
       rejection: attempt.rejection, type: task.type, model: task.videoModelId || task.modelId || task.model,
       attempt: attemptCount + 1, previousAttempts: attempts, candidateCueMatches: collectPromptRepairCues(repairPrompt, { modelId: [task.videoModelId, task.modelId, task.model].filter(Boolean).join(' ') }),
-      guidance: documents }), config, maxOutputTokens: 1024, jsonMode: true });
+      guidance: documents }), config, maxOutputTokens: 32_000, jsonMode: true }); // 思考也占输出额度，1024 会被耗尽
     attempt.usage = result.usage;
     attempt.model = result.model;
     attempt.providerRequestId = result.providerRequestId;

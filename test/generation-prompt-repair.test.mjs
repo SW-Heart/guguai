@@ -56,6 +56,7 @@ test('Seedance vocabulary and actual cue locations reach the optimizer in both r
   const deps = { save: async () => {}, callLlm: async args => {
     const input = JSON.parse(args.prompt);
     calls++;
+    assert.equal(args.maxOutputTokens, 32_000);
     assert.equal(input.attempt, calls);
     assert.ok(input.guidance.some(doc => doc.resource === 'references/moderation-vocabulary.md'));
     for (const term of ['律师', '合同', '爵士钢琴']) assert.ok(input.candidateCueMatches.some(match => match.term === term));
