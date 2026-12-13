@@ -382,7 +382,7 @@ DESKTOP_API_BASE=https://api.example.com \
   npm run desktop:release -- --mac --arm64
 ```
 
-CI 构建使用 `macos-14` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 当前默认关闭签名发现，因此没有 Apple Developer ID 证书时会生成未签名包；用于公开分发前应补充签名和公证配置。
+CI 构建使用 `macos-15` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 当前默认关闭签名发现，因此没有 Apple Developer ID 证书时会生成未签名包；用于公开分发前应补充签名和公证配置。
 
 当 `DESKTOP_API_BASE` 或 `DESKTOP_UPDATE_PUBLIC_URL` 已配置时，脚本会在构建过程中把线上 API 地址和更新地址临时写入安装包元数据，构建结束后恢复源码。因此用户从 Finder 双击安装包即可连接线上服务并自动检查更新，不需要在用户电脑上设置环境变量。
 
@@ -398,7 +398,7 @@ DESKTOP_API_BASE=https://guguai.xyz \
   npm run desktop:release -- --mac --arm64
 ```
 
-Windows 包固定由 `.github/workflows/ci.yml` 的 `windows-latest` job 构建，不在 macOS 本地配置 Wine 或执行 `--win`。CI 同时使用 `macos-14` 生成 macOS arm64 包。
+Windows 包固定由 `.github/workflows/ci.yml` 的 `windows-latest` job 构建，不在 macOS 本地配置 Wine 或执行 `--win`。CI 同时使用 `macos-15` 生成 macOS arm64 包。
 
 ### Windows 安装包安全检查
 

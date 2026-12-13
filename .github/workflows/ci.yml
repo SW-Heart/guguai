@@ -105,7 +105,7 @@ jobs:
     name: Build macOS arm64 package
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: quality
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       DESKTOP_API_BASE: ${{ vars.DESKTOP_API_BASE }}
       DESKTOP_UPDATE_PUBLIC_URL: ${{ vars.DESKTOP_UPDATE_PUBLIC_URL }}

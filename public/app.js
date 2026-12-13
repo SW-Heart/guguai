@@ -1,5 +1,5 @@
 import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=18';
-import { releaseNotesFor } from './features/updates/release-notes.js?v=1';
+import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=9';
 import { createConfigSync } from './state/config-sync.js?v=2';
 import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=12';
