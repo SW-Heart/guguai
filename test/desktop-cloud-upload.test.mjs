@@ -42,14 +42,40 @@ test('a failed transfer releases its upload and retries with a fresh link', asyn
 });
 
 test('a dropped connection is retried, then reported in plain words with every upload released', async () => {
-  const server = fakeServer({ inits:[json(201, intent('a')), json(201, intent('b')), json(201, intent('c'))] });
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const server = fakeServer({ inits:ids.map(id => json(201, intent(id))) });
   const put = async () => { throw new TypeError('net::ERR_CONNECTION_RESET'); };
-  await assert.rejects(uploadToCloud({ ...base, request:server.request, put }), error => error.message === uploadFailedMessage && !/\d{3}|ERR_/.test(error.message));
-  assert.deepEqual(server.calls.filter(call => call.endsWith('/cancel')), [
-    'POST /api/files/uploads/a/cancel',
-    'POST /api/files/uploads/b/cancel',
-    'POST /api/files/uploads/c/cancel',
-  ]);
+  const waits = [];
+  await assert.rejects(uploadToCloud({ ...base, request:server.request, put, sleep:async ms => { waits.push(ms); } }), error => error.message === uploadFailedMessage && !/\d{3}|ERR_/.test(error.message) && /ERR_CONNECTION_RESET/.test(error.detail));
+  assert.deepEqual(server.calls.filter(call => call.endsWith('/cancel')), ids.map(id => `POST /api/files/uploads/${id}/cancel`));
+  // About half a minute in total, enough to outlast a brief network drop.
+  assert.deepEqual(waits, [1500, 4000, 10000, 20000]);
+});
+
+test('a network drop that clears within half a minute never reaches the user', async () => {
+  const server = fakeServer({ inits:['a', 'b', 'c', 'd'].map(id => json(201, intent(id))) });
+  let puts = 0;
+  const put = async () => { puts += 1; if (puts < 4) throw new TypeError('fetch failed'); return new Response(null, { status:200 }); };
+  const result = await uploadToCloud({ ...base, request:server.request, put });
+  assert.equal(result.asset.id, 'asset-d');
+});
+
+test('a Chromium network error is retried once on the second network stack', async () => {
+  const server = fakeServer({ inits:[json(201, intent('h2'))] });
+  const fallbackCalls = [];
+  const put = async () => { throw new TypeError('net::ERR_HTTP2_PROTOCOL_ERROR'); };
+  const putFallback = async (url, init) => { fallbackCalls.push([url, init.method]); return new Response(null, { status:200 }); };
+  const result = await uploadToCloud({ ...base, request:server.request, put, putFallback });
+  assert.equal(result.asset.id, 'asset-h2');
+  assert.deepEqual(fallbackCalls, [['https://storage.test/h2', 'PUT']]);
+});
+
+test('errors that are not from Chromium do not use the second network stack', async () => {
+  const server = fakeServer({ inits:[json(201, intent('x')), json(201, intent('y'))] });
+  let puts = 0;
+  const put = async () => { puts += 1; if (puts === 1) throw new Error('连接超时，请稍后重试'); return new Response(null, { status:200 }); };
+  const result = await uploadToCloud({ ...base, request:server.request, put, putFallback:async () => assert.fail('no fallback') });
+  assert.equal(result.asset.id, 'asset-y');
 });
 
 test('a full upload queue on the server is waited out quietly', async () => {

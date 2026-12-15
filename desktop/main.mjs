@@ -670,6 +670,7 @@ async function syncLocalAsset({ assetId, uploadForReference = false }) {
     body: sourceBlob,
     request: cloudRequest,
     put: (url, init) => fetchWithTimeout((...args) => net.fetch(...args), url, { ...init, timeoutMs: 300_000, credentials: 'omit' }),
+    putFallback: (url, init) => fetchWithTimeout(globalThis.fetch, url, { ...init, timeoutMs: 300_000 }),
     checkActive: () => assertActiveWorkspace(targetWorkspace, targetEpoch),
     log: (message, detail) => console.warn(`[media] ${message}`, { assetId: asset.id, ...detail }),
   }));

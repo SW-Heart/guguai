@@ -14,7 +14,9 @@ const IGNORED_MESSAGES = [/ExperimentalWarning: SQLite/, /Cannot download differ
 export function mainErrorReport(args, kind = 'main') {
   const error = args.find(arg => arg instanceof Error) || args.find(arg => arg?.error instanceof Error)?.error || null;
   const message = format(...args).split('\n')[0].trim().slice(0, 1000);
-  return { kind, message, stack: String(error?.stack || '').slice(0, 4000) };
+  // Errors shown to users keep the underlying cause in `detail`; keep it for diagnosis.
+  const detail = error?.detail ? `\ndetail: ${String(error.detail).slice(0, 500)}` : '';
+  return { kind, message, stack: `${String(error?.stack || '').slice(0, 4000 - detail.length)}${detail}`.trim() };
 }
 
 export function createMainErrorReporter({ send, meta = () => ({}), flushDelayMs = FLUSH_DELAY_MS, maxReports = MAX_REPORTS_PER_SESSION } = {}) {

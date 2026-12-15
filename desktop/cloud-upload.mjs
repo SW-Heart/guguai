@@ -3,6 +3,8 @@
 // are retried quietly, an unfinished upload is always released so it does not
 // block later uploads, and errors carry wording the user can act on.
 
+import { isChromiumNetworkError } from './media-download.mjs';
+
 export const uploadFailedMessage = '素材上传失败，请检查网络后重试';
 export const uploadBusyMessage = '素材上传较慢，请稍后再试';
 export const uploadProcessingMessage = '素材仍在处理中，请稍后重试';
@@ -112,13 +114,16 @@ async function releaseUpload(request, uploadId, log) {
  * @param {Blob} options.body File contents; read again on each attempt.
  * @param {(pathname: string, init?: object) => Promise<Response>} options.request Signed-in server request.
  * @param {(url: string, init: object) => Promise<Response>} options.put Sends the file to storage.
+ * @param {(url: string, init: object) => Promise<Response>} [options.putFallback] Second network stack,
+ *   tried once when `put` fails inside Chromium's network layer (HTTP/2 resets and the like).
  * @param {() => void} [options.checkActive] Throws when the result is no longer wanted.
  * @returns {Promise<{ asset: object, reused: boolean }>}
  */
 export async function uploadToCloud({
-  payload, body, request, put,
+  payload, body, request, put, putFallback,
   checkActive = () => {}, sleep = defaultSleep, log = () => {},
-  retryDelaysMs = [1500, 4000], waitBudgetMs = 180_000,
+  // Spans about half a minute so a short network drop is ridden out quietly.
+  retryDelaysMs = [1500, 4000, 10000, 20000], waitBudgetMs = 180_000,
 }) {
   for (let attempt = 0; ; attempt += 1) {
     let uploadId = '';
@@ -131,7 +136,15 @@ export async function uploadToCloud({
         throw new UploadError(uploadFailedMessage, { detail:'invalid upload response' });
       }
       uploadId = intent.uploadId;
-      const stored = await send(() => put(intent.uploadUrl, { method:'PUT', headers:intent.headers || {}, body }), 'put');
+      const init = { method:'PUT', headers:intent.headers || {}, body };
+      const stored = await send(async () => {
+        try { return await put(intent.uploadUrl, init); }
+        catch (error) {
+          if (!putFallback || !isChromiumNetworkError(error)) throw error;
+          log('upload switching network stack', { message:error?.message });
+          return putFallback(intent.uploadUrl, init);
+        }
+      }, 'put');
       await stored.body?.cancel().catch(() => {});
       if (!stored.ok) throw new UploadError(uploadFailedMessage, { retryable:true, detail:`put ${stored.status}` });
       checkActive();
