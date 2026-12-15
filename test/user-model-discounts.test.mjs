@@ -147,7 +147,7 @@ function imageHandler({ input, discounts = {}, charges }) {
     isModelEnabled:() => true, fixedModels:{ image:'gpt-image-2' }, imageSizes:new Set(['1:1']), imageModelIds:new Set(['gpt-image-2', 'midjourney']),
     tuziImageModelId:'gpt-image-2.5', tuziImageSizes:new Set(), tuziImageTiers:new Set(), tuziImageCredits:{},
     videoModelIds:{}, legacyVideoModelIds:{}, storyboardEngineVersion:1, r2ReferenceConfigured:true, r2ReferencePublicBaseUrl:'https://reference.test',
-    providerAvailability:{ duomi:true, tuzi:false, ttapi:false, cntcn:false, autodl:false, oai:false, oaiVeo:false, oaiMinimax:false },
+    providerAvailability:{ duomi:true, tuzi:false, ttapi:false, cntcn:false, autodl:false, oai:false, oaiVeo:false },
     runtimeMetrics:{ idempotencyConflicts:0 }, activeGenerations:new Set(),
   });
 }

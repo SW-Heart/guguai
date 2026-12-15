@@ -147,7 +147,6 @@ const ttapiConfigured = Boolean(process.env.TTAPI_API_KEY);
 const cntcnConfigured = Boolean(process.env.CNTCN_KEY);
 const oaiConfigured = Boolean(process.env.OAIAPI_GEMINI_KEY);
 const oaiVeoConfigured = Boolean(process.env.OAIAPI_VEO_KEY);
-const oaiMinimaxConfigured = Boolean(process.env.OAIAPI_MINIMAX_KEY);
 const oaiPollIntervalMs = 4_000;
 const oaiRequestTimeoutMs = 300_000;
 const videoMaxPollDurationMs = Math.max(60_000, Number(process.env.VIDEO_MAX_POLL_DURATION_MS || 120 * 60_000));
@@ -956,7 +955,6 @@ const oaiProvider = createOaiProvider({
   keys: {
     gemini: process.env.OAIAPI_GEMINI_KEY,
     veo: process.env.OAIAPI_VEO_KEY,
-    minimax: process.env.OAIAPI_MINIMAX_KEY,
     grok: process.env.OAIAPI_GROK_KEY,
   },
   ...providerTransport,
@@ -965,7 +963,6 @@ const oaiProvider = createOaiProvider({
   videoPollRequestSignal,
   videoPollTimeoutError,
   videoPollStartedAt,
-  buildVideoPayload,
   videoModelIds: VIDEO_MODEL_IDS,
   legacyVideoModelIds: LEGACY_VIDEO_MODEL_IDS,
   pollIntervalMs: oaiPollIntervalMs,
@@ -1072,9 +1069,7 @@ const videoProviderAdapters = createProviderAdapterRegistry({
           ? '历史 Grok Video 服务尚未配置'
           : task.videoModelId === VIDEO_MODEL_IDS.VEO_31
             ? 'Veo 3.1 服务尚未配置'
-            : task.videoModelId === VIDEO_MODEL_IDS.MINIMAX_H3
-              ? 'MiniMax H3 服务尚未配置'
-              : 'OAI 视频服务尚未配置';
+            : 'OAI 视频服务尚未配置';
         throw new Error(message);
       }
       return task;
@@ -1645,7 +1640,7 @@ async function resolveImageRefs(userId, ids, task = {}) {
   });
 }
 async function resolveRefs(userId, ids, task = {}) {
-  const mixed = task.routeId || task.videoModelId === VIDEO_MODEL_IDS.WAN_3 || task.videoModelId === VIDEO_MODEL_IDS.WAN_3_VALUE || task.videoModelId === VIDEO_MODEL_IDS.HAPPYWAN || task.videoModelId === VIDEO_MODEL_IDS.HAPPYWAN_VALUE || task.videoModelId === VIDEO_MODEL_IDS.KLING_4 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_SLOW || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_FLASH || task.videoModelId === VIDEO_MODEL_IDS.MAGI_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_FLASH_VALUE || task.videoModelId === VIDEO_MODEL_IDS.MAGI_2_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE || task.videoModelId === VIDEO_MODEL_IDS.MINIMAX_H3 || task.provider === 'autodl';
+  const mixed = task.routeId || task.videoModelId === VIDEO_MODEL_IDS.WAN_3 || task.videoModelId === VIDEO_MODEL_IDS.WAN_3_VALUE || task.videoModelId === VIDEO_MODEL_IDS.HAPPYWAN || task.videoModelId === VIDEO_MODEL_IDS.HAPPYWAN_VALUE || task.videoModelId === VIDEO_MODEL_IDS.KLING_4 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_MINI_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_SLOW || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_FLASH || task.videoModelId === VIDEO_MODEL_IDS.MAGI_2 || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_25_FLASH_VALUE || task.videoModelId === VIDEO_MODEL_IDS.MAGI_2_VALUE || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST || task.videoModelId === VIDEO_MODEL_IDS.SEEDANCE_2_FAST_VALUE || task.provider === 'autodl';
   const scope = { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
   const refs = mixed ? { images: [], videos: [], audios: [] } : [];
   // Image references use the dedicated reference bucket; video and audio
@@ -3160,7 +3155,6 @@ const generationRoute = createGenerationRouteHandler({
     autodl:autodlConfigured,
     oai:oaiConfigured,
     oaiVeo:oaiVeoConfigured,
-    oaiMinimax:oaiMinimaxConfigured,
   },
   runtimeMetrics,
   activeGenerations,

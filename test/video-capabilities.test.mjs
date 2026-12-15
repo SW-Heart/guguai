@@ -128,20 +128,6 @@ test('removed models reject new generation requests', () => {
   }
 });
 
-test('MiniMax H3 payload follows its ratio and reference field contract', () => {
-  const payload = buildVideoPayload({
-    model: 'minimax-h3-2k', videoModelId: 'minimax-h3', videoProfile: 'minimax-h3-reference',
-    prompt: '角色转身', aspectRatio: '9:16', duration: 6, generationType: 'REFERENCE', maxReferenceImages: 5,
-  }, ['ref-1', 'ref-2']);
-  assert.deepEqual(payload, { model: 'minimax-h3-2k', prompt: '角色转身', duration: 6, ratio: '9:16', referenceImages: ['ref-1', 'ref-2'] });
-
-  const frames = buildVideoPayload({
-    model: 'minimax-h3-768p', videoModelId: 'minimax-h3', videoProfile: 'minimax-h3-first-last',
-    prompt: '镜头推进', aspectRatio: '16:9', duration: 8, generationType: 'FIRST&LAST', maxReferenceImages: 2,
-  }, ['first', 'last']);
-  assert.deepEqual(frames, { model: 'minimax-h3-768p', prompt: '镜头推进', duration: 8, ratio: '16:9', first_image: 'first', last_image: 'last' });
-});
-
 test('Seedance 2.0 exposes the dynamic route capabilities', () => {
   const model = publicVideoCapabilities().models.find(item => item.id === VIDEO_MODEL_IDS.SEEDANCE_2);
   assert.ok(model);

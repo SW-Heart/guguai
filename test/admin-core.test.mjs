@@ -183,7 +183,7 @@ test('admin core controls', async t => {
     assert.equal(sql("SELECT COUNT(*) AS count FROM model_controls WHERE kind = 'video' AND version > 1").get().count, 0);
     // Saving without changing the order leaves historical duplicates alone.
     updateModelControl('grok', { enabled: true }, { actorUserId: admin.id, expectedVersion: version('grok') });
-    assert.equal(sql("SELECT sort_order FROM model_controls WHERE model_id = 'minimax-h3'").get().sort_order, 60);
+    assert.equal(sql("SELECT COUNT(*) AS count FROM model_controls WHERE model_id = 'minimax-h3'").get().count, 0);
     assert.equal(sql("SELECT COUNT(*) AS count FROM audit_events WHERE action = 'model.update_control' AND target_id = 'midjourney' AND metadata_json LIKE '%gpt-image-2%'").get().count, 2);
     assert.equal(sql("SELECT COUNT(*) AS count FROM audit_events WHERE action = 'model.update_control' AND target_id = 'grok' AND metadata_json IS NOT NULL").get().count, 0);
   });

@@ -3,7 +3,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=20'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=13';
+import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=14';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -2329,7 +2329,7 @@ function loadReferenceCanvasStyles() {
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
 const importAgentWorkspace = () => import('./features/agent/workspace.js?v=206');
-const importDramaStudio = () => import('./drama-studio.js?v=340');
+const importDramaStudio = () => import('./drama-studio.js?v=341');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4450,7 +4450,6 @@ const fallbackVideoModels = Object.freeze([
     { generationType:'FIRST&LAST', aspectRatios:['16:9','9:16'], durations:[8], qualityOptions:['720p'], minImages:1, maxImages:2 },
   ] },
 ]);
-const hiddenVideoModelIds = new Set(['minimax-h3']);
 const modeLabels = Object.freeze({ TEXT:'文生视频', REFERENCE:'参考图模式', 'FIRST&LAST':'首尾帧' });
 function videoModelModes(modelId=$('#videoModel')?.value) { return videoModelOptions().find(model => model.id === modelId)?.modes || []; }
 function supportsVideoMode(type, modelId=$('#videoModel')?.value) { return videoModelModes(modelId).some(mode => mode.generationType === type); }
@@ -4459,7 +4458,7 @@ function videoModelOptions() {
   const hasServerCatalog = Array.isArray(state.config?.videoCapabilities?.models);
   const models = hasServerCatalog ? state.config.videoCapabilities.models : [];
   return models
-    .filter(model => !hiddenVideoModelIds.has(model.id) && model.enabled !== false && model.availability !== 'coming-soon' && model.availability !== 'unavailable' && model.modes?.some(mode => mode.qualityOptions?.length && mode.durations?.length && mode.aspectRatios?.length))
+    .filter(model => model.enabled !== false && model.availability !== 'coming-soon' && model.availability !== 'unavailable' && model.modes?.some(mode => mode.qualityOptions?.length && mode.durations?.length && mode.aspectRatios?.length))
     .map(model => model.id === 'grok'
       ? { ...model, modes: model.modes?.map(mode => ({ ...mode, durations: mode.durations?.filter(value => Number(value) !== 30) })) }
       : model);
@@ -4592,7 +4591,7 @@ function syncVideoModelParameters({ reset = false } = {}) {
   const qualities = parameters.qualityOptions;
   const preserveCurrent = !reset;
   setVideoSelectOptions('videoAspect', parameters.aspectRatios, value => value, '16:9', { preserveCurrent });
-  setVideoSelectOptions('videoResolution', qualities, value => value === '4k' ? '4K' : value, modelId === 'minimax-h3-15s' || modelId === 'minimax-h3' ? '768p' : '720p', { preserveCurrent });
+  setVideoSelectOptions('videoResolution', qualities, value => value === '4k' ? '4K' : value, modelId === 'minimax-h3-15s' ? '768p' : '720p', { preserveCurrent });
   durations = parameters.durationsByQuality?.[$('#videoResolution').value]?.[$('#videoAspect').value] || durations;
   setVideoSelectOptions('videoDuration', durations, value => `${value} 秒`, defaultVideoDuration(modelId, durations, modelId === 'veo' || modelId === 'veo-31' ? 8 : 10), { preserveCurrent });
   setProductSelectEnabled('videoAspect', true); setProductSelectEnabled('videoDuration', true); setProductSelectEnabled('videoResolution', qualities.length > 0);
@@ -5196,10 +5195,6 @@ function videoPricingFor(modelId, parameters, quality) {
   if (configuredPrice) return { currency:'credit', amount:configuredPrice.credits, unit:configuredPrice.unit };
   const selectedPricing = parameters?.pricingByQuality?.[quality] || parameters?.pricing;
   if (selectedPricing) return selectedPricing;
-  if (modelId === 'minimax-h3') {
-    if (quality === '768p') return { currency:'credit', amount:2, unit:'second' };
-    if (quality === '2k') return { currency:'credit', amount:3, unit:'second' };
-  }
   return null;
 }
 let videoQuoteTimer = 0;

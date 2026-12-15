@@ -35,7 +35,6 @@ const magiReference = Object.freeze({
 // H3 cards use the supplied MiniMax-H3-Max reference for matching resolutions.
 const suppliedPrices = Object.freeze({
   'minimax-h3-15s': { unit:'second', prices:{ '480p':0.33, '768p':0.50 }, label:'MiniMax-H3-Max' },
-  'minimax-h3': { unit:'second', prices:{ '480p':0.33, '768p':0.50 }, label:'MiniMax-H3-Max' },
   'gpt-image-2': { unit:'request', prices:{ '标准':0.35 }, label:'GPT-Image-2' },
   'gpt-image-2.5': { unit:'request', prices:{ '1k':0.29, '2k':0.29, '4k':0.29 }, label:'GPT-Image-2.5' },
   'midjourney': { unit:'request', prices:{ '标准':0.32 }, label:'Midjourney' },

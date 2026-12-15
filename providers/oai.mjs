@@ -7,7 +7,6 @@ export function createOaiProvider({
   videoPollRequestSignal,
   videoPollTimeoutError,
   videoPollStartedAt,
-  buildVideoPayload,
   videoModelIds,
   legacyVideoModelIds,
   pollIntervalMs = 4_000,
@@ -17,7 +16,7 @@ export function createOaiProvider({
   maxPolls = Math.ceil(maxPollDurationMs / pollIntervalMs),
   errorMessage,
 } = {}) {
-  for (const [name, dependency] of Object.entries({ baseUrl, fetchJson, sleep, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, buildVideoPayload, videoModelIds, legacyVideoModelIds, errorMessage })) {
+  for (const [name, dependency] of Object.entries({ baseUrl, fetchJson, sleep, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, videoModelIds, legacyVideoModelIds, errorMessage })) {
     if (typeof dependency !== 'function' && !['baseUrl', 'videoModelIds', 'legacyVideoModelIds'].includes(name)) throw new TypeError(`OAI 适配器缺少 ${name} 依赖`);
   }
 
@@ -38,7 +37,6 @@ export function createOaiProvider({
   function keyForTask(task) {
     if (isLegacyGrokTask(task)) return keys.grok;
     if (task.videoModelId === videoModelIds.VEO_31) return keys.veo;
-    if (task.videoModelId === videoModelIds.MINIMAX_H3) return keys.minimax;
     return keys.gemini;
   }
   function veo31Size(task) {
@@ -49,7 +47,6 @@ export function createOaiProvider({
     return sizeByAspect[task.aspectRatio]?.[task.quality || '720p'] || '1280x720';
   }
   function payload(task, refs) {
-    if (task.videoModelId === videoModelIds.MINIMAX_H3) return buildVideoPayload(task, refs);
     if (task.videoModelId === videoModelIds.VEO_31) {
       const value = {
         model: task.model,
@@ -129,7 +126,6 @@ export function createOaiProvider({
       if (resultUrl) return { provider: 'oai', taskId: providerTaskId, url: resultUrl, requiresAuth: /\/videos\/[^/]+\/content(?:$|\?)/.test(resultUrl) };
       if (['SUCCEEDED', 'SUCCESS', 'COMPLETED', 'COMPLETE', 'DONE'].includes(currentStatus)) {
         if (task.videoModelId === videoModelIds.VEO_31) throw Object.assign(new Error('Veo 3.1 任务已完成，但响应没有返回顶层 video_url'), { provider: 'oai', providerTaskId, upstreamTerminal: true });
-        if (task.videoModelId === videoModelIds.MINIMAX_H3) throw Object.assign(new Error('MiniMax H3 任务已完成，但响应没有返回 video_url'), { provider: 'oai', providerTaskId, upstreamTerminal: true });
         return { provider: 'oai', taskId: providerTaskId, url: `${baseUrl}/videos/${encodeURIComponent(providerTaskId)}/content`, requiresAuth: true };
       }
       if (['FAILED', 'FAILURE', 'ERROR', 'CANCELLED', 'CANCELED', 'REJECTED'].includes(currentStatus)) {

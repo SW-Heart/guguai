@@ -62,7 +62,6 @@ cp .env.example .env
 | Omni Flash 视频 | `OAI_API_BASE`、`OAIAPI_GEMINI_KEY`、`OAI_OMNI_FAST_MODEL` | 使用 `omni-fast` 的 10 秒文本、参考图或首尾帧视频 |
 | Grok Video 视频 | `OAI_API_BASE`、`OAIAPI_GROK_KEY`、`OAI_GROK_MODEL` | 使用 OAI 兼容接口的 Grok Video，支持 6/12 秒、480p/720p 和 7 种画幅；仅支持 1 张参考图，按 1 积分/秒计费 |
 | Veo 3.1 视频 | `OAI_API_BASE`、`OAIAPI_VEO_KEY`、`OAI_VEO_31_MODEL` | 使用 oairegbox 的 `firefly-veo-3.1`，支持 4/6/8 秒文生视频和单图参考图视频 |
-| MiniMax H3 视频 | `OAI_API_BASE`、`OAIAPI_MINIMAX_KEY`、`OAI_MINIMAX_H3_768_MODEL`、`OAI_MINIMAX_H3_2K_MODEL` | 平台统一展示为 MiniMax H3；选择 768p 路由到 768p 模型，选择 2K 路由到 2K 模型，支持 4–15 秒文本、参考图和首尾帧视频 |
 | Seedance 2.0 / 2.5 动态线路 | `DIW_API_BASE`、`DIW_KEY`、`WJ_API_BASE`、`WJ_TJWD_KEY`、`WJ_SD_PY_900_KEY`、`CNTCN_API_BASE`、`CNTCN_KEY`、`MODEL_ROUTE_CREDENTIAL_SECRET` | 后台按模型与分辨率维护完整调用线路；每 10 分钟按每个渠道 Key 通过 `/v1/models` 自动停用或恢复缺失模型，支持后台新增不同权限的 Key 和手动指定优先线路 |
 | Seedance 2.0 Fast 视频 | `DIW_API_BASE`、`DIW_KEY` | 使用 DIW 的 `ed-seedance 2.0 fast 720p`，固定 15 秒/720p，支持 9 图 + 3 视频 + 3 音频参考 |
 | GuGu 2.0 视频 | `AUTODL_API_BASE`、`AUTODL_COMFYUI_KEY`、`AUTODL_MINIMAX_H3_15S_WORKFLOW_ID` | 内部模型 ID 为 `minimax-h3-15s`，通过 AutoDL ComfyUI 工作流使用；支持最多 9 张参考图片 + 3 段参考音频，1～15 秒，16:9/9:16 与 480p/768p 组合，1 积分/秒 |
@@ -98,9 +97,6 @@ OAIAPI_GROK_KEY=your_oai_grok_key
 OAI_GROK_MODEL=grok-imagine-video
 OAIAPI_VEO_KEY=your_oai_veo_key
 OAI_VEO_31_MODEL=firefly-veo-3.1
-OAIAPI_MINIMAX_KEY=your_oai_minimax_key
-OAI_MINIMAX_H3_768_MODEL=minimax-h3-768p
-OAI_MINIMAX_H3_2K_MODEL=minimax-h3-2k
 # 视频任务最长等待时间（默认 120 分钟）
 VIDEO_MAX_POLL_DURATION_MS=7200000
 # OAI 兼容视频任务的最长轮询时长（默认沿用视频任务设置；单次 HTTP 请求超时仍为 300 秒）

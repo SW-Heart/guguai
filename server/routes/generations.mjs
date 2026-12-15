@@ -85,7 +85,6 @@ export function createGenerationRouteHandler({
     if (provider === 'autodl') return providerAvailability.autodl;
     if (provider === 'oai') {
       if (videoRequest?.modelId === videoModelIds.VEO_31) return providerAvailability.oaiVeo;
-      if (videoRequest?.modelId === videoModelIds.MINIMAX_H3) return providerAvailability.oaiMinimax;
       return providerAvailability.oai;
     }
     return type === 'image' ? providerAvailability.duomi : true;
