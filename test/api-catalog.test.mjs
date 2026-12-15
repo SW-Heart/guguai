@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildApiModelCatalog, normalizeImageRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
+import { buildApiModelCatalog, normalizeImageRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
+import { musicQuote } from '../services/music-generation.mjs';
 import { decodeDataUrl, fetchRemoteMedia, isPublicAddress, sniffMediaType } from '../lib/remote-media.mjs';
 import { generateApiKey, hashApiKey } from '../repositories/api-platform.mjs';
 
@@ -104,9 +105,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=14'));
+  assert.ok(html.includes('/js/app.js?v=15'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=11'));
+  assert.ok(html.includes('/styles/console.css?v=12'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -124,12 +125,14 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '3');
-  assert.equal(keys.get('docs.js'), '8');
-  assert.equal(keys.get('insights.js'), '6');
-  assert.equal(keys.get('select.js'), '1');
+  assert.equal(keys.get('core.js'), '4');
+  assert.equal(keys.get('icons.js'), '2');
+  assert.equal(keys.get('docs.js'), '9');
+  assert.equal(keys.get('insights.js'), '7');
+  assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
-  assert.equal(keys.get('notifications.js'), '1');
+  assert.equal(keys.get('notifications.js'), '2');
+  await access(new URL('icons/models/suno.svg', site));
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
     assert.match(source, /<a class="nav-api" href="https:\/\/api\.guguai\.xyz\/">API 开放平台<\/a><a class="nav-cta"/, `${page} links to the API platform next to the download button`);
@@ -175,4 +178,81 @@ test('Nano Banana 3 API exposes 1k through 8k', () => {
   assert.deepEqual(entry.parameters.find(p => p.name === 'quality').values, ['1k','2k','4k','8k']);
   assert.equal(normalizeImageRequest(entry, { prompt:'猫', size:'16:9', quality:'8K' }).input.quality, '8k');
   assert.throws(() => normalizeImageRequest(entry, { prompt:'猫', quality:'16k' }), error => error.apiParam === 'quality');
+});
+
+test('music models join the API catalog with per-song pricing and validated requests', () => {
+  const musicCatalog = buildApiModelCatalog({
+    musicModels:[{ id:'suno-v6.1', label:'Suno v6.1', description:'更贴合描述' }],
+    prices:[{ modelId:'suno-v6.1', quality:'单曲', duration:null, credits:2.5, yuan:0.25, unit:'song', available:true }],
+  });
+  const suno = musicCatalog.find(item => item.id === 'suno-v6.1');
+  assert.equal(suno.type, 'music');
+  assert.deepEqual(suno.endpoints, ['/v1/music']);
+  assert.deepEqual(suno.pricing, [{ quality:'单曲', seconds:null, unit:'song', credits:2.5, yuan:0.25 }]);
+  assert.deepEqual(suno.modes.map(mode => mode.mode), ['simple', 'custom']);
+  assert.deepEqual(publicModelObject(suno), { id:'suno-v6.1', object:'model', created:suno.created, owned_by:'gugu-ai', type:'music', name:'Suno v6.1' });
+
+  const pricing = { version:'test', models:{} };
+  const simple = normalizeMusicRequest(suno, { prompt:'雨夜钢琴' });
+  assert.deepEqual(simple.params, { mode:'simple', instrumental:false, n:2 });
+  assert.equal(musicQuote(simple.input, pricing, true).request.quantity, 2, 'the music service accepts what the API sends');
+  const custom = normalizeMusicRequest(suno, { mode:'custom', prompt:'歌词', style:'流行', title:'歌名', exclude_style:'鼓', vocal_gender:'female', style_weight:60, n:4 });
+  assert.equal(custom.input.vocalGender, 'f');
+  assert.deepEqual(musicQuote(custom.input, pricing, true).request, { type:'audio', quantity:4, modelId:'suno-v6.1', musicMode:'custom', instrumental:false,
+    prompt:'歌词', title:'歌名', style:'流行', exclude:'鼓', vocalGender:'f', styleWeight:60, weirdness:null });
+  const instrumental = normalizeMusicRequest(suno, { mode:'custom', instrumental:true, style:'钢琴' });
+  assert.equal(musicQuote(instrumental.input, pricing, true).request.style, '钢琴');
+
+  const rejects = (body, param) => assert.throws(() => normalizeMusicRequest(suno, body), error => error.apiParam === param, JSON.stringify(body));
+  rejects({ prompt:'x', n:3 }, 'n');
+  rejects({ prompt:'x', n:12 }, 'n');
+  rejects({ prompt:'x', style:'流行' }, 'style');
+  rejects({}, 'prompt');
+  rejects({ prompt:'x'.repeat(501) }, 'prompt');
+  rejects({ mode:'custom', prompt:'歌词' }, 'style');
+  rejects({ mode:'custom', style:'流行' }, 'prompt');
+  rejects({ mode:'custom', instrumental:true, style:'钢琴', prompt:'歌词' }, 'prompt');
+  rejects({ mode:'custom', instrumental:true, style:'钢琴', vocal_gender:'male' }, 'vocal_gender');
+  rejects({ mode:'custom', prompt:'歌词', style:'流行', vocal_gender:'other' }, 'vocal_gender');
+  rejects({ mode:'custom', prompt:'歌词', style:'流行', weirdness:101 }, 'weirdness');
+  rejects({ mode:'remix', prompt:'x' }, 'mode');
+});
+
+test('API task table accepts music tasks after upgrading an older database', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { closeDatabase, openDatabase, resetForTests, sql } = await import('../lib/db.mjs');
+  const dir = mkdtempSync(path.join(tmpdir(), 'api-music-'));
+  const file = path.join(dir, 'studio.db');
+  try {
+    const { insertUser } = await import('../lib/store.mjs');
+    resetForTests();
+    openDatabase({ file });
+    insertUser({ id:'u1', username:'u1', role:'user', status:'active', passwordHash:'x', credits:0, creditBalanceMicro:0, creditHeldMicro:0, createdAt:'2026-01-01T00:00:00.000Z', updatedAt:'2026-01-01T00:00:00.000Z' });
+    closeDatabase({ checkpoint:true });
+    // Recreate the table as older releases defined it, with one existing task.
+    const raw = new DatabaseSync(file);
+    const definition = raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'api_tasks'").get().sql;
+    raw.exec('DROP TABLE api_tasks');
+    raw.exec(definition.replace("CHECK (kind IN ('image', 'video', 'music'))", "CHECK (kind IN ('image', 'video'))"));
+    raw.exec(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
+      VALUES('img_1', 'u1', 'k1', 'image', 'gpt-image-2', 'api1', 'h', '[]', '{}', '2026-01-01')`);
+    assert.throws(() => raw.exec(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
+      VALUES('music_0', 'u1', 'k1', 'music', 'suno-v6.1', 'api0', 'h', '[]', '{}', '2026-01-01')`), /CHECK/);
+    raw.close();
+
+    resetForTests();
+    openDatabase({ file });
+    sql(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
+      VALUES('music_1', 'u1', 'k1', 'music', 'suno-v6.1', 'api2', 'h', '[]', '{}', '2026-01-02')`).run();
+    assert.deepEqual(sql('SELECT id FROM api_tasks ORDER BY id').all().map(row => row.id), ['img_1', 'music_1'], 'existing tasks survive the upgrade');
+    const indexes = sql("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'api_tasks' AND name LIKE 'idx_%' ORDER BY name").all().map(row => row.name);
+    assert.deepEqual(indexes, ['idx_api_tasks_idempotency', 'idx_api_tasks_key', 'idx_api_tasks_user_kind']);
+    closeDatabase();
+  } finally {
+    resetForTests();
+    rmSync(dir, { recursive:true, force:true });
+  }
 });

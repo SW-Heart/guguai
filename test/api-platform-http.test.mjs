@@ -55,7 +55,23 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const dataDir = mkdtempSync(path.join(tmpdir(), 'api-platform-'));
   let upstreamSubmissions = 0;
   const upstreamBodies = [];
+  const sunoSubmissions = [];
   const upstream = createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/api/suno/generate') {
+      const chunks = [];
+      req.on('data', chunk => chunks.push(chunk));
+      req.on('end', () => {
+        sunoSubmissions.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        res.writeHead(200, { 'Content-Type':'application/json' });
+        res.end(JSON.stringify({ code:200, data:[{ task_id:`suno-${sunoSubmissions.length}-a` }, { task_id:`suno-${sunoSubmissions.length}-b` }] }));
+      });
+      return;
+    }
+    if (req.method === 'GET' && req.url.startsWith('/api/suno/feed')) {
+      const id = new URL(req.url, 'http://local').searchParams.get('task_id');
+      res.writeHead(200, { 'Content-Type':'application/json' });
+      return res.end(JSON.stringify({ code:200, data:[{ task_id:id, state:'error' }] }));
+    }
     if (req.method === 'POST' && /^\/v1\/images\/(generations|edits)/.test(req.url)) {
       upstreamSubmissions++;
       const chunks = [];
@@ -98,6 +114,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
       PORT:String(port),
       DUOMI_API_KEY:'test-duomi-key',
       DUOMI_API_BASE:upstreamBase,
+      DUOMI_SUNO_API_BASE:upstreamBase,
       API_PLATFORM_ENABLED:'true',
       API_SITE_HOSTS:'127.0.0.1',
       API_PUBLIC_BASE_URL:'',
@@ -360,6 +377,51 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
     assert.equal(rejected.body.error.code, 'invalid_reference', internal);
   }
   assert.ok(!upstreamBodies.some(body => /169\.254\.169\.254|127\.0\.0\.1\/x|localhost\/x/.test(body)));
+
+  // Music: listed with per-song prices, created at /v1/music, billed per song
+  // and refunded in full when every song fails.
+  const sunoModel = (await call('GET', '/v1/models/suno-v6.1', { bearer:secret })).body;
+  assert.equal(sunoModel.type, 'music');
+  assert.equal(sunoModel.pricing[0].unit, 'song');
+  assert.ok((await call('GET', '/api/public/api-models')).body.models.some(item => item.id === 'suno-v6.1-wild' && item.type === 'music'), 'the model plaza lists music models');
+  assert.equal((await call('POST', '/v1/music', { bearer:secret, body:{ model:'gpt-image-2', prompt:'猫' } })).body.error.code, 'invalid_model_for_endpoint');
+  assert.equal((await call('POST', '/v1/images/generations', { bearer:secret, body:{ model:'suno-v6.1', prompt:'歌' } })).body.error.code, 'invalid_model_for_endpoint');
+  const oddSongs = await call('POST', '/v1/music', { bearer:secret, body:{ model:'suno-v6.1', prompt:'雨夜钢琴', n:3 } });
+  assert.equal(oddSongs.status, 400);
+  assert.equal(oddSongs.body.error.param, 'n');
+  const balanceBeforeMusic = (await call('GET', '/api/credits')).body.balance;
+  const musicRequest = { model:'suno-v6.1', mode:'custom', title:'雨夜街角', prompt:'[主歌]\n路灯把雨丝拉长', style:'城市流行，钢琴', vocal_gender:'female', n:2 };
+  const song = await call('POST', '/v1/music', { bearer:secret, body:musicRequest, headers:{ 'Idempotency-Key':'song-1' } });
+  assert.equal(song.status, 200, JSON.stringify(song.body));
+  assert.match(song.body.id, /^music_[a-f0-9]+$/);
+  assert.equal(song.body.object, 'music');
+  assert.equal(song.body.n, 2);
+  assert.equal(song.body.mode, 'custom');
+  assert.equal(song.body.credits, sunoModel.pricing[0].credits * 2, 'each song is billed');
+  assert.equal((await call('GET', '/api/credits')).body.balance, balanceBeforeMusic - song.body.credits);
+  assert.equal((await call('POST', '/v1/music', { bearer:secret, body:musicRequest, headers:{ 'Idempotency-Key':'song-1' } })).body.id, song.body.id, 'retries return the same music task');
+  let songTask = song.body;
+  for (let attempt = 0; attempt < 120 && !['completed', 'failed'].includes(songTask.status); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    songTask = (await call('GET', `/v1/music/${song.body.id}`, { bearer:secret })).body;
+  }
+  assert.equal(songTask.status, 'failed', JSON.stringify(songTask));
+  assert.deepEqual(songTask.data, []);
+  assert.ok(songTask.error?.message);
+  assert.equal(sunoSubmissions.length, 1, 'one provider request makes both songs');
+  assert.equal(sunoSubmissions[0].tags, '城市流行，钢琴');
+  assert.equal(sunoSubmissions[0].title, '雨夜街角');
+  assert.equal(sunoSubmissions[0].metadata.vocal_gender, 'f');
+  assert.equal((await call('GET', '/api/credits')).body.balance, balanceBeforeMusic, 'failed songs are refunded');
+  assert.deepEqual((await call('GET', '/v1/music', { bearer:secret })).body.data.map(item => item.id), [song.body.id]);
+  const consoleSongs = (await call('GET', '/api/console/tasks?kind=music')).body.tasks;
+  assert.deepEqual(consoleSongs.map(item => item.id), [song.body.id]);
+  assert.equal(consoleSongs[0].refunded, true);
+  assert.deepEqual(consoleSongs[0].outputs.map(item => item.mediaType), ['music', 'music']);
+  assert.equal((await call('GET', `/api/console/tasks/${song.body.id}`)).body.task.kind, 'music');
+  assert.equal((await call('GET', `/v1/music/${song.body.id}/content?index=0`, { bearer:secret })).body.error.code, 'task_not_completed');
+  assert.deepEqual((await call('DELETE', `/v1/music/${song.body.id}`, { bearer:secret })).body, { id:song.body.id, object:'music.deleted', deleted:true });
+  assert.equal((await call('GET', `/v1/music/${song.body.id}`, { bearer:secret })).status, 404);
 });
 
 test('API platform stays paused unless explicitly enabled', { timeout:30_000 }, async t => {

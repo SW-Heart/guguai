@@ -1,6 +1,6 @@
 // Task records and usage statistics.
-import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=3';
-import { icon } from './icons.js?v=1';
+import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=4';
+import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- charts
 
@@ -213,13 +213,14 @@ export function statusBadge(task) {
 export function paramSummary(task) {
   const params = task.params || {};
   if (task.kind === 'video') return [params.seconds && `${params.seconds} 秒`, params.size, params.mode && ({ text:'文生视频', reference:'参考素材', first_last:'首尾帧' }[params.mode] || params.mode)].filter(Boolean).join(' · ');
+  if (task.kind === 'music') return [params.n && `${params.n} 首`, params.mode && ({ simple:'描述生成', custom:'自定义创作' }[params.mode] || params.mode), params.instrumental ? '纯音乐' : '', params.title].filter(Boolean).join(' · ');
   return [params.n && `${params.n} 张`, params.size, params.quality].filter(Boolean).join(' · ');
 }
 
 function taskRow(task) {
   const credits = task.refunded ? '<span class="muted">已退回</span>' : formatNumber(task.credits, 4);
   return `<tr data-task-row="${escapeHtml(task.id)}" data-task-open="${escapeHtml(task.id)}" tabindex="0" aria-label="查看任务 ${escapeHtml(task.id)}">
-    <td data-label="任务"><span class="task-cell"><span class="kind-icon">${icon(task.kind === 'video' ? 'video' : 'image')}</span><span><code class="plain">${escapeHtml(task.id)}</code><small class="muted block">${escapeHtml(task.keyName)}</small></span></span></td>
+    <td data-label="任务"><span class="task-cell"><span class="kind-icon">${icon({ video:'video', music:'music' }[task.kind] || 'image')}</span><span><code class="plain">${escapeHtml(task.id)}</code><small class="muted block">${escapeHtml(task.keyName)}</small></span></span></td>
     <td data-label="模型">${escapeHtml(modelName(task.model))}</td>
     <td data-label="参数" class="muted">${escapeHtml(paramSummary(task) || '—')}</td>
     <td data-label="状态">${statusBadge(task)}</td>
@@ -269,7 +270,7 @@ export async function loadTasks({ reset = false } = {}) {
     data.tasks.forEach(task => taskState.tasks.set(task.id, task));
     const rows = data.tasks.map(taskRow).join('');
     const filtered = ['kind', 'key', 'model'].some(name => form.elements[name].value);
-    if (reset) body.innerHTML = rows || `<tr><td colspan="6" class="empty-cell">${filtered ? '没有符合条件的任务，换个筛选条件试试。' : '还没有任务。调用图片或视频接口后，任务会显示在这里。'}</td></tr>`;
+    if (reset) body.innerHTML = rows || `<tr><td colspan="6" class="empty-cell">${filtered ? '没有符合条件的任务，换个筛选条件试试。' : '还没有任务。调用图片、视频或音乐接口后，任务会显示在这里。'}</td></tr>`;
     else body.insertAdjacentHTML('beforeend', rows);
     taskState.cursor = data.nextCursor;
     more.hidden = !data.hasMore;
@@ -283,12 +284,15 @@ export async function loadTasks({ reset = false } = {}) {
 function outputHtml(task, output) {
   const url = `/api/console/tasks/${encodeURIComponent(task.id)}/content?index=${output.index}`;
   const name = `${task.id}${task.kind === 'video' ? '' : `-${output.index + 1}`}`;
-  if (!output.ready) return `<div class="output-tile is-empty"><span>${task.status === 'completed' || task.status === 'failed' ? '这一项没有生成成功，费用已退回' : '生成中'}</span></div>`;
-  if (task.expired) return '<div class="output-tile is-empty"><span>已超过 24 小时保存期限</span></div>';
+  const music = task.kind === 'music';
+  if (!output.ready) return `<div class="output-tile is-empty${music ? ' is-audio' : ''}"><span>${task.status === 'completed' || task.status === 'failed' ? '这一项没有生成成功，费用已退回' : '生成中'}</span></div>`;
+  if (task.expired) return `<div class="output-tile is-empty${music ? ' is-audio' : ''}"><span>已超过 24 小时保存期限</span></div>`;
   const media = task.kind === 'video'
     ? `<video src="${url}" controls preload="metadata" playsinline></video>`
-    : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="生成结果 ${output.index + 1}" loading="lazy"></a>`;
-  return `<figure class="output-tile">${media}<figcaption><span>${task.kind === 'video' ? '视频' : `第 ${output.index + 1} 张`}</span><a class="secondary-button compact" href="${url}" download="${escapeHtml(name)}">${icon('download')}下载</a></figcaption></figure>`;
+    : music ? `<div class="output-audio"><span class="output-audio-icon">${icon('music')}</span><b>${escapeHtml(output.title || `第 ${output.index + 1} 首`)}</b><audio src="${url}" controls preload="none"></audio></div>`
+      : `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="生成结果 ${output.index + 1}" loading="lazy"></a>`;
+  const caption = task.kind === 'video' ? '视频' : music ? `第 ${output.index + 1} 首` : `第 ${output.index + 1} 张`;
+  return `<figure class="output-tile${music ? ' is-audio' : ''}">${media}<figcaption><span>${caption}</span><a class="secondary-button compact" href="${url}" download="${escapeHtml(name)}">${icon('download')}下载</a></figcaption></figure>`;
 }
 
 function renderTaskDrawer(task) {

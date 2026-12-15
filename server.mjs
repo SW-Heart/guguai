@@ -3227,6 +3227,7 @@ function apiModelCatalog() {
   const value = buildApiModelCatalog({
     imageModels:availableImageModels(),
     videoModels:videoCapabilities.models || [],
+    musicModels:process.env.DUOMI_API_KEY ? musicModels : [],
     prices:publicPlatformPrices(pricing, videoCapabilities),
     imageAspectRatios:[...imageSizes],
   });

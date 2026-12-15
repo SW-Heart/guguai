@@ -1,6 +1,6 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=3';
-import { icon } from './icons.js?v=1';
+import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=4';
+import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
 
@@ -41,6 +41,11 @@ const EXAMPLE = { image:'https://example.com/reference.png', last:'https://examp
 
 /** Which calling scenarios a model supports, in the order they are shown. */
 export function sampleScenarios(model) {
+  if (model.type === 'music') return [
+    { id:'simple', label:'描述生成' },
+    { id:'custom', label:'自定义歌词' },
+    { id:'instrumental', label:'纯音乐' },
+  ];
   if (model.type === 'video') {
     const reference = model.modes?.find(mode => mode.mode === 'reference');
     const firstLast = model.modes?.find(mode => mode.mode === 'first_last');
@@ -60,10 +65,81 @@ const SCENARIO_NOTES = {
   url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
   first_last:'input_reference 按顺序传首帧和尾帧两张图片，可以是链接、data URL 或上传的文件。',
+  custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
+  instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
 };
 
 const pyValue = value => Array.isArray(value) ? `[${value.map(pyValue).join(', ')}]` : typeof value === 'number' ? String(value) : `"${value}"`;
 const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', ')}]` : typeof value === 'number' ? String(value) : `'${value}'`;
+
+const MUSIC_LYRICS = '[主歌]\n路灯把雨丝拉长\n我在街角等月亮\n\n[副歌]\n把今晚唱成一首歌';
+
+/** Ready-to-run music samples: create a task, then query it until the songs are ready. */
+function musicSamples(model, scenario) {
+  const base = state.baseUrl || `${location.origin}/v1`;
+  const fields = scenario === 'custom'
+    ? [['model', model.id], ['mode', 'custom'], ['title', '雨夜街角'], ['prompt', MUSIC_LYRICS], ['style', '城市流行，钢琴，温暖'], ['vocal_gender', 'female'], ['n', 2]]
+    : scenario === 'instrumental'
+      ? [['model', model.id], ['mode', 'custom'], ['instrumental', true], ['style', '轻柔钢琴与弦乐，舒缓，适合阅读'], ['n', 2]]
+      : [['model', model.id], ['prompt', '雨夜城市里的一首温柔流行歌，钢琴和弦乐'], ['n', 2]];
+  const py = value => typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? String(value) : JSON.stringify(value);
+  const js = value => typeof value === 'string' ? (value.includes('\n') ? `\`${value}\`` : `'${value}'`) : String(value);
+  const python = `import time
+from openai import OpenAI
+
+client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
+
+# 1. 创建任务，返回任务 ID
+task = client.post("/music", cast_to=dict, body={
+${fields.map(([key, value]) => `    "${key}": ${py(value)},`).join('\n')}
+})
+task_id = task["id"]  # 例如 music_xxx
+
+# 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 data[].url 就是歌曲链接
+while task["status"] in ("queued", "in_progress"):
+    time.sleep(10)
+    task = client.get(f"/music/{task_id}", cast_to=dict)
+    print(task["status"], task["progress"])
+
+if task["status"] == "completed":
+    for song in task["data"]:
+        print(song["title"], song["url"])
+else:
+    print("生成失败:", task["error"]["message"])`;
+  const node = `import OpenAI from 'openai';
+
+const client = new OpenAI({ baseURL: '${base}', apiKey: process.env.GUGU_API_KEY });
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// 1. 创建任务，返回任务 ID
+let task = await client.post('/music', {
+  body: {
+${fields.map(([key, value]) => `    ${key}: ${js(value)},`).join('\n')}
+  },
+});
+const taskId = task.id; // 例如 music_xxx
+
+// 2. 用任务 ID 查询：未完成时返回状态和进度，完成后 data[].url 就是歌曲链接
+while (['queued', 'in_progress'].includes(task.status)) {
+  await sleep(10_000);
+  task = await client.get(\`/music/\${taskId}\`);
+  console.log(task.status, task.progress);
+}
+
+if (task.status === 'completed') task.data.forEach(song => console.log(song.title, song.url));
+else console.log('生成失败:', task.error.message);`;
+  const body = JSON.stringify(Object.fromEntries(fields), null, 2).split('\n').map((line, index) => index ? `  ${line}` : line).join('\n');
+  const curl = `# 1. 创建任务，返回 JSON 中的 id 就是任务 ID（例如 music_xxx）
+curl ${base}/music \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '${body}'
+
+# 2. 用任务 ID 查询：未完成时返回 status 和 progress，
+#    status 为 completed 时 data[].url 就是歌曲链接，可直接下载
+curl ${base}/music/music_xxx -H "Authorization: Bearer $GUGU_API_KEY"`;
+  return { python, node, curl };
+}
 
 /**
  * Ready-to-run samples for one model and scenario: create a task (optionally
@@ -71,6 +147,7 @@ const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', '
  * the finished task carries the result links.
  */
 export function modelSamples(model, scenario = 'text') {
+  if (model.type === 'music') return musicSamples(model, scenario);
   const base = state.baseUrl || `${location.origin}/v1`;
   const video = model.type === 'video';
   const modeId = scenario === 'text' ? 'text' : scenario === 'first_last' ? 'first_last' : 'reference';
@@ -219,8 +296,9 @@ export function setSampleScenario(name, scenario) {
 }
 
 export function mountSampleWidget(name, model) {
-  widgets.set(name, { model, scenario:'text' });
-  setSampleScenario(name, 'text');
+  const first = sampleScenarios(model)[0]?.id || 'text';
+  widgets.set(name, { model, scenario:first });
+  setSampleScenario(name, first);
 }
 
 // ---------------------------------------------------------------- docs
@@ -239,14 +317,15 @@ export async function renderDocs() {
   const videoMode = video?.modes?.find(mode => mode.mode === 'text') || video?.modes?.[0];
   const videoSize = videoMode?.sizes?.find(item => item.resolution === '720p')?.size || videoMode?.sizes?.[0]?.size || '1280x720';
   const videoSeconds = String(videoMode?.default_seconds || videoMode?.seconds?.[0] || 5);
+  const music = catalog.find(model => model.type === 'music');
   const sections = [
-    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['images', '图片生成'], ['videos', '视频生成'], ['references', '参考素材'],
+    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['images', '图片生成'], ['videos', '视频生成'], ...(music ? [['music', '音乐生成']] : []), ['references', '参考素材'],
     ['tasks', '任务状态'], ['download', '下载结果'], ['errors', '错误处理'], ['billing', '计费'], ['limits', '频率限制与重试'], ['models', '模型参数'],
   ];
   toc.innerHTML = `<b>目录</b>${sections.map(([id, title]) => `<a href="#${id}">${title}</a>`).join('')}<div class="toc-models">${catalog.map(model => `<a href="#doc-${escapeHtml(model.id)}">${escapeHtml(model.name)}</a>`).join('')}</div>`;
   body.innerHTML = `
     <h1 id="docs-title">接口文档</h1>
-    <p>接口路径与参数格式兼容 OpenAI，可以直接使用 OpenAI 官方 SDK，或任何支持自定义接口地址的工具。图片和视频都是异步任务：先创建任务，再查询结果。</p>
+    <p>接口路径与参数格式兼容 OpenAI，可以直接使用 OpenAI 官方 SDK，或任何支持自定义接口地址的工具。${music ? '图片、视频和音乐' : '图片和视频'}都是异步任务：先创建任务，再查询结果。</p>
 
     <h2 id="auth">认证与接口地址</h2>
     <p>接口地址：</p>${codeBlock(base)}
@@ -268,6 +347,11 @@ export async function renderDocs() {
       <tr><td><code>GET /v1/videos/{id}/content</code></td><td>下载视频文件</td></tr>
       <tr><td><code>GET /v1/videos</code></td><td>列出视频任务，支持 <code>limit</code>、<code>after</code>、<code>order</code></td></tr>
       <tr><td><code>DELETE /v1/videos/{id}</code></td><td>删除已结束的视频任务及其结果</td></tr>
+      ${music ? `<tr><td><code>POST /v1/music</code></td><td>创建音乐任务</td></tr>
+      <tr><td><code>GET /v1/music/{id}</code></td><td>查询音乐任务</td></tr>
+      <tr><td><code>GET /v1/music/{id}/content?index=0</code></td><td>下载第 index 首歌曲</td></tr>
+      <tr><td><code>GET /v1/music</code></td><td>列出音乐任务，支持 <code>limit</code>、<code>after</code>、<code>order</code></td></tr>
+      <tr><td><code>DELETE /v1/music/{id}</code></td><td>删除已结束的音乐任务及其结果</td></tr>` : ''}
     </tbody></table></div>
 
     <h2 id="images">图片生成</h2>
@@ -347,7 +431,42 @@ export async function renderDocs() {
   "error": null
 }`)}
     <p>需要参考图、参考视频或参考音频时，见下方 <a href="#references">参考素材</a>。</p>
-
+${music ? `
+    <h2 id="music">音乐生成</h2>
+    <p>一次请求生成 <code>n</code> 首歌（2–10 的偶数，默认 2），每首单独计费。有两种创作方式：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">mode</th><th scope="col">需要提供</th><th scope="col">适合</th></tr></thead><tbody>
+      <tr><td><code>simple</code>（默认）</td><td><code>prompt</code>：一句音乐描述，最多 500 字</td><td>只有想法，歌词和曲风交给模型</td></tr>
+      <tr><td><code>custom</code></td><td><code>prompt</code>：歌词，最多 5000 字；<code>style</code>：曲风，最多 1000 字</td><td>已经写好歌词，或想精确控制曲风、歌名和人声</td></tr>
+    </tbody></table></div>
+    <p>设置 <code>instrumental: true</code> 生成纯音乐。custom 模式下的纯音乐只需要 <code>style</code>，不传 <code>prompt</code>。</p>
+    ${codeBlock(`curl ${base}/music \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${music.id}",
+    "prompt": "雨夜城市里的一首温柔流行歌，钢琴和弦乐",
+    "n": 2
+  }'`)}
+    <p>生成完成后查询任务，<code>data</code> 中给出每首歌的链接、歌名、时长（秒）和封面图，打开链接即可下载，无需携带密钥：</p>
+    ${codeBlock(`{
+  "id": "music_3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f",
+  "object": "music",
+  "model": "${music.id}",
+  "status": "completed",
+  "progress": 100,
+  "n": 2,
+  "mode": "simple",
+  "instrumental": false,
+  "credits": ${Number(music.pricing?.[0]?.credits || 0) * 2},
+  "data": [
+    { "index": 0, "url": "${base}/music/music_3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f/content?index=0&token=...", "title": "雨夜街角", "duration": 182.4, "cover_url": "https://..." },
+    { "index": 1, "url": "${base}/music/music_3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f/content?index=1&token=...", "title": "雨夜街角", "duration": 176.9, "cover_url": "https://..." }
+  ],
+  "error": null
+}`)}
+    <p>音乐通常需要 1–3 分钟，建议每 10 秒查询一次。同一任务中只有部分歌曲失败时，任务仍为 <code>completed</code>，失败的歌曲不计费，<code>error</code> 中会说明。三种写法的完整示例：</p>
+    ${sampleWidgetHtml('doc-music', music)}
+` : ''}
     <h2 id="references">参考素材</h2>
     <p>参考素材和其他参数放在同一个创建请求里提交，不需要单独上传接口。每个素材可以用下面三种方式之一传入，同一个请求里也可以混用：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">方式</th><th scope="col">写法</th><th scope="col">适合</th></tr></thead><tbody>
@@ -377,16 +496,16 @@ export async function renderDocs() {
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">status</th><th scope="col">含义</th></tr></thead><tbody>
       <tr><td><code>queued</code></td><td>已提交，等待开始</td></tr>
       <tr><td><code>in_progress</code></td><td>生成中，<code>progress</code> 为大致进度（0–100）</td></tr>
-      <tr><td><code>completed</code></td><td>已完成，视频的 <code>url</code>、图片的 <code>data[].url</code> 为结果链接</td></tr>
+      <tr><td><code>completed</code></td><td>已完成，视频的 <code>url</code>、图片${music ? '和音乐' : ''}的 <code>data[].url</code> 为结果链接</td></tr>
       <tr><td><code>failed</code></td><td>生成失败，<code>error</code> 中有原因，本次扣除的积分会自动退回</td></tr>
     </tbody></table></div>
-    <p>建议图片每 5 秒、视频每 10 秒查询一次。多张图片中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
+    <p>建议图片每 5 秒、视频${music ? '和音乐' : ''}每 10 秒查询一次。多张图片${music ? '或多首歌曲' : ''}中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
 
     <h2 id="download">下载结果</h2>
     <p>任务完成后，查询结果中的链接可以直接打开或下载，不需要携带密钥。生成结果保存 24 小时，到期时间见 <code>expires_at</code>，到期后文件和链接都会失效，请及时下载保存。</p>
     ${codeBlock(`curl -L "<查询结果中的 url>" -o output.mp4`)}
     <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。</p>
-    <p>使用 OpenAI SDK 时，也可以携带密钥调用 <code>GET /v1/videos/{id}/content</code> 或 <code>GET /v1/images/{id}/content?index=0</code> 下载，例如 Python 的 <code>client.videos.download_content(id)</code>。</p>
+    <p>使用 OpenAI SDK 时，也可以携带密钥调用 <code>GET /v1/videos/{id}/content</code>、<code>GET /v1/images/{id}/content?index=0</code>${music ? ' 或 <code>GET /v1/music/{id}/content?index=0</code>' : ''} 下载，例如 Python 的 <code>client.videos.download_content(id)</code>。</p>
 
     <h2 id="errors">错误处理</h2>
     <p>出错时返回对应的 HTTP 状态码，响应体格式与 OpenAI 相同：</p>
@@ -431,6 +550,7 @@ export async function renderDocs() {
     ${catalog.map(model => `<section class="doc-model" id="doc-${escapeHtml(model.id)}"><h3>${escapeHtml(model.name)} <code>${escapeHtml(model.id)}</code></h3>${modelSpecHtml(model)}<h4>调用示例</h4>${sampleWidgetHtml(`doc-${model.id}`, model)}</section>`).join('')}
   `;
   if (video) mountSampleWidget('doc-references', video);
+  if (music) mountSampleWidget('doc-music', music);
   catalog.forEach(model => mountSampleWidget(`doc-${model.id}`, model));
   if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 }

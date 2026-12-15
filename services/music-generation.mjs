@@ -1,6 +1,14 @@
 import { creditsToMicro, microToCredits } from '../lib/billing.mjs';
 import { musicSongPrice } from '../lib/pricing.mjs';
+import { generationRequestFingerprint } from '../lib/generation-service.mjs';
 import { musicModels, musicPayload, musicSettings } from '../public/features/music/catalog.js';
+
+// Songs of one request get stable IDs from the request's idempotency key, so a
+// retried request finds the same records. The API reads its tasks back by them.
+export function musicGenerationIds(userId, generationRequestId, quantity, fingerprint = generationRequestFingerprint) {
+  const id = fingerprint({ userId, generationRequestId, type:'music' });
+  return Array.from({ length:quantity }, (_, index) => index === 0 ? id : fingerprint({ type:'music-output', id, index }));
+}
 
 export function musicQuote(input, pricing, enabled) {
   if (!enabled) throw Object.assign(new Error('音乐服务暂不可用，请稍后重试'), { statusCode:503 });

@@ -83,11 +83,12 @@ export async function loadCatalog({ force = false } = {}) {
 }
 
 export const modelName = id => state.catalog?.find(model => model.id === id)?.name || id;
-export const typeLabel = type => type === 'image' ? '图片' : '视频';
+export const typeLabel = type => ({ image:'图片', video:'视频', music:'音乐' })[type] || '视频';
 export const taskStatusText = { queued:'排队中', in_progress:'生成中', completed:'已完成', failed:'失败' };
 
 export function priceUnit(model, row) {
   if (row.unit === 'second') return '秒';
+  if (row.unit === 'song' || model.type === 'music') return '首';
   if (model.type === 'video') return '次';
   return model.id === 'midjourney' ? '组（4 张）' : '张';
 }
@@ -118,6 +119,9 @@ export function modelSpecHtml(model) {
   const params = `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">参数</th><th scope="col">类型</th><th scope="col">必填</th><th scope="col">默认值</th><th scope="col">可选值</th><th scope="col">说明</th></tr></thead><tbody>${
     model.parameters.map(param => `<tr><td><code>${escapeHtml(param.name)}</code></td><td>${escapeHtml(param.type)}</td><td>${param.required ? '是' : '否'}</td><td>${param.default === undefined ? '—' : `<code>${escapeHtml(param.default)}</code>`}</td><td class="values-cell">${valuesText(param)}</td><td>${escapeHtml(param.description)}${param.endpoints ? `<br><span class="muted">仅用于 ${param.endpoints.map(escapeHtml).join('、')}</span>` : ''}</td></tr>`).join('')
   }</tbody></table></div>`;
+  const musicModes = model.type === 'music' && model.modes?.length ? `<h4>创作方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">说明</th></tr></thead><tbody>${
+    model.modes.map(mode => `<tr><td><code>${escapeHtml(mode.mode)}</code> ${escapeHtml(mode.label)}</td><td>${escapeHtml(mode.description || '')}</td></tr>`).join('')
+  }</tbody></table></div>` : '';
   const modes = model.type === 'video' ? `<h4>生成方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">时长（秒）</th><th scope="col">画幅</th><th scope="col">清晰度</th><th scope="col">参考素材上限</th></tr></thead><tbody>${
     model.modes.map(mode => {
       const refs = mode.mode === 'text' ? '不需要' : `图片 ${mode.references.image} · 视频 ${mode.references.video} · 音频 ${mode.references.audio}（合计 ${mode.references.total}，至少 ${mode.references.min}）`;
@@ -133,13 +137,13 @@ export function modelSpecHtml(model) {
   const pricing = model.pricing?.length ? `<h4>价格</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">规格</th><th scope="col" class="num">积分</th><th scope="col" class="num">人民币</th></tr></thead><tbody>${
     model.pricing.map(row => `<tr><td>${escapeHtml(row.quality)}</td><td class="num">${formatNumber(row.credits, 4)} / ${priceUnit(model, row)}</td><td class="num">¥${formatNumber(row.yuan, 4)} / ${priceUnit(model, row)}</td></tr>`).join('')
   }</tbody></table></div>` : '';
-  return `${model.description ? `<p>${escapeHtml(model.description)}</p>` : ''}<p class="muted">接口：${model.endpoints.map(path => `<code>POST ${escapeHtml(path)}</code>`).join(' ')}</p><h4>参数</h4>${params}${modes}${pricing}`;
+  return `${model.description ? `<p>${escapeHtml(model.description)}</p>` : ''}<p class="muted">接口：${model.endpoints.map(path => `<code>POST ${escapeHtml(path)}</code>`).join(' ')}</p><h4>参数</h4>${params}${modes}${musicModes}${pricing}`;
 }
 
 // ---------------------------------------------------------------- model cards
 
 const LOGOS = [[/^(wan|happywan)/, 'qwen-color'], [/^kling/, 'kling-color'], [/^magi/, 'sandai'], [/^(seedream|seedance)/, 'bytedance-color'],
-  [/^(nano-banana|veo|oai)/, 'gemini-color'], [/^gpt-image/, 'openai'], [/^midjourney/, 'midjourney'], [/^grok/, 'grok'], [/^minimax/, 'minimax-color']];
+  [/^(nano-banana|veo|oai)/, 'gemini-color'], [/^gpt-image/, 'openai'], [/^midjourney/, 'midjourney'], [/^grok/, 'grok'], [/^minimax/, 'minimax-color'], [/^suno/, 'suno']];
 
 export function modelLogoHtml(model) {
   const file = LOGOS.find(([pattern]) => pattern.test(model.id))?.[1];
@@ -168,6 +172,15 @@ export function modelFacts(model) {
       { icon:'image', label:'参考素材', value:refs.length ? refs.map(([kind, count]) => `${{ image:'图片', video:'视频', audio:'音频' }[kind]} ${count}`).join(' · ') : '仅文字描述' },
     ].filter(item => item.value);
   }
+  if (model.type === 'music') {
+    const max = Number(model.limits?.songs_per_request || 0);
+    return [
+      { icon:'music', label:'创作方式', value:(model.modes || []).map(mode => mode.label).join(' · ') },
+      { icon:'mic', label:'声音', value:'人声演唱 · 纯音乐' },
+      { icon:'grid', label:'数量', value:max ? `每次 2–${max} 首` : '' },
+      { icon:'sparkle', label:'可设置', value:'歌名 · 曲风 · 人声性别' },
+    ].filter(item => item.value);
+  }
   const param = name => model.parameters?.find(item => item.name === name);
   const ratios = (param('size')?.values || []).filter(value => /^\d+:\d+$/.test(value));
   const qualities = param('quality')?.values || [];
@@ -181,6 +194,7 @@ export function modelFacts(model) {
 }
 
 export function modelModeText(model) {
+  if (model.type === 'music') return (model.modes || []).map(mode => mode.label).join(' · ') || '音乐生成';
   if (model.type !== 'video') return '图片生成';
   return (model.modes || []).map(mode => mode.label).join(' · ') || '视频生成';
 }

@@ -1,14 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { normalizeImageRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
+import { normalizeImageRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
 import { assertPublicUrl, decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
 import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
+import { musicGenerationIds } from '../../services/music-generation.mjs';
 import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 
 // OpenAI-compatible endpoints. Paths and payload shapes follow the OpenAI API
 // (models, images, videos); image creation is asynchronous like videos, and
 // results are read back with GET /v1/images/{id} the same way as videos.
+// Music has no OpenAI counterpart and follows the same task shape as images
+// at /v1/music: one task, several songs in data[].
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -23,6 +26,14 @@ const EXTENSIONS = Object.freeze({
   'image/png':'.png', 'image/jpeg':'.jpg', 'image/webp':'.webp', 'video/mp4':'.mp4', 'video/webm':'.webm', 'video/quicktime':'.mov',
   'audio/mpeg':'.mp3', 'audio/wav':'.wav', 'audio/ogg':'.ogg', 'audio/mp4':'.m4a', 'audio/flac':'.flac', 'audio/webm':'.weba',
 });
+// Per kind: URL segment, task ID prefix, object name and how results are named.
+const KINDS = Object.freeze({
+  image:Object.freeze({ path:'images', prefix:'img', label:'图片', unit:'张图片' }),
+  video:Object.freeze({ path:'videos', prefix:'video', label:'视频', unit:'个视频' }),
+  music:Object.freeze({ path:'music', prefix:'music', label:'音乐', unit:'首音乐' }),
+});
+const KIND_BY_PATH = Object.freeze(Object.fromEntries(Object.entries(KINDS).map(([kind, item]) => [item.path, kind])));
+const TASK_ID = '((?:img|video|music)_[a-f0-9]{8,64})';
 const ERROR_TYPES = Object.freeze({ 400:'invalid_request_error', 401:'invalid_request_error', 403:'permission_error', 404:'invalid_request_error', 405:'invalid_request_error', 409:'invalid_request_error', 410:'invalid_request_error', 413:'invalid_request_error', 415:'invalid_request_error', 429:'rate_limit_error' });
 
 export class ApiError extends Error {
@@ -166,6 +177,7 @@ export function createOpenAiCompatRoute({
   const listOf = value => value === undefined || value === null || value === '' ? [] : [].concat(value).filter(item => item !== undefined && item !== null && item !== '');
 
   function referenceSources(body, kind) {
+    if (kind === 'music') return [];
     if (kind === 'image') return listOf(body.image).map(source => ({ source, slot:'image', param:'image' }));
     return [
       ...listOf(body.input_reference).map(source => ({ source, slot:'image', param:'input_reference' })),
@@ -298,7 +310,7 @@ export function createOpenAiCompatRoute({
       : null;
     let error = null;
     if (status === 'failed') error = { code:failure?.code || 'generation_failed', message:failure ? `${failure.message}。${failure.suggestion}` : '生成失败，本次费用已退回' };
-    else if (status === 'completed' && (failed.length || missing)) error = { code:'partial_failure', message:`${failed.length + missing} 张图片生成失败，对应费用已退回` };
+    else if (status === 'completed' && (failed.length || missing)) error = { code:'partial_failure', message:`${failed.length + missing} ${KINDS[task.kind]?.unit || '项'}生成失败，对应费用已退回` };
     return { status, progress, completed, error, credits:chargedMicro / 1_000_000, refunded:status === 'failed' && failed.every(item => item.creditStatus === 'refunded'), finishedAt };
   }
 
@@ -310,7 +322,7 @@ export function createOpenAiCompatRoute({
   }
 
   function contentUrl(req, userId, task, index, expiresAt) {
-    const base = `${baseUrl(req)}/v1/${task.kind === 'video' ? 'videos' : 'images'}/${task.id}/content`;
+    const base = `${baseUrl(req)}/v1/${KINDS[task.kind].path}/${task.id}/content`;
     const params = new URLSearchParams(task.kind === 'video' ? {} : { index:String(index) });
     if (encodeCursor) {
       const expires = Math.min(unix(now()) + LINK_TTL_SECONDS, expiresAt || Infinity);
@@ -364,7 +376,39 @@ export function createOpenAiCompatRoute({
     };
   }
 
-  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(req, userId, task) : imageObject(req, userId, task);
+  function musicObject(req, userId, task) {
+    const state = taskState(userId, task);
+    const completedAt = state.status === 'completed' ? unix(state.finishedAt) : null;
+    const expiresAt = completedAt ? completedAt + RESULT_RETENTION_SECONDS : null;
+    return {
+      id:task.id,
+      object:'music',
+      model:task.modelId,
+      status:state.status,
+      progress:state.progress,
+      created_at:unix(task.createdAt),
+      completed_at:completedAt,
+      expires_at:expiresAt,
+      n:task.generationIds.length,
+      mode:task.params.mode,
+      instrumental:task.params.instrumental,
+      credits:state.credits,
+      data:state.completed.map(generation => {
+        const index = task.generationIds.indexOf(generation.id);
+        const song = publicGeneration(generation);
+        return {
+          index,
+          url:contentUrl(req, userId, task, index, expiresAt),
+          title:song.title || null,
+          duration:Number.isFinite(Number(song.duration)) && song.duration !== null ? Number(song.duration) : null,
+          cover_url:song.musicCoverUrl || null,
+        };
+      }).sort((a, b) => a.index - b.index),
+      error:state.error,
+    };
+  }
+
+  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(req, userId, task) : task.kind === 'music' ? musicObject(req, userId, task) : imageObject(req, userId, task);
 
   function submissionError(result) {
     const data = result.data || {};
@@ -387,7 +431,7 @@ export function createOpenAiCompatRoute({
     const catalog = apiCatalog();
     const model = catalog.find(item => item.id === modelId);
     if (!model) throw new ApiError(404, `模型 ${modelId} 不存在或暂不可用，可通过 GET /v1/models 查看可用模型`, { code:'model_not_found', param:'model' });
-    if (model.type !== kind) throw new ApiError(400, `${model.name} 是${model.type === 'image' ? '图片' : '视频'}模型，请使用 ${model.endpoints[0]}`, { code:'invalid_model_for_endpoint', param:'model' });
+    if (model.type !== kind) throw new ApiError(400, `${model.name} 是${KINDS[model.type]?.label || ''}模型，请使用 ${model.endpoints[0]}`, { code:'invalid_model_for_endpoint', param:'model' });
 
     const sources = referenceSources(body, kind);
     if (requireImage && !sources.length) throw new ApiError(400, '请提供参考图 image', { code:'invalid_parameter', param:'image' });
@@ -395,9 +439,9 @@ export function createOpenAiCompatRoute({
     for (const item of sources) counts[item.slot]++;
     let normalized;
     try {
-      normalized = kind === 'image'
-        ? normalizeImageRequest(model, body, { referenceCount:counts.image })
-        : normalizeVideoRequest(model, body, { referenceCounts:counts });
+      normalized = kind === 'image' ? normalizeImageRequest(model, body, { referenceCount:counts.image })
+        : kind === 'music' ? normalizeMusicRequest(model, body)
+          : normalizeVideoRequest(model, body, { referenceCounts:counts });
     } catch (error) {
       throw new ApiError(error.statusCode || 400, error.message, { code:error.apiCode || 'invalid_parameter', param:error.apiParam || null });
     }
@@ -418,8 +462,10 @@ export function createOpenAiCompatRoute({
       ? `api${sha256(`${user.id}:${idempotencyKey}`).slice(0, 40)}`
       : `api${randomBytes(16).toString('hex')}`;
     const quantity = Number(normalized.input.quantity || 1);
-    const generationIds = quantity === 1 ? [requestId] : Array.from({ length:quantity }, (_, index) => `${requestId}-${index + 1}`);
-    const taskId = `${kind === 'video' ? 'video' : 'img'}_${requestId.slice(3, 35)}`;
+    // Songs are stored under IDs derived from the request ID (see the music service).
+    const generationIds = kind === 'music' ? musicGenerationIds(user.id, requestId, quantity)
+      : quantity === 1 ? [requestId] : Array.from({ length:quantity }, (_, index) => `${requestId}-${index + 1}`);
+    const taskId = `${KINDS[kind].prefix}_${requestId.slice(3, 35)}`;
     ctx.taskId = taskId;
 
     const assets = await ingestReferences(user.id, sources, model.id);
@@ -436,7 +482,7 @@ export function createOpenAiCompatRoute({
     try {
       const submit = maxCostMicro => submitGeneration({
         user, scope:API_SCOPE, headerRequestId:requestId, maxCostMicro,
-        input:{ ...normalized.input, referenceAssetIds:assets.map(asset => asset.id) },
+        input:kind === 'music' ? normalized.input : { ...normalized.input, referenceAssetIds:assets.map(asset => asset.id) },
         taskExtras:{ apiTaskId:taskId, apiKeyId:key.id },
       });
       result = key.creditLimitMicro === null
@@ -464,7 +510,7 @@ export function createOpenAiCompatRoute({
 
   function findOwnTask(userId, taskId, kind) {
     const task = repo.findTask(userId, taskId, kind);
-    if (!task) throw new ApiError(404, `${kind === 'video' ? '视频' : '图片'}任务 ${taskId} 不存在`, { code:'not_found' });
+    if (!task) throw new ApiError(404, `${KINDS[kind].label}任务 ${taskId} 不存在`, { code:'not_found' });
     return task;
   }
 
@@ -487,7 +533,7 @@ export function createOpenAiCompatRoute({
     }
     for (const generation of generations) await hideGenerationForUser(userId, generation);
     repo.markTaskDeleted(userId, task.id);
-    return sendApiJson(res, 200, { id:task.id, object:task.kind === 'video' ? 'video.deleted' : 'image.deleted', deleted:true });
+    return sendApiJson(res, 200, { id:task.id, object:`${task.kind}.deleted`, deleted:true });
   }
 
   async function sendContent(res, userId, task, index) {
@@ -517,7 +563,7 @@ export function createOpenAiCompatRoute({
     const index = Number(payload?.i);
     if (!payload || payload.t !== taskId || !Number.isSafeInteger(index) || index < 0 || !(Number(payload.e) > unix(now()))) throw invalid();
     const task = repo.findTask(payload.u, taskId, kind);
-    if (!task) throw new ApiError(404, `${kind === 'video' ? '视频' : '图片'}任务 ${taskId} 不存在`, { code:'not_found' });
+    if (!task) throw new ApiError(404, `${KINDS[kind].label}任务 ${taskId} 不存在`, { code:'not_found' });
     ctx.userId = payload.u;
     ctx.taskId = task.id;
     ctx.modelId = task.modelId;
@@ -527,8 +573,8 @@ export function createOpenAiCompatRoute({
 
   async function dispatch(req, res, url, ctx) {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
-    const linked = req.method === 'GET' && url.searchParams.has('token') && pathname.match(/^\/v1\/(images|videos)\/((?:img|video)_[a-f0-9]{8,64})\/content$/);
-    if (linked) return sendLinkedContent(res, url, ctx, linked[1] === 'videos' ? 'video' : 'image', linked[2]);
+    const linked = req.method === 'GET' && url.searchParams.has('token') && pathname.match(new RegExp(`^/v1/(images|videos|music)/${TASK_ID}/content$`));
+    if (linked) return sendLinkedContent(res, url, ctx, KIND_BY_PATH[linked[1]], linked[2]);
     ctx.auth = authenticate(req);
     ctx.userId = ctx.auth.user.id;
     ctx.keyId = ctx.auth.key.id;
@@ -550,24 +596,26 @@ export function createOpenAiCompatRoute({
     if (pathname === '/v1/videos' && req.method === 'POST') return createTask(req, res, 'video', ctx);
     if (pathname === '/v1/images' && req.method === 'GET') return listTasks(req, res, url, 'image', userId);
     if (pathname === '/v1/videos' && req.method === 'GET') return listTasks(req, res, url, 'video', userId);
+    if (pathname === '/v1/music' && req.method === 'POST') return createTask(req, res, 'music', ctx);
+    if (pathname === '/v1/music' && req.method === 'GET') return listTasks(req, res, url, 'music', userId);
 
-    const taskMatch = pathname.match(/^\/v1\/(images|videos)\/((?:img|video)_[a-f0-9]{8,64})(\/content)?$/);
+    const taskMatch = pathname.match(new RegExp(`^/v1/(images|videos|music)/${TASK_ID}(/content)?$`));
     if (taskMatch) {
-      const kind = taskMatch[1] === 'videos' ? 'video' : 'image';
+      const kind = KIND_BY_PATH[taskMatch[1]];
       const task = findOwnTask(userId, taskMatch[2], kind);
       ctx.taskId = task.id;
       ctx.modelId = task.modelId;
       if (taskMatch[3] && req.method === 'GET') {
         const variant = url.searchParams.get('variant');
         if (kind === 'video' && variant && variant !== 'video') throw new ApiError(400, '目前只提供视频文件下载', { code:'invalid_parameter', param:'variant' });
-        const index = kind === 'image' ? Number(url.searchParams.get('index') || 0) : 0;
+        const index = kind === 'video' ? 0 : Number(url.searchParams.get('index') || 0);
         if (!Number.isSafeInteger(index) || index < 0) throw new ApiError(400, 'index 需为非负整数', { code:'invalid_parameter', param:'index' });
         return sendContent(res, userId, task, index);
       }
       if (!taskMatch[3] && req.method === 'GET') return sendApiJson(res, 200, objectFor(req, userId, task));
       if (!taskMatch[3] && req.method === 'DELETE') return deleteTask(res, userId, task);
     }
-    if (/^\/v1\/(models|images|videos)(\/|$)/.test(pathname)) throw new ApiError(405, `不支持 ${req.method} ${pathname}`, { code:'method_not_allowed' });
+    if (/^\/v1\/(models|images|videos|music)(\/|$)/.test(pathname)) throw new ApiError(405, `不支持 ${req.method} ${pathname}`, { code:'method_not_allowed' });
     throw new ApiError(404, `接口 ${req.method} ${pathname} 不存在`, { code:'unknown_endpoint' });
   }
 
@@ -631,7 +679,9 @@ export function createOpenAiCompatRoute({
     const completedAt = state.status === 'completed' ? state.finishedAt : null;
     const outputs = task.generationIds.map((generationId, index) => {
       const generation = state.completed.find(item => item.id === generationId);
-      return { index, ready:Boolean(generation?.assetId), mediaType:task.kind };
+      const output = { index, ready:Boolean(generation?.assetId), mediaType:task.kind };
+      if (task.kind === 'music' && generation?.title) output.title = String(generation.title).slice(0, 80);
+      return output;
     });
     const expiresAt = completedAt ? new Date(Date.parse(completedAt) + RESULT_RETENTION_SECONDS * 1000).toISOString() : null;
     return {

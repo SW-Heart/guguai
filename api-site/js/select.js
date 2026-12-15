@@ -1,7 +1,7 @@
 // Styled dropdowns. The native <select> stays in the form as the source of
 // truth (value, change events, form.reset); this only replaces how it looks
 // and how it is picked.
-import { icon } from './icons.js?v=1';
+import { icon } from './icons.js?v=2';
 
 const SEARCH_THRESHOLD = 8;
 const controls = new Map();

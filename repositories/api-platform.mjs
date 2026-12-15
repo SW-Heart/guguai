@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS api_tasks (
   params_json      TEXT NOT NULL,
   created_at       TEXT NOT NULL,
   deleted_at       TEXT,
-  CHECK (kind IN ('image', 'video'))
+  CHECK (kind IN ('image', 'video', 'music'))
 );
 CREATE INDEX IF NOT EXISTS idx_api_tasks_user_kind ON api_tasks(user_id, kind, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_api_tasks_key ON api_tasks(key_id, created_at DESC);

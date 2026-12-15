@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="GuGu AI 开放平台：使用 OpenAI 兼容接口调用图片与视频模型，管理密钥、查看任务、用量和调用日志，在线充值。">
+  <meta name="description" content="GuGu AI 开放平台：使用 OpenAI 兼容接口调用图片、视频与音乐模型，管理密钥、查看任务、用量和调用日志，在线充值。">
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=11">
+  <link rel="stylesheet" href="/styles/console.css?v=12">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -26,10 +26,10 @@
     <section class="auth-brand" aria-labelledby="auth-title">
       <a class="wordmark" href="/"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
       <div class="auth-copy">
-        <h1 id="auth-title">一个接口，调用主流图片与视频模型</h1>
+        <h1 id="auth-title">一个接口，调用主流<br>图片、视频与音乐模型</h1>
         <p>兼容 OpenAI SDK，换一个接口地址即可接入。与 GuGu AI 客户端共用账号和积分。</p>
         <ul class="auth-facts">
-          <li><b id="authModelCount">20+</b><span>图片与视频模型</span></li>
+          <li><b id="authModelCount">20+</b><span>图片、视频与音乐模型</span></li>
           <li><b>按量计费</b><span>生成失败自动退回</span></li>
           <li><b>密钥级额度</b><span>每个密钥单独限额</span></li>
         </ul>
@@ -139,7 +139,7 @@
             </li>
             <li class="step">
               <span class="step-index">3</span>
-              <div class="step-body"><b>发起第一个请求</b><p>图片和视频都是异步任务：先创建，再查询结果。</p></div>
+              <div class="step-body"><b>发起第一个请求</b><p>图片、视频和音乐都是异步任务：先创建，再查询结果。</p></div>
             </li>
           </ol>
           <div class="code-card">
@@ -160,7 +160,7 @@
     <section class="view" data-view="/models" aria-labelledby="models-title" hidden>
       <div class="view-head">
         <h1 id="models-title">模型广场</h1>
-        <p>精选图片与视频模型，统一接口调用，价格随服务状态实时更新。</p>
+        <p>精选图片、视频与音乐模型，统一接口调用，价格随服务状态实时更新。</p>
       </div>
       <div class="toolbar">
         <label class="search-field"><i data-icon="search"></i><span class="visually-hidden">搜索模型</span><input type="search" id="modelSearch" placeholder="搜索模型名称或 ID" autocomplete="off"></label>
@@ -168,6 +168,7 @@
           <button type="button" data-filter="all" aria-pressed="true">全部</button>
           <button type="button" data-filter="image" aria-pressed="false">图片</button>
           <button type="button" data-filter="video" aria-pressed="false">视频</button>
+          <button type="button" data-filter="music" aria-pressed="false">音乐</button>
         </div>
       </div>
       <div class="model-grid" id="modelGrid" aria-live="polite" aria-busy="true"></div>
@@ -197,7 +198,7 @@
       <div class="view-head split">
         <div>
           <h1 id="tasks-title">任务记录</h1>
-          <p>通过 API 创建的图片和视频任务，生成结果保存 24 小时，请及时下载。</p>
+          <p>通过 API 创建的图片、视频和音乐任务，生成结果保存 24 小时，请及时下载。</p>
         </div>
         <button class="secondary-button" type="button" data-action="refresh-tasks"><i data-icon="refresh"></i>刷新</button>
       </div>
@@ -206,6 +207,7 @@
           <button type="button" data-kind="" aria-pressed="true">全部</button>
           <button type="button" data-kind="image" aria-pressed="false">图片</button>
           <button type="button" data-kind="video" aria-pressed="false">视频</button>
+          <button type="button" data-kind="music" aria-pressed="false">音乐</button>
         </div>
         <input type="hidden" name="kind" value="">
         <select name="key" aria-label="密钥"><option value="">全部密钥</option></select>
@@ -429,6 +431,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=14"></script>
+  <script type="module" src="/js/app.js?v=15"></script>
 </body>
 </html>

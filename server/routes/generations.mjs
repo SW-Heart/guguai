@@ -1,4 +1,4 @@
-import { musicQuote } from '../../services/music-generation.mjs';
+import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
@@ -334,9 +334,9 @@ export function createGenerationRouteHandler({
       if(previewOnly)return sendJson(res,200,{type,modelId:request.modelId,credits:quote.credits,costMicro:quote.costMicro,priceVersion:quote.priceVersion,characters:quote.characters}),true;
       if(quote.costMicro>maxCostMicro)return sendJson(res,409,{error:'费用超过本次预算',code:'AGENT_BUDGET_EXCEEDED'}),true;
       if(input.dramaProjectId&&!await loadDramaProject(user.id,safeId(input.dramaProjectId),scope))return sendJson(res,404,{error:'项目不存在'}),true;
-      const id = request.musicMode && generationRequestId
-        ? generationRequestFingerprint({ userId:user.id, generationRequestId, type:'music' })
-        : generationRequestId || randomId();
+      const musicIds = request.musicMode && generationRequestId
+        ? musicGenerationIds(user.id, generationRequestId, request.quantity, generationRequestFingerprint) : null;
+      const id = musicIds ? musicIds[0] : generationRequestId || randomId();
       const task = {
         ...taskExtras, ...request, ...(request.musicMode ? {} : { activateVoice:quote.activateVoice, characters:quote.characters }),
         id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
@@ -349,7 +349,7 @@ export function createGenerationRouteHandler({
       if(existing)return sendJson(res,409,{error:'生成请求已存在，请刷新后查看结果'}),true;
       if (request.musicMode) {
         const quantity = request.quantity;
-        const ids = Array.from({length:quantity}, (_,index) => index === 0 ? id
+        const ids = musicIds || Array.from({length:quantity}, (_,index) => index === 0 ? id
           : generationRequestFingerprint({type:'music-output',id,index}));
         const items = ids.map((outputId,index) => {
           const output = { ...task, id:outputId, batchSize:quantity, musicVersion:index+1,

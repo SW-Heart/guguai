@@ -311,6 +311,12 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .output-tile img, .output-tile video { display: block; width: 100%; max-height: 320px; object-fit: contain; background: #eceef4; }
 .output-tile figcaption { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; background: var(--surface); color: var(--muted); font-size: 12px; }
 .output-tile.is-empty { align-items: center; justify-content: center; min-height: 140px; padding: var(--space-4); color: var(--muted); font-size: 12.5px; text-align: center; }
+.output-tile.is-audio.is-empty { min-height: 112px; }
+.output-audio { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px 12px; padding: 14px; background: linear-gradient(135deg, rgba(86, 85, 218, .08), rgba(86, 85, 218, .02)); }
+.output-audio-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--accent-surface); color: var(--blue); }
+.output-audio-icon .icon { width: 18px; height: 18px; }
+.output-audio b { overflow: hidden; color: var(--ink); font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.output-audio audio { grid-column: 1 / -1; width: 100%; height: 36px; }
 
 /* ------------------------------------------------------------ usage charts */
 .chart-grid-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-6); margin-bottom: var(--space-6); }

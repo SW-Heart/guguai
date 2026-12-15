@@ -1,11 +1,11 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=3';
-import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=8';
-import { hydrateIcons, icon } from './icons.js?v=1';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=6';
-import { enhanceSelects, syncSelects } from './select.js?v=1';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=4';
+import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=9';
+import { hydrateIcons, icon } from './icons.js?v=2';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=7';
+import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=1';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=2';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
@@ -223,16 +223,18 @@ async function renderModels() {
   if (!state.catalog) grid.innerHTML = '<div class="model-card skeleton"></div>'.repeat(6);
   try {
     const catalog = await loadCatalog();
-    const counts = { all:catalog.length, image:catalog.filter(model => model.type === 'image').length, video:catalog.filter(model => model.type === 'video').length };
+    const counts = { all:catalog.length };
+    for (const type of ['image', 'video', 'music']) counts[type] = catalog.filter(model => model.type === type).length;
     $$('#modelFilter [data-filter]').forEach(button => {
+      button.hidden = button.dataset.filter !== 'all' && !counts[button.dataset.filter];
       button.setAttribute('aria-pressed', String(button.dataset.filter === plaza.filter));
-      button.textContent = `${{ all:'全部', image:'图片', video:'视频' }[button.dataset.filter]} ${counts[button.dataset.filter]}`;
+      button.textContent = `${{ all:'全部', image:'图片', video:'视频', music:'音乐' }[button.dataset.filter]} ${counts[button.dataset.filter]}`;
     });
     const query = plaza.query.trim().toLowerCase();
     const items = catalog.filter(model => (plaza.filter === 'all' || model.type === plaza.filter)
       && (!query || `${model.name} ${model.id} ${model.description || ''}`.toLowerCase().includes(query)));
     grid.innerHTML = items.length ? items.map(modelCard).join('')
-      : `<div class="empty-panel compact"><p>没有找到“${escapeHtml(plaza.query)}”相关的模型</p><span>试试搜索 Seedance、Kling、GPT 等模型名称。</span><button class="secondary-button compact" type="button" data-action="clear-model-search">清除搜索</button></div>`;
+      : `<div class="empty-panel compact"><p>没有找到“${escapeHtml(plaza.query)}”相关的模型</p><span>试试搜索 Seedance、Kling、GPT、Suno 等模型名称。</span><button class="secondary-button compact" type="button" data-action="clear-model-search">清除搜索</button></div>`;
   } catch (error) {
     grid.innerHTML = `<div class="empty-panel compact"><p>模型读取失败</p><span>${escapeHtml(error.message)}</span><button class="secondary-button compact" type="button" data-action="reload-models">重新加载</button></div>`;
   } finally { grid.setAttribute('aria-busy', 'false'); }
@@ -246,6 +248,7 @@ function openModelDialog(modelId) {
   const perSecond = rows.some(row => row.unit === 'second');
   const seconds = defaultSeconds(model);
   const example = row => {
+    if (model.type === 'music') return `每次至少 2 首，约 ${formatNumber(row.credits * 2, 2)} 积分起`;
     if (model.type !== 'video') return '';
     if (row.unit !== 'second') return '不限时长，每次固定价格';
     return seconds ? `${seconds} 秒视频约 ${formatNumber(row.credits * seconds, 2)} 积分` : '';
@@ -257,7 +260,7 @@ function openModelDialog(modelId) {
     ${model.description ? `<p class="model-dialog-desc">${escapeHtml(model.description)}</p>` : ''}
     <ul class="fact-chips">${modelFacts(model).map(fact => `<li>${icon(fact.icon)}<span>${escapeHtml(fact.label)}</span><b>${escapeHtml(fact.value)}</b></li>`).join('')}</ul>
     <section class="model-dialog-section">
-      <div class="section-head"><h3>计费</h3><span class="panel-hint">${model.type === 'video' ? (perSecond ? '按生成的视频秒数计费' : '按次计费') : '按生成张数计费'}，生成失败自动退回</span></div>
+      <div class="section-head"><h3>计费</h3><span class="panel-hint">${model.type === 'video' ? (perSecond ? '按生成的视频秒数计费' : '按次计费') : model.type === 'music' ? '按生成的歌曲数计费' : '按生成张数计费'}，生成失败自动退回</span></div>
       ${rows.length ? `<div class="price-list">${rows.map(row => `<div class="price-row">
         <span class="price-spec">${escapeHtml(row.quality)}${example(row) ? `<small>${escapeHtml(example(row))}</small>` : ''}</span>
         <span class="price-value"><b>${formatNumber(row.credits, 4)}</b> 积分 / ${escapeHtml(priceUnit(model, row))}</span>
