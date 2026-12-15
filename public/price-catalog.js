@@ -1,4 +1,4 @@
-import { modelLogoUrl } from './components/model-logo.js?v=18';
+import { modelLogoUrl } from './components/model-logo.js?v=19';
 
 // Price cards are rendered by the server for the first paint (and for search engines),
 // then refreshed in the browser from the same live price list.

@@ -3,6 +3,7 @@ const modelDurations = Object.freeze({
   'seedance-2.0': 15,
   'wan-3.0-value': 15,
   'happywan': 15,
+  'happywan-value': 15,
   'seedance-2.0-value': 15,
   'seedance-2.0-mini-value': 15,
   'seedance-2.0-fast-value': 15,

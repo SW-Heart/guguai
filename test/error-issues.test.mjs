@@ -214,6 +214,10 @@ test('客户端主进程错误排队上报，连上服务后补发，崩溃立�
   assert.equal(reporter.pending(), 0);
   uninstall();
   assert.equal(mainErrorReport([new Error('x')]).stack.startsWith('Error: x'), true);
+  const uploadError = Object.assign(new Error('素材上传失败，请检查网络后重试'), { detail:'put: net::ERR_HTTP2_PROTOCOL_ERROR' });
+  const uploadReport = mainErrorReport(["Error occurred in handler for 'media:sync-local':", uploadError]);
+  assert.match(uploadReport.stack, /\ndetail: put: net::ERR_HTTP2_PROTOCOL_ERROR$/);
+  assert.doesNotMatch(uploadReport.message, /ERR_HTTP2/);
   const [crash] = clientErrorEntries({ reports: [{ kind: 'crash', message: 'Error: main boom', stack: 'Error: main boom\n    at boot (file:///C:/app/resources/app.asar/desktop/main.mjs:1:1)' }] }, { source: 'desktop' });
   assert.deepEqual([crash.category, crash.level, crash.location], ['desktop.crash', 'critical', 'boot desktop/main.mjs']);
 });
