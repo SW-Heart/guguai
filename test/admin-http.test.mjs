@@ -130,7 +130,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=98/);
+  assert.match(adminHtml, /guguadmin\.js\?v=99/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -589,6 +589,26 @@ test('admin HTTP permissions and core workflows', async t => {
   const replay = await admin.call(`/api/admin/users/${target.id}/credit-adjustments`, { method: 'POST', headers: { Origin: base, 'X-CSRF-Token': csrf }, body: { amount: '-1.25', reasonCode: 'customer_service', note: 'http test', idempotencyKey: 'http-adjust-1' } });
   assert.equal(replay.response.status, 200);
   assert.equal(replay.data.replay, true);
+  const adminHeaders = { Origin: base, 'X-CSRF-Token': csrf };
+  assert.equal((await admin.call(`/api/admin/users/${target.id}`, { method: 'PATCH', headers: adminHeaders, body: { adminNote: '内部备注保留' } })).response.status, 200);
+  const aliased = await admin.call(`/api/admin/users/${target.id}`, { method: 'PATCH', headers: adminHeaders, body: { adminAlias: '  渠道客户 A  ' } });
+  assert.equal(aliased.response.status, 200);
+  assert.equal(aliased.data.user.adminAlias, '渠道客户 A');
+  assert.equal(aliased.data.user.username, 'http_user', '原始用户名不能被覆盖');
+  assert.equal(aliased.data.user.adminNote, '内部备注保留', '保存备注名不能清掉备注');
+  assert.equal((await admin.call(`/api/admin/users/${target.id}`, { method: 'PATCH', headers: adminHeaders, body: { adminAlias: '名'.repeat(41) } })).response.status, 400);
+  const aliasSearch = await admin.call(`/api/admin/users?query=${encodeURIComponent('渠道客户')}`);
+  assert.deepEqual(aliasSearch.data.items.map(item => item.id), [target.id]);
+  const aliasCredits = await admin.call(`/api/admin/logs/credits?userId=${target.id}`);
+  assert.ok(aliasCredits.data.items.length > 0);
+  assert.ok(aliasCredits.data.items.every(item => item.userNickname === '渠道客户 A'), '日志默认展示备注名');
+  const me = await userClient.call('/api/auth/me');
+  assert.equal(me.response.status, 200);
+  assert.doesNotMatch(JSON.stringify(me.data), /渠道客户|adminAlias|内部备注/, '用户端不能看到备注名');
+  const cleared = await admin.call(`/api/admin/users/${target.id}`, { method: 'PATCH', headers: adminHeaders, body: { adminAlias: '' } });
+  assert.equal(cleared.data.user.adminAlias, '');
+  assert.notEqual((await admin.call(`/api/admin/logs/credits?userId=${target.id}`)).data.items[0].userNickname, '渠道客户 A');
+  assert.equal((await admin.call(`/api/admin/users/${target.id}`, { method: 'PATCH', headers: adminHeaders, body: {} })).response.status, 400);
   const usersAfterAdjustment = await admin.call(`/api/admin/users?query=${encodeURIComponent(target.username)}`);
   assert.equal(usersAfterAdjustment.data.items[0].totalSpent, 1.25);
   for (const [sort, value] of [['balance', user => user.credits], ['spent', user => user.totalSpent], ['active', user => user.lastActiveAt || ''], ['created', user => user.createdAt]]) {

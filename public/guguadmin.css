@@ -872,3 +872,15 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity:
 .discount-table .discount-input { width: 96px; }
 .discount-input.is-invalid { border-color: var(--danger-line); box-shadow: 0 0 0 3px var(--danger-soft); }
 .discount-group-row th { position: sticky; top: 0; z-index: 1; padding: 8px 12px; color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; background: var(--surface-muted); }
+
+/* 用户备注名（仅管理员可见） */
+.user-original-name { max-width: 280px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.user-alias, .user-profile { grid-column: 1 / -1; }
+.user-alias h3, .user-profile h3 { margin: 4px 0 8px; font-size: 13px; font-weight: 650; }
+.user-alias-row { display: flex; align-items: center; gap: 8px; }
+.user-alias-row .input { flex: 1 1 auto; min-width: 0; }
+.user-alias-status { display: block; min-height: 18px; margin-top: 4px; font-size: 12px; }
+.user-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.user-profile-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--surface-muted); font-size: 13px; }
+.user-profile-item small { flex: none; color: var(--muted); font-size: 12px; }
+.user-profile-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

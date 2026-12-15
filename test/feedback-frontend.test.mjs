@@ -31,8 +31,8 @@ test('feedback entry is wired into the account menu and versioned imports', asyn
   assert.ok(html.includes('/app.js?v=665'));
   assert.ok(html.includes('/styles.css?v=447'));
   assert.ok(app.includes("./features/feedback/controller.js?v=1"));
-  assert.ok(adminHtml.includes('/guguadmin.js?v=98'));
-  assert.ok(adminHtml.includes('/guguadmin.css?v=42'));
+  assert.ok(adminHtml.includes('/guguadmin.js?v=99'));
+  assert.ok(adminHtml.includes('/guguadmin.css?v=43'));
   assert.ok(adminHtml.includes('data-view="feedback"'));
   assert.ok(admin.includes('feedback: loadFeedback'));
 });

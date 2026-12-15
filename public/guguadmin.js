@@ -144,11 +144,18 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
         : ['running', 'queued', 'pending', 'info'].includes(value) ? 'info' : 'warn';
   const badge = (value, kind = '') => `<span class="badge ${kind || toneFor(value)}">${esc(status(value))}</span>`;
   const pill = (label, kind = 'muted') => `<span class="badge ${kind}">${esc(label)}</span>`;
-  const userIdentity = user => {
+  // 用户自己的资料（用户名、昵称、手机号），设置备注名后仍保留并在详情中展示。
+  const originalIdentity = user => {
     const nickname = String(user?.nickname || '').trim();
     const phoneNumber = String(user?.phoneNumber || '').trim();
     return nickname && phoneNumber ? `${esc(nickname)}（${esc(phoneNumber)}）` : esc(user?.username || nickname || phoneNumber || '—');
   };
+  // 管理后台默认展示备注名，没有备注名时展示用户原始资料。
+  const userIdentity = user => {
+    const alias = String(user?.adminAlias || '').trim();
+    return alias ? esc(alias) : originalIdentity(user);
+  };
+  const adminName = user => String(user?.adminAlias || '').trim() || user?.nickname || user?.username || user?.phoneNumber || '';
   const initial = value => esc((String(value || '').trim().slice(0, 1) || 'U').toUpperCase());
   const copyButton = (value, label = '内容') => `<button class="icon-button is-xs" type="button" data-copy="${esc(value)}" data-copy-label="${esc(label)}" aria-label="复制${esc(label)}" title="复制${esc(label)}">${icon('copy')}</button>`;
   const idText = (value, label = 'ID', strong = false) => value ? `<span class="id-text${strong ? ' is-strong' : ''}"><code title="${esc(value)}">${esc(value)}</code>${copyButton(value, label)}</span>` : '<span class="muted">—</span>';
@@ -853,7 +860,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     root.innerHTML = pageHead('usersTitle', '用户管理', '查询账号、余额与消耗，处理积分调账和账号状态', refreshButton('users')) + `
       <div class="panel">
         <form id="userFilters" class="toolbar" role="search">
-          <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="userQuery" data-search value="${esc(filters.query)}" placeholder="用户名、昵称、手机号或完整用户 ID（按 / 快速聚焦）" autocomplete="off" spellcheck="false"></span></label>
+          <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="userQuery" data-search value="${esc(filters.query)}" placeholder="备注名、用户名、昵称、手机号或完整用户 ID（按 / 快速聚焦）" autocomplete="off" spellcheck="false"></span></label>
           <label class="field"><span class="field-label">账号状态</span><select id="userStatus"><option value="">全部状态</option><option value="active">正常</option><option value="disabled">已停用</option></select></label>
           <label class="field"><span class="field-label">角色</span><select id="userRole"><option value="">全部角色</option><option value="user">普通用户</option><option value="admin">管理员</option></select></label>
           <label class="field"><span class="field-label">排序</span><select id="userSort"><option value="">注册时间</option><option value="balance">当前余额</option><option value="spent">累计消耗</option><option value="active">最近活跃</option></select></label>
@@ -890,7 +897,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       const items = data.items || [];
       const filtered = filters.query || filters.status || filters.role;
       table.innerHTML = items.length ? `<div class="table-wrap"><table aria-label="用户列表"><thead><tr><th>用户</th><th>状态</th><th class="is-num">当前余额</th><th class="is-num">可用</th><th class="is-num">冻结</th><th class="is-num">累计消耗</th><th>最近活跃</th><th>注册时间</th><th class="is-actions">操作</th></tr></thead><tbody>${items.map(user => `<tr>
-          <td><div class="cell-user"><span class="avatar" aria-hidden="true">${initial(user.nickname || user.username)}</span><div class="cell-stack"><span><button class="link-button" type="button" data-user-detail="${esc(user.id)}" title="查看用户详情">${userIdentity(user)}</button>${user.role === 'admin' ? ' <span class="tag is-brand">管理员</span>' : ''}${user.modelDiscountCount ? ` <span class="tag is-brand" title="已为 ${user.modelDiscountCount} 个模型分辨率设置折扣">折扣</span>` : ''}</span>${idText(user.id, '用户 ID')}</div></div></td>
+          <td><div class="cell-user"><span class="avatar" aria-hidden="true">${initial(adminName(user))}</span><div class="cell-stack"><span><button class="link-button" type="button" data-user-detail="${esc(user.id)}" title="查看用户详情">${userIdentity(user)}</button>${user.role === 'admin' ? ' <span class="tag is-brand">管理员</span>' : ''}${user.modelDiscountCount ? ` <span class="tag is-brand" title="已为 ${user.modelDiscountCount} 个模型分辨率设置折扣">折扣</span>` : ''}</span>${user.adminAlias ? `<span class="user-original-name" title="用户资料">${originalIdentity(user)}</span>` : ''}${idText(user.id, '用户 ID')}</div></div></td>
           <td>${badge(user.status)}</td>
           <td class="is-num"><b>${money(user.credits)}</b></td>
           <td class="is-num">${money(user.available)}</td>
@@ -925,7 +932,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       return `<div class="user-recent-item"><span>${esc(entry.note || entry.reasonCode || entry.type || '积分流水')}${discount}</span><span>${amount !== null ? `<b class="${amount < 0 ? 'danger-text' : 'success-text'}">${amount >= 0 ? '+' : ''}${money(amount)}</b> · ` : ''}${date(entry.createdAt || entry.created_at)}</span></div>`;
     }).join('');
     const generations = (user.recentGenerations || []).slice(0, 6).map(item => `<div class="user-recent-item"><span>${badge(item.status)}<span>${esc(item.modelId || item.type || item.id)}</span></span><span>${date(item.createdAt)}</span></div>`).join('');
-    const name = user.nickname || user.username || 'U';
+    const name = adminName(user) || 'U';
+    const profile = [['用户名', user.username], ['昵称', user.nickname], ['手机号', user.phoneNumber]].map(([label, value]) => `<div class="user-profile-item"><small>${label}</small><span>${value ? esc(value) : '<span class="muted">—</span>'}</span>${value ? copyButton(value, label) : ''}</div>`).join('');
     return `<div class="user-detail-identity"><span class="avatar is-lg" aria-hidden="true">${initial(name)}</span><div class="user-detail-identity-main"><strong>${userIdentity(user)}</strong><span class="user-detail-status">${badge(user.status)}${user.role === 'admin' ? '<span class="tag is-brand">管理员</span>' : ''}<span>注册于 ${date(user.createdAt)}</span>${user.lastActiveAt ? `<span>最近活跃 ${date(user.lastActiveAt)}</span>` : ''}</span>${idText(user.id, '用户 ID')}</div></div>
       <div class="user-detail-grid">
         <div class="user-detail-metric"><small>当前余额</small><strong>${money(user.credits)}</strong></div>
@@ -937,6 +945,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
         <div class="user-detail-metric"><small>LLM 调用</small><strong>${money(user.llmUsage)}</strong></div>
         <div class="user-detail-metric"><small>历史注册来源</small><strong title="${esc(user.inviteCode || '')}">${esc(user.inviteCode || '—')}</strong></div>
       </div>
+      <div class="user-alias"><h3><label for="adminUserAlias">备注名</label></h3><div class="user-alias-row"><input id="adminUserAlias" class="input" type="text" maxlength="40" placeholder="仅管理员可见，留空则显示用户自己的昵称或用户名" autocomplete="off" value="${esc(user.adminAlias || '')}" data-user-alias><button class="btn btn-sm" type="button" data-user-alias-save>保存</button></div><span class="muted user-alias-status" data-user-alias-status aria-live="polite"></span></div>
+      <div class="user-profile"><h3>用户资料</h3><div class="user-profile-grid">${profile}</div></div>
       <div class="user-recent"><h3>最近生成记录</h3><div class="user-recent-list">${generations || emptyMarkup('暂无生成记录')}</div></div>
       <div class="user-recent"><h3>最近积分流水</h3><div class="user-recent-list">${credits || emptyMarkup('暂无积分流水')}</div></div>`;
   }
@@ -947,15 +957,46 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       const user = data.user;
       let sendMessage = false;
       let editDiscounts = false;
-      const result = await showAdminDialog({ kicker: '用户详情', title: user.nickname || user.username, description: '', size: 'wide', html: `${userDetailHtml(user)}<div class="user-detail-actions"><button class="btn" type="button" data-user-discounts>模型折扣${user.modelDiscountCount ? `（${user.modelDiscountCount}）` : ''}</button><button class="btn" type="button" data-user-message>${icon('megaphone')}发送消息</button></div>`, submit: '积分调账', cancel: '关闭',
+      const result = await showAdminDialog({ kicker: '用户详情', title: adminName(user), description: '', size: 'wide', html: `${userDetailHtml(user)}<div class="user-detail-actions"><button class="btn" type="button" data-user-discounts>模型折扣${user.modelDiscountCount ? `（${user.modelDiscountCount}）` : ''}</button><button class="btn" type="button" data-user-message>${icon('megaphone')}发送消息</button></div>`, submit: '积分调账', cancel: '关闭',
         onRender: body => {
           $('[data-user-message]', body).onclick = () => { sendMessage = true; finishAdminDialog(null); };
           $('[data-user-discounts]', body).onclick = () => { editDiscounts = true; finishAdminDialog(null); };
+          bindUserAlias(body, user);
         } });
       if (sendMessage) await editAnnouncement(null, { recipients: [user] });
       else if (editDiscounts) await showModelDiscounts(user);
       else if (result) showCreditAdjustment(id, user);
     } catch (error) { toastError(error); }
+  }
+
+  // 备注名只在管理后台展示，在详情里直接保存，不关闭弹窗。
+  function bindUserAlias(body, user) {
+    const field = $('[data-user-alias]', body);
+    const button = $('[data-user-alias-save]', body);
+    const status = $('[data-user-alias-status]', body);
+    let saved = user.adminAlias || '';
+    const sync = () => { button.disabled = field.value.trim() === saved; if (field.value.trim() !== saved) status.textContent = '有未保存的修改'; };
+    const save = async () => {
+      if (button.disabled) return;
+      button.disabled = true;
+      status.textContent = '保存中…';
+      try {
+        const result = await api(`/api/admin/users/${encodeURIComponent(user.id)}`, { method: 'PATCH', body: JSON.stringify({ adminAlias: field.value }) });
+        saved = result.user?.adminAlias || '';
+        user.adminAlias = saved;
+        field.value = saved;
+        $('#adminDialogTitle').textContent = adminName(user);
+        status.textContent = saved ? '备注名已保存' : '已清除备注名';
+        fetchUsers();
+      } catch (error) {
+        status.textContent = '';
+        toastError(error);
+      } finally { sync(); }
+    };
+    field.addEventListener('input', sync);
+    field.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); save(); } });
+    button.onclick = save;
+    sync();
   }
 
   // 折扣按“模型 + 分辨率”逐项设置：0.8 表示 8 折，留空表示不打折。
@@ -994,7 +1035,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const inputs = () => $$('[data-discount-key]', $('#adminDialogBody'));
     await showAdminDialog({
       kicker: '模型折扣',
-      title: `${user.nickname || user.username} 的模型折扣`,
+      title: `${adminName(user)} 的模型折扣`,
       description: '按模型和分辨率分别设置，填 0.8 表示 8 折，留空表示不打折。新折扣只影响之后提交的图片和视频任务。',
       size: 'wide',
       html,
@@ -1043,7 +1084,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const balance = Number(user.credits || 0);
     await showAdminDialog({
       kicker: '积分调账',
-      title: `调整 ${user.nickname || user.username} 的积分`,
+      title: `调整 ${adminName(user)} 的积分`,
       description: '增加请输入正数，扣减请输入负数。调账会记入积分流水和审计日志。',
       submit: '确认调账',
       busyLabel: '提交中…',
@@ -1375,7 +1416,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   const recipientLabel = user => {
     const nickname = String(user?.nickname || '').trim();
     const phone = String(user?.phoneNumber || '').trim();
-    const name = nickname || user?.username || phone || user?.id || '';
+    const name = String(user?.adminAlias || '').trim() || nickname || user?.username || phone || user?.id || '';
     return phone && phone !== name ? `${name}（${phone}）` : name;
   };
   function announcementAudienceMarkup({ lockAudience = false } = {}) {
@@ -1713,7 +1754,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   const feedbackStatusKinds = { new: 'warn', reviewing: 'info', planned: 'ok', done: 'ok', declined: 'muted' };
   const feedbackStatusBadge = value => pill(feedbackStatusLabels[value] || value, feedbackStatusKinds[value] || 'muted');
   const feedbackCategoryTag = value => `<span class="tag${value === 'model' ? ' is-brand' : ''}">${esc(feedbackCategoryLabels[value] || value)}</span>`;
-  const feedbackUser = item => userIdentity({ nickname: item.nickname, phoneNumber: item.phoneNumber, username: item.username || item.userId });
+  const feedbackUser = item => userIdentity({ adminAlias: item.adminAlias, nickname: item.nickname, phoneNumber: item.phoneNumber, username: item.username || item.userId });
 
   function renderFeedbackBadge(count) {
     const navBadge = $('[data-feedback-new]');
@@ -1823,7 +1864,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     });
     if (next === 'user') { await showUser(item.userId); return; }
     if (next === 'reply') {
-      await editAnnouncement(null, { recipients: [{ id: item.userId, username: item.username, nickname: item.nickname, phoneNumber: item.phoneNumber }], reply: {
+      await editAnnouncement(null, { recipients: [{ id: item.userId, username: item.username, nickname: item.nickname, phoneNumber: item.phoneNumber, adminAlias: item.adminAlias }], reply: {
         title: '关于你的建议',
         send: async body => { item = (await api(`/api/admin/feedback/${encodeURIComponent(id)}/reply`, { method: 'POST', body: JSON.stringify(body) })).feedback; },
       } });
