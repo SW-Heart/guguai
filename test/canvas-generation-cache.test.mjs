@@ -14,10 +14,10 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=672', '/styles.css?v=453']],
-    ['app.js', ['./drama-studio.js?v=339', './features/agent/workspace.js?v=205']],
-    ['drama-studio.js', ['./features/drama/director-workspace.js?v=229']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=229']],
+    ['index.html', ['/app.js?v=673', '/styles.css?v=453']],
+    ['app.js', ['./drama-studio.js?v=340', './features/agent/workspace.js?v=206']],
+    ['drama-studio.js', ['./features/drama/director-workspace.js?v=230']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=230']],
     ['features/drama/director-workspace.js', ['./canvas-layout.js?v=2']],
   ];
   for (const [file, urls] of entries) {
@@ -34,12 +34,12 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=672'],
+    ['index.html', '/app.js?v=673'],
     ['index.html', '/styles.css?v=453'],
-    ['app.js', './drama-studio.js?v=339'],
-    ['app.js', './features/agent/workspace.js?v=205'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=229'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=229'],
+    ['app.js', './drama-studio.js?v=340'],
+    ['app.js', './features/agent/workspace.js?v=206'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=230'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=230'],
     ['features/drama/director-workspace.js', '../../vendor/director/reference-canvas.js?v=43'],
     ['features/drama/director-workspace.js', './canvas-generation-references.js?v=28'],
     ['features/drama/director-workspace.js', './storyboard-drafts.js?v=27'],
@@ -74,11 +74,11 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=672'],
-    ['app.js', './drama-studio.js?v=339'],
-    ['app.js', './features/agent/workspace.js?v=205'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=229'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=229'],
+    ['index.html', '/app.js?v=673'],
+    ['app.js', './drama-studio.js?v=340'],
+    ['app.js', './features/agent/workspace.js?v=206'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=230'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=230'],
     ['features/drama/director-workspace.js', '../../vendor/director/reference-canvas.js?v=43'],
   ];
   for (const [file, url] of entries) {
@@ -89,9 +89,9 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=672', '/styles.css?v=453'],
-    ['app.js', './features/credits/presentation.js?v=10', './features/agent/workspace.js?v=205', './drama-studio.js?v=339', './features/assistant/workspace.js?v=22'],
-    ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=229', '../drama/director-actions.js?v=25'],
+    ['index.html', '/app.js?v=673', '/styles.css?v=453'],
+    ['app.js', './features/credits/presentation.js?v=10', './features/agent/workspace.js?v=206', './drama-studio.js?v=340', './features/assistant/workspace.js?v=22'],
+    ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=230', '../drama/director-actions.js?v=25'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],
     ['features/agent/welcome.js', '../drama/canvas-icons.js?v=2'],
     ['features/drama/generation-status.js', './canvas-icons.js?v=2'],

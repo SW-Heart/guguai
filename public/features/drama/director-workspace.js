@@ -1,7 +1,7 @@
 import { changeMusicMode, musicQuantityMax, musicPromptField, musicTags, toggleMusicTag } from '../music/catalog.js?v=4';
 import { textModelLogoMarkup } from '../assistant/text-models.js?v=2';
 import { createVoiceFilterState,voiceFilterOptions,toggleVoiceFilter,voiceMatchesFilters } from '../speech/voice-filters.js?v=2';
-import { speechComposerMarkup,speechParameterOptions,speechVoiceMenuMarkup,speechLanguageFilterMarkup } from '../speech/composer.js?v=5';
+import { speechComposerMarkup,speechParameterOptions,speechVoiceMenuMarkup,speechLanguageFilterMarkup } from '../speech/composer.js?v=6';
 import { systemVoices,speechCharacters } from '../speech/catalog.js?v=4';
 import { createCancelledNodeCleanup } from './canvas-cancelled-cleanup.js?v=1';
 import { createAgentAssetMetadataSync } from './agent-asset-metadata.js?v=1';
