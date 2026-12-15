@@ -2201,8 +2201,9 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   function channelDialogOptions(channels) {
     return (channels || []).filter(channel => channel.id).map(channel => ({ value: channel.id, label: `${channel.label}${channel.configured ? '' : '（未配置 Key）'}${channel.enabled === false ? '（已停用）' : ''}`, hint: [channel.envKey, channel.baseUrl].filter(Boolean).join(' · ') }));
   }
-  function routeDialogFields({ route = null, channels = [], nextPriority = 1, logicalModelId = '' }) {
-    const selectedChannel = route?.credentialId || channels.find(channel => channel.configured)?.id || channels[0]?.id || '';
+  function routeDialogFields({ route = null, channels = [], nextPriority = 1, logicalModelId = '', preferredChannelId = '' }) {
+    const preferredChannel = channels.some(channel => channel.id === preferredChannelId) ? preferredChannelId : '';
+    const selectedChannel = route?.credentialId || preferredChannel || channels.find(channel => channel.configured)?.id || channels[0]?.id || '';
     const selectedModelId = route?.logicalModelId || logicalModelId;
     return [
       { name: 'credentialId', label: '渠道 / API Key', type: 'select', value: selectedChannel, options: channelDialogOptions(channels), required: true, help: '未配置 Key 的渠道保存后会显示“密钥异常”。', span: 'full' },
@@ -2231,6 +2232,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   function validateRouteDialog(input) {
     if (!String(input.credentialId || '').trim()) return '请选择渠道 / API Key。';
     if (!String(input.upstreamModelId || '').trim()) return '请填写上游模型 ID。';
+    if (/[,，、;；\r\n]/.test(String(input.upstreamModelId))) return '上游模型 ID 只能填写一个，不能包含逗号或换行。';
     const priority = Number(input.priority);
     if (!Number.isSafeInteger(priority) || priority < 1 || priority > 1000) return '优先级需要是 1～1000 的整数。';
     const durations = String(input.durations || '').trim().split(/[，,、\s]+/).map(Number);
@@ -2249,7 +2251,11 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   async function addModelRoute(logicalModelId, quality, data) {
     const routes = (data.items || []).filter(item => item.logicalModelId === logicalModelId && item.quality === quality);
     const nextPriority = Math.min(1000, Math.max(0, ...routes.map(item => Number(item.priority) || 0)) + 1);
-    await showAdminDialog({ kicker: '调用线路', title: `新增线路 · ${routeModelLabels[logicalModelId] || logicalModelId} ${quality}`, description: '选择已有渠道，填写该渠道可调用的上游模型 ID 和价格。新线路会先标记为待检查。', submit: '新增线路', busyLabel: '保存中…', fields: routeDialogFields({ channels: data.channels, nextPriority, logicalModelId }), validate: validateRouteDialog, onRender: bindRouteBillingUnit, onSubmit: async values => { const result = await api('/api/admin/model-routes', { method: 'POST', body: JSON.stringify({ logicalModelId: values.logicalModelId || logicalModelId, quality, credentialId: values.credentialId, upstreamModelId: values.upstreamModelId.trim(), priority: Number(values.priority), durations: values.durations, aspectRatios: values.aspectRatios, referenceLimits: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, Number(values[`${kind}ReferenceCount`])])), textPlaceholderImage: values.textPlaceholderImage, billingUnit: values.billingUnit, costYuan: Number(values.costYuan), salePriceYuan: Number(values.salePriceYuan), adminEnabled: values.adminEnabled }) }); toast(`线路已新增：${result.route.displayName}`); await loadModels({ refreshPricing: false }); } });
+    // 新线路默认沿用同模型已在用的渠道（同分辨率优先），避免默认落到与模型无关的渠道。
+    const byPriority = list => [...list].sort((a, b) => Number(a.priority) - Number(b.priority));
+    const sameModel = (data.items || []).filter(item => item.logicalModelId === logicalModelId);
+    const preferredChannelId = byPriority(routes)[0]?.credentialId || byPriority(sameModel)[0]?.credentialId || '';
+    await showAdminDialog({ kicker: '调用线路', title: `新增线路 · ${routeModelLabels[logicalModelId] || logicalModelId} ${quality}`, description: '选择已有渠道，填写该渠道可调用的上游模型 ID 和价格。新线路会先标记为待检查。', submit: '新增线路', busyLabel: '保存中…', fields: routeDialogFields({ channels: data.channels, nextPriority, logicalModelId, preferredChannelId }), validate: validateRouteDialog, onRender: bindRouteBillingUnit, onSubmit: async values => { const result = await api('/api/admin/model-routes', { method: 'POST', body: JSON.stringify({ logicalModelId: values.logicalModelId || logicalModelId, quality, credentialId: values.credentialId, upstreamModelId: values.upstreamModelId.trim(), priority: Number(values.priority), durations: values.durations, aspectRatios: values.aspectRatios, referenceLimits: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, Number(values[`${kind}ReferenceCount`])])), textPlaceholderImage: values.textPlaceholderImage, billingUnit: values.billingUnit, costYuan: Number(values.costYuan), salePriceYuan: Number(values.salePriceYuan), adminEnabled: values.adminEnabled }) }); toast(`线路已新增：${result.route.displayName}`); await loadModels({ refreshPricing: false }); } });
   }
   async function editRoute(route, channels = []) {
     if (!route) return;

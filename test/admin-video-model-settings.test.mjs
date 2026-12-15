@@ -139,6 +139,25 @@ test('route fields render a single collapsed dropdown and one row of three refer
   const css = readFileSync(new URL('../public/guguadmin.css', import.meta.url), 'utf8');
   assert.match(css, /\.admin-dialog-number-row\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
   const entry = readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.ok(entry.includes('/guguadmin.js?v=95'));
+  assert.ok(entry.includes('/guguadmin.js?v=96'));
   assert.ok(entry.includes('/guguadmin.css?v=41'));
+});
+
+test('new route form defaults to the channel already serving the model and rejects lists as upstream ID', async () => {
+  const source = readFileSync(new URL('../public/guguadmin.js', import.meta.url), 'utf8');
+  let dialog;
+  const context = createContext({ showAdminDialog: async value => { dialog = value; }, api: async () => ({ route: {} }), toast() {}, state: {}, loadModels: async () => {}, routeModelLabels: {} });
+  const start = source.indexOf('  function channelDialogOptions(');
+  runInContext(source.slice(start, source.indexOf('  /* ---------- 日志', start)), context);
+  context.data = {
+    channels: [{ id: 'diw-main', label: 'DIW · 主 Key', configured: true }, { id: 'yk-main', label: 'YK · 主 Key', configured: true }],
+    items: [{ logicalModelId: 'happywan', quality: '480p', credentialId: 'yk-main', priority: 1 }, { logicalModelId: 'happywan', quality: '480p', credentialId: 'diw-main', priority: 2 }],
+  };
+  await runInContext("addModelRoute('happywan', '720p', data)", context);
+  assert.equal(dialog.fields.find(field => field.name === 'credentialId').value, 'yk-main');
+  await runInContext("addModelRoute('seedance-2.0', '720p', data)", context);
+  assert.equal(dialog.fields.find(field => field.name === 'credentialId').value, 'diw-main');
+  const values = { credentialId: 'diw-main', upstreamModelId: '2, 3, 4, 5', priority: '1', durations: '5,15', costYuan: '1', salePriceYuan: '2', aspectRatios: ['16:9'], imageReferenceCount: '0', videoReferenceCount: '0', audioReferenceCount: '0' };
+  assert.match(dialog.validate(values), /上游模型 ID/);
+  assert.equal(dialog.validate({ ...values, upstreamModelId: 'az-happywan' }), null);
 });

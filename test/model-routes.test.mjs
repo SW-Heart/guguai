@@ -589,3 +589,21 @@ test('existing route tables accept 4k after upgrade', () => {
     assert.ok(sql("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_model_routes_selection'").get());
   } finally { closeDatabase({ checkpoint:false }); resetForTests(); }
 });
+
+test('route names follow the current channel, key name and upstream model ID', () => {
+  freshDb();
+  try {
+    const route = createModelRoute({ logicalModelId:'seedance-2.0', quality:'720p', credentialId:'diw-main', upstreamModelId:'az-happywan', priority:1, costYuan:1, salePriceYuan:2, displayName:'自定义名称' });
+    assert.equal(route.displayName, 'DIW · 主 Key · az-happywan');
+    const moved = updateModelRoute(route.id, { credentialId:'yk-main', upstreamModelId:'yk-video-happywan-gf' }, { expectedVersion: route.version });
+    assert.equal(moved.displayName, 'YK · 主 Key · yk-video-happywan-gf');
+    updateModelRouteCredential('yk-main', { label:'备用 Key' });
+    assert.equal(listModelRoutes().find(item => item.id === route.id).displayName, 'YK · 备用 Key · yk-video-happywan-gf');
+    sql("UPDATE model_routes SET display_name='DIW · 主 Key · 2, 3, 4' WHERE id=:id").run({ id: route.id });
+    ensureDefaultModelRoutes();
+    assert.equal(listModelRoutes().find(item => item.id === route.id).displayName, 'YK · 备用 Key · yk-video-happywan-gf');
+    assert.equal(listModelRoutes().find(item => item.id === 'sd20-480-diw-nd').displayName, 'DIW · 主 Key · nd-seedance-2.0 480p');
+    assert.throws(() => createModelRoute({ logicalModelId:'seedance-2.0', quality:'720p', credentialId:'diw-main', upstreamModelId:'2, 3, 4, 5', priority:1, costYuan:1, salePriceYuan:2 }), { statusCode:400 });
+    assert.throws(() => updateModelRoute(route.id, { upstreamModelId:'a\nb' }), { statusCode:400 });
+  } finally { cleanupDb(); }
+});
