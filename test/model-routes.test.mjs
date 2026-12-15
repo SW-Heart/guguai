@@ -8,6 +8,7 @@ import {
   consolidateSeedanceModelRoutes,
   createModelRoute,
   deleteModelRoute,
+  modelRoute,
   createModelRouteCredential,
   ensureDefaultModelRoutes,
   listModelRouteChannels,
@@ -336,7 +337,7 @@ test('Seedance route selection, pricing and catalog health', async t => {
   await t.test('route priorities stay unique inside a pool and other routes make room', () => {
     const pool = { logicalModelId: 'seedance-2.5', quality: '720p' };
     const priorities = () => listModelRoutes().filter(item => item.logicalModelId === pool.logicalModelId && item.quality === pool.quality).map(item => [item.id, item.priority]);
-    for (const route of listModelRoutes().filter(item => item.logicalModelId === pool.logicalModelId && item.quality === pool.quality)) deleteModelRoute(route.id, { expectedVersion: route.version });
+    for (const { id } of listModelRoutes().filter(item => item.logicalModelId === pool.logicalModelId && item.quality === pool.quality)) deleteModelRoute(id, { expectedVersion: modelRoute(id).version });
     const make = (name, priority) => createModelRoute({ ...pool, credentialId: 'diw-main', upstreamModelId: name, priority, costYuan: 1, salePriceYuan: 2 });
     const [a, b, c] = [make('a', 1), make('b', 2), make('c', 3)];
     const d = make('d', 1);
@@ -351,6 +352,26 @@ test('Seedance route selection, pricing and catalog health', async t => {
     assert.ok(before.length > 0);
     make('e', 1);
     assert.deepEqual(outside(), before);
+  });
+
+  await t.test('route priorities are renumbered without gaps after edits and deletes', () => {
+    const pool = { logicalModelId: 'seedance-2.5', quality: '720p' };
+    const routes = () => listModelRoutes().filter(item => item.logicalModelId === pool.logicalModelId && item.quality === pool.quality);
+    const priorities = () => routes().map(item => [item.id, item.priority]);
+    for (const { id } of routes()) deleteModelRoute(id, { expectedVersion: modelRoute(id).version });
+    const make = (name, priority) => createModelRoute({ ...pool, credentialId: 'diw-main', upstreamModelId: name, priority, costYuan: 1, salePriceYuan: 2 });
+    const [a, b, c] = [make('gap-a', 1), make('gap-b', 4), make('gap-c', 7)];
+    assert.deepEqual(priorities(), [[a.id, 1], [b.id, 2], [c.id, 3]]);
+    // Historical gaps (1, 4, 7) are closed by the next edit in the pool.
+    sql('UPDATE model_routes SET priority = CASE id WHEN :a THEN 1 WHEN :b THEN 4 ELSE 7 END WHERE id IN (:a, :b, :c)').run({ a: a.id, b: b.id, c: c.id });
+    const current = () => routes().find(item => item.id === b.id);
+    updateModelRoute(b.id, { priority: 1 }, { expectedVersion: current().version });
+    assert.deepEqual(priorities(), [[b.id, 1], [a.id, 2], [c.id, 3]]);
+    updateModelRoute(b.id, { priority: 20 }, { expectedVersion: current().version });
+    assert.deepEqual(priorities(), [[a.id, 1], [c.id, 2], [b.id, 3]]);
+    const removed = routes().find(item => item.id === a.id);
+    deleteModelRoute(a.id, { expectedVersion: removed.version });
+    assert.deepEqual(priorities(), [[c.id, 1], [b.id, 2]]);
   });
 
   await t.test('manual choice is preferred but still falls back after it is disabled', () => {
@@ -431,9 +452,10 @@ test('Seedance route selection, pricing and catalog health', async t => {
 
   await t.test('catalog check skips routes deleted or edited while the catalog request is in flight', async () => {
     const credential = createModelRouteCredential({ channelName: 'WJ', label: '并发检查 Key', provider: 'wj', adapterType: 'wj-video', baseUrl: 'https://race.example.com', apiKey: 'wj-race-key' }, { actorUserId: 'admin' });
-    const removed = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-removed', priority: 1, costYuan: 8, salePriceYuan: 10 });
+    // Kept sits ahead of the deleted route, so closing the gap does not touch it.
+    const kept = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-kept', priority: 1, costYuan: 8, salePriceYuan: 10 });
     const edited = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-edited', priority: 2, costYuan: 8, salePriceYuan: 10 });
-    const kept = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-kept', priority: 3, costYuan: 8, salePriceYuan: 10 });
+    const removed = createModelRoute({ logicalModelId: 'seedance-2.5', quality: '720p', credentialId: credential.id, upstreamModelId: 'race-removed', priority: 3, costYuan: 8, salePriceYuan: 10 });
     const items = await checkModelRoutes({ routeIds: [removed.id, edited.id, kept.id], fetchImpl: async () => {
       deleteModelRoute(removed.id, { expectedVersion: removed.version });
       updateModelRoute(edited.id, { upstreamModelId: 'race-edited-v2' }, { expectedVersion: edited.version });
