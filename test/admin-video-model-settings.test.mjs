@@ -139,7 +139,7 @@ test('route fields render a single collapsed dropdown and one row of three refer
   const css = readFileSync(new URL('../public/guguadmin.css', import.meta.url), 'utf8');
   assert.match(css, /\.admin-dialog-number-row\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
   const entry = readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.ok(entry.includes('/guguadmin.js?v=100'));
+  assert.ok(entry.includes('/guguadmin.js?v=101'));
   assert.ok(entry.includes('/guguadmin.css?v=43'));
 });
 
@@ -160,4 +160,19 @@ test('new route form defaults to the channel already serving the model and rejec
   const values = { credentialId: 'diw-main', upstreamModelId: '2, 3, 4, 5', priority: '1', durations: '5,15', costYuan: '1', salePriceYuan: '2', aspectRatios: ['16:9'], imageReferenceCount: '0', videoReferenceCount: '0', audioReferenceCount: '0' };
   assert.match(dialog.validate(values), /上游模型 ID/);
   assert.equal(dialog.validate({ ...values, upstreamModelId: 'az-happywan' }), null);
+});
+
+test('route form offers a 4–45 second preset and model-specific reference defaults', () => {
+  const source = readFileSync(new URL('../public/guguadmin.js', import.meta.url), 'utf8');
+  const context = createContext({ channelDialogOptions: () => [] });
+  const start = source.indexOf('  function routeDialogFields(');
+  runInContext(source.slice(start, source.indexOf('  function bindRouteBillingUnit(', start)), context);
+  const fieldsFor = id => runInContext(`routeDialogFields({ logicalModelId: ${JSON.stringify(id)} })`, context);
+  const presets = fieldsFor('seedance-2.0').find(field => field.name === 'durations').presets;
+  assert.equal(presets[0].label, '4–45 秒');
+  assert.equal(presets[0].value.split(', ').length, 42);
+  const refs = id => ['image', 'video', 'audio'].map(kind => fieldsFor(id).find(field => field.name === `${kind}ReferenceCount`).value);
+  for (const id of ['seedance-2.5-flash', 'seedance-2.5-flash-value']) assert.deepEqual(refs(id), [30, 10, 10]);
+  for (const id of ['happywan', 'happywan-value']) assert.deepEqual(refs(id), [50, 10, 10]);
+  assert.deepEqual(refs('seedance-2.0'), [9, 3, 3]);
 });
