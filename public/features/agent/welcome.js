@@ -1,4 +1,4 @@
-import { canvasIcon } from '../drama/canvas-icons.js?v=1';
+import { canvasIcon } from '../drama/canvas-icons.js?v=2';
 
 export const creativePresets = Object.freeze([
   { id: 'character', icon: 'user-round', title: '设计一个角色', description: '外形、服装与三视图', text: '帮我设计一个[角色主题]角色，用于[短剧 / 动画 / 品牌形象]。先一起确定外形、服装、配色和性格，再整理正面、侧面、背面三视图的画面描述，保持人物一致。' },

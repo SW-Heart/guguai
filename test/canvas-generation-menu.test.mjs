@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
+import { musicTags, musicQuantityMax } from '../public/features/music/catalog.js';
 import * as generation from '../public/features/drama/canvas-generation.js';
 
 const source = await readFile(new URL('../public/features/drama/director-workspace.js', import.meta.url), 'utf8');
@@ -38,7 +39,7 @@ function fixture(type, anchor = {left:250,top:450,bottom:486}, viewport = {width
     querySelectorAll:()=>[],
   };
   const panel = {hidden:false,querySelectorAll:()=>Object.values(triggers),querySelector:selector=>triggers[selector.match(/data-gen-menu="([^"]+)"/)?.[1]]};
-  const context = vm.createContext({...generation,console,
+  const context = vm.createContext({...generation,console,musicTags,musicQuantityMax,
     activeGenerationId:'draft',generationMenu:'',generationMenuElement:menu,speechLanguagePopover:null,speechVoiceFilters:null,
     generationDraft:()=>draft,generationConfig:()=>config,
     host:{querySelector:selector=>selector==='.dw-generation-composer'?panel:panel.querySelector(selector)},
@@ -203,4 +204,20 @@ test('language dropdown floats independently with fixed height and closes before
   assert.equal(ui.run('speechLanguagePopover.hidden'),true);
   assert.equal(ui.run('filterTrigger.focused'),true);
   assert.equal(ui.run('generationMenu'),'speech-voiceId');
+});
+
+test('music uses the shared canvas model and parameter menus', () => {
+  const f=fixture('image');
+  f.run("Object.assign(generationDraft(),createCanvasGenerationDraft('music'),{id:'draft'})");
+  f.click('model');
+  assert.match(f.menu.innerHTML,/音乐模型/);
+  assert.match(f.menu.innerHTML,/data-gen-set="modelId" data-value="suno-v6.1-wild"/);
+  f.click('params');
+  assert.match(f.menu.innerHTML,/2 首/);
+  for (const key of ['musicMode','instrumental','vocalGender']) assert.ok(f.menu.innerHTML.includes(`data-gen-set="${key}"`));
+  for (const key of ['styleWeight','weirdness','exclude']) assert.ok(f.menu.innerHTML.includes(`data-music-field="${key}"`));
+  f.run('generationDraft().instrumental=true;renderGenerationMenu()');
+  assert.doesNotMatch(f.menu.innerHTML,/vocalGender/);
+  f.run("generationDraft().musicMode='simple';renderGenerationMenu()");
+  assert.doesNotMatch(f.menu.innerHTML,/styleWeight|weirdness|exclude/);
 });

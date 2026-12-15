@@ -17,7 +17,9 @@ const contrast = (a, b) => {
 
 test('every model brand has local light and dark assets with matching geometry and readable dark colors', () => {
   const urls = [...new Set(Object.values(modelLogoUrls))];
-  assert.equal(urls.length, 9);
+  assert.equal(urls.length, 10);
+  assert.equal(modelLogoUrl('suno-v6.1'), '/icons/models/suno.svg?v=1');
+  assert.equal(modelLogoUrl('suno-v6.1-wild'), modelLogoUrl('suno-v6.1'));
   for (const src of urls) {
     assert.match(src, /^\/icons\/models\/[\w-]+\.svg\?v=1$/);
     const path = src.split('?')[0].slice(1);
@@ -79,15 +81,15 @@ test('generator hover and selection override local light tokens and remain disti
 
 test('logo and parameter fixes reach all current versioned frontend entries', () => {
   const entries = [
-    ['index.html', ['/app.js?v=665', '/styles/theme.css?v=3']],
-    ['app.js', ['./components/model-logo.js?v=19', './drama-studio.js?v=334', './features/agent/workspace.js?v=200']],
-    ['drama-studio.js', ['./components/model-logo.js?v=19', './features/drama/director-workspace.js?v=224']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=224', './model-preference-picker.js?v=32']],
-    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=32', '../agent/model-preference-picker.js?v=32', '../../components/model-logo.js?v=19']],
-    ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=19']],
-    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=32']],
-    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=32', './canvas-generation-references.js?v=24']],
-    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=32', '../../components/model-logo.js?v=19']],
+    ['index.html', ['/app.js?v=672', '/styles/theme.css?v=3']],
+    ['app.js', ['./components/model-logo.js?v=20', './drama-studio.js?v=339', './features/agent/workspace.js?v=205']],
+    ['drama-studio.js', ['./components/model-logo.js?v=20', './features/drama/director-workspace.js?v=229']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=229', './model-preference-picker.js?v=36']],
+    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=36', '../agent/model-preference-picker.js?v=36', '../../components/model-logo.js?v=20']],
+    ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=20']],
+    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=36']],
+    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=36', './canvas-generation-references.js?v=28']],
+    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=36', '../../components/model-logo.js?v=20']],
   ];
   for (const [path, urls] of entries) for (const url of urls) assert.ok(read(path).includes(url), `${path}: ${url}`);
 });

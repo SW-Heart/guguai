@@ -1,3 +1,6 @@
+import { musicModels } from './public/features/music/catalog.js';
+import { createSunoProvider, sunoCoverUrl } from './providers/duomi-suno.mjs';
+import { advanceMusicJob } from './services/music-generation.mjs';
 import { createSpeechService } from './services/speech-generation.mjs';
 import { generateMinimaxSpeech } from './providers/minimax-speech.mjs';
 import { speechModels } from './public/features/speech/catalog.js';
@@ -86,7 +89,7 @@ import { handleAdminRequest } from './lib/admin-api.mjs';
 import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
-import { currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
+import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
 import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -507,6 +510,7 @@ function videoUpscaleFailure(task) {
   return task.creditStatus === 'refund_failed' ? { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING } : failure;
 }
 function generationFailure(task) {
+  if(task.musicMode&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:'音乐生成失败',suggestion:'请调整音乐描述或歌词后重试。',action:'edit_input'};
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
   if (task.modelId === VIDEO_UPSCALE_MODEL_ID) return videoUpscaleFailure(task);
   const code = generationFailureCode(task);
@@ -576,7 +580,7 @@ function generationFailure(task) {
 }
 const publicGenerationFields = Object.freeze([
   'id', 'type', 'status', 'prompt', 'referenceAssetIds', 'modelId', 'size', 'quality', 'aspectRatio', 'duration',
-  'speechMode', 'characters', 'voiceId', 'voiceName', 'previewText', 'speed', 'emotion',
+  'musicMode', 'instrumental', 'speechMode', 'characters', 'voiceId', 'voiceName', 'previewText', 'speed', 'emotion',
   'videoModelId', 'generationType', 'midjourneyOptions', 'assetId', 'creditCost', 'creditStatus', 'createdAt', 'updatedAt', 'submittedAt',
   'finishedAt', 'progress', 'awaitingReferences', 'batchSize', 'midjourneyOutputIndex', 'midjourneyOutputCount',
 ]);
@@ -587,6 +591,14 @@ function publicGeneration(task) {
   const value = Object.fromEntries(publicGenerationFields
     .filter(field => Object.hasOwn(task, field))
     .map(field => [field, field === 'prompt' ? visibleGenerationPrompt(task) : task[field]]));
+  if (task.musicMode) {
+    const cover = sunoCoverUrl(task.musicCoverUrl, task.musicClipId);
+    if (cover) value.musicCoverUrl = cover;
+    if (task.musicParentId || task.musicSecondId) value.musicVersion = task.musicVersion || (task.musicParentId ? 2 : 1);
+    for (const key of ['title','style','exclude','vocalGender','styleWeight','weirdness']) {
+      if (Object.hasOwn(task,key)) value[key] = task[key];
+    }
+  }
   const failure = task.status === 'failed' ? generationFailure(task) : null;
   const progressStage = task.awaitingReferences ? 'preparing_references'
     // An automatic retry re-queues a job the user already saw running.
@@ -658,6 +670,7 @@ const publicCreditModelIds = new Set([
   imageModelIds.gptImage26,
   ...Object.values(VIDEO_MODEL_IDS),
   ...Object.values(LEGACY_VIDEO_MODEL_IDS),
+  ...musicModels.map(model => model.id),
 ]);
 function publicCreditEntry(entry) {
   const value = {
@@ -665,7 +678,7 @@ function publicCreditEntry(entry) {
     amount: Number(entry?.amount) || 0,
     createdAt: entry?.createdAt || '',
   };
-  if (['image', 'video'].includes(entry?.contentType)) value.contentType = entry.contentType;
+  if (['image', 'video', 'audio'].includes(entry?.contentType)) value.contentType = entry.contentType;
   if (publicCreditModelIds.has(entry?.modelId)) value.modelId = entry.modelId;
   const discount = discountRate(entry?.discountBp);
   if (discount && Number.isSafeInteger(entry?.originalAmountMicro) && entry.originalAmountMicro > 0) {
@@ -742,6 +755,11 @@ function publicPlatformPrices(pricing, videoCapabilities) {
       items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
+  for (const model of musicModels) {
+    const credits = musicSongPrice(pricing, model.id);
+    const enabled = Boolean(process.env.DUOMI_API_KEY);
+    items.push({ modelId:model.id, label:model.label, kind:'audio', quality:'单曲', unit:'song', credits, yuan:credits*.1, available:enabled, enabled });
+  }
   for(const model of speechModels) {const credits=modelPrice(pricing,model.id,'标准',model.creditsPerTenThousand??model.creditsPerVoice);items.push({modelId:model.id,label:model.label,kind:'audio',quality:'标准',unit:model.creditsPerVoice===undefined?'ten_thousand_characters':'voice',credits,yuan:credits*.1,available:Boolean(process.env.MINIMAX_API_KEY),enabled:Boolean(process.env.MINIMAX_API_KEY)});}
   return items;
 }
@@ -752,6 +770,7 @@ function configState() {
   return {
     imageGeneration: Boolean(process.env.DUOMI_API_KEY || process.env.TUZI_DEFAULT_API_KEY),
     imageModels: availableImageModels().map(model => ({ ...model, availability:'available', enabled:true })),
+    music:{enabled:Boolean(process.env.DUOMI_API_KEY),models:musicModels},
     speech:{enabled:Boolean(process.env.MINIMAX_API_KEY),designEnabled:false,models:speechModels},
     smsLogin: smsConfig.configured,
     mediaStorageReady: r2Configured,
@@ -2237,8 +2256,19 @@ async function failGeneration(userId, task, error) {
   }
   task.status = 'failed';
   task.error = error.message;
-  if(task.type==='audio'){speech.releaseVoice(userId,task);const source=path.join(assetFilesDir(userId),`${task.id}.speech-source`);await Promise.all([fs.unlink(source).catch(()=>{}),fs.unlink(`${source}.json`).catch(()=>{})]);}
-  const includedOutput = isMidjourneyGridChild(task);
+  if (task.musicSecondId) {
+    const second = findGeneration(userId, task.musicSecondId);
+    if (second?.status === 'completed' && second.creditStatus === 'included') return;
+    if (second && second.status !== 'completed') {
+      second.status = 'failed';
+      second.error = error.message;
+      second.finishedAt = now();
+      if (second.creditStatus === 'charged') await refundFailedOutput(userId,second);
+      await saveGenerationWithRetry(userId, second, 'music-output-failed');
+    }
+  }
+  if(task.type==='audio'&&!task.musicMode){speech.releaseVoice(userId,task);const source=path.join(assetFilesDir(userId),`${task.id}.speech-source`);await Promise.all([fs.unlink(source).catch(()=>{}),fs.unlink(`${source}.json`).catch(()=>{})]);}
+  const includedOutput = isMidjourneyGridChild(task) || Boolean(task.musicParentId);
   if (!includedOutput) dispatchGenerationFailureNotification(userId, task, error);
   if (isMidjourneyGridTask(task) && !includedOutput) {
     for (const outputTask of findMidjourneyGridTasks(userId, task)) {
@@ -2254,6 +2284,9 @@ async function failGeneration(userId, task, error) {
     task.creditStatus = 'included';
     return;
   }
+  await refundFailedOutput(userId,task);
+}
+async function refundFailedOutput(userId,task) {
   try {
     await refundGenerationMicro(userId, task.id, task.creditCostMicro ?? creditsToMicro(task.creditCost));
     task.creditStatus = 'refunded';
@@ -2323,6 +2356,44 @@ function scheduleProviderTaskIdTimeout(userId, task) {
   runtimeLifecycle.registerTimer(timer);
   providerTaskIdTimeoutTimers.set(task.id, timer);
 }
+async function runMusicGeneration(userId, task, provider = createSunoProvider()) {
+  await ensureUserDirs(userId);
+  const second = findGeneration(userId, task.musicSecondId);
+  if (!second || second.musicParentId !== task.id) throw Object.assign(new Error('音乐记录不完整'), { upstreamTerminal:true });
+  await advanceMusicJob(task, {
+    provider, second,
+    save:output => {
+      assertGenerationJobLease(task);
+      return saveGenerationWithRetry(userId, output, 'music-output');
+    },
+    deliver:async (output, result) => {
+      const name = String(result.title || task.title || '原创音乐').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 60);
+      await saveAudioOutput(userId, output, result, name || '原创音乐', task);
+    },
+  });
+}
+
+async function saveAudioOutput(userId, task, audio, name, owner = task) {
+  const { format, data, mimeType } = audio;
+  const id = `audio-${task.id}`, storageName = `${id}.${format}`;
+  const target = path.join(assetFilesDir(userId), storageName);
+  assertGenerationJobLease(owner);
+  await fs.writeFile(target, data);
+  const metadata = await probeAudioTrack(target);
+  if (!metadata.hasAudio || !metadata.durationSeconds) throw new Error('生成结果没有可播放的声音');
+  const asset = {
+    id, ownerId:userId, name:`${name}.${format}`, kind:'audio', mimeType, size:data.length,
+    duration:metadata.durationSeconds, sha256:createHash('sha256').update(data).digest('hex'),
+    storageName, source:'generation', deliveryStatus:'awaiting_local', sourceGenerationId:task.id,
+    createdAt:task.createdAt, updatedAt:now(), originDeviceId:task.originDeviceId, originWorkspaceId:task.originWorkspaceId,
+  };
+  assertGenerationJobLease(owner);
+  if (r2Configured) await uploadAsset(userId, asset);
+  else await saveAsset(userId, asset);
+  task.duration = asset.duration;
+  task.assetId = id;
+}
+
 async function runSpeechGeneration(userId,task) {
   await ensureUserDirs(userId);
   const source=path.join(assetFilesDir(userId),`${task.id}.speech-source`),checkpoint=`${source}.json`;
@@ -2340,17 +2411,11 @@ async function runSpeechGeneration(userId,task) {
     await saveGenerationWithRetry(userId,task,'speech-voice-created');
   }
   speech.activateVoice(userId,task);
-  const metadata=await probeAudioTrack(source);
-  if(!metadata.hasAudio||!metadata.durationSeconds)throw new Error('生成结果没有可播放的声音');
   const format=generated.data.toString('ascii',0,4)==='RIFF'?'wav':'mp3';
-  const audio={data:generated.data,mimeType:format==='wav'?'audio/wav':'audio/mpeg',durationSeconds:metadata.durationSeconds};
-  task.duration=metadata.durationSeconds;task.upstreamUsageCharacters=generated.usageCharacters||0;
-  const assetId=`audio-${task.id}`,storageName=`${assetId}.${format}`,target=path.join(assetFilesDir(userId),storageName);
-  await fs.writeFile(target,audio.data);
-  const asset={id:assetId,ownerId:userId,name:`${task.speechMode==='design'?task.voiceName:'配音'} ${new Date(task.createdAt).toLocaleTimeString('zh-CN').replace(/:/g,'-')}.${format}`,kind:'audio',mimeType:audio.mimeType,size:audio.data.length,duration:audio.durationSeconds,sha256:createHash('sha256').update(audio.data).digest('hex'),storageName,source:'generation',deliveryStatus:'awaiting_local',sourceGenerationId:task.id,createdAt:task.createdAt,updatedAt:now(),originDeviceId:task.originDeviceId,originWorkspaceId:task.originWorkspaceId};
-  assertGenerationJobLease(task);
-  if(r2Configured)await uploadAsset(userId,asset);else await saveAsset(userId,asset);
-  task.assetId=assetId;task.status='completed';task.finishedAt=now();
+  const name=`${task.speechMode==='design'?task.voiceName:'配音'} ${new Date(task.createdAt).toLocaleTimeString('zh-CN').replace(/:/g,'-')}`;
+  await saveAudioOutput(userId, task, {data:generated.data, format, mimeType:format==='wav'?'audio/wav':'audio/mpeg'}, name);
+  task.upstreamUsageCharacters=generated.usageCharacters||0;
+  task.status='completed';task.finishedAt=now();
   await saveGenerationWithRetry(userId,task,'speech-completed');
   await Promise.all([fs.unlink(source).catch(()=>{}),fs.unlink(checkpoint).catch(()=>{})]);
 }
@@ -2374,7 +2439,8 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       await saveGenerationWithRetry(userId, task, 'generation-running');
       await markMidjourneyGridOutputsRunning(userId, task);
       if(task.type==='audio') {
-        await runSpeechGeneration(userId,task);
+        if (task.musicMode) await runMusicGeneration(userId, task);
+        else await runSpeechGeneration(userId,task);
         return;
       }
       const refs = task.type === 'image'
@@ -2565,7 +2631,7 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (kind === 'refund_reconcile') return reconcileGenerationRefund(userId, task);
   if (kind === 'archive') return resumeGenerationArchive(userId, task);
   if (kind === 'reconcile_submission') return reconcileMissingProviderTaskId(userId, task);
-  if (isMidjourneyGridChild(task)) return Promise.resolve();
+  if (isMidjourneyGridChild(task) || task.musicParentId) return Promise.resolve();
   if (task.awaitingReferences) return Promise.resolve();
   if (task.archivePending && task.sourceUrl && !task.localReadyAt) return resumeGenerationArchive(userId, task);
   const pollOnce = kind === 'poll' || Boolean(task.providerTaskId);
@@ -2623,7 +2689,7 @@ async function runGenerationJob(job) {
       } else if (rescheduleGenerationJob({ id:job.id, owner:generationJobOwner, leaseToken:job.leaseToken, kind:'refund_reconcile', nextRunAt:Date.now() + archiveRescheduleMs, errorCode:'REFUND_PENDING', errorMessage:persistedTask.error || '退款待重试' })) {
         runtimeMetrics.generationJobsRescheduled++;
       }
-    } else if (persistedTask && isMidjourneyGridChild(persistedTask)) {
+    } else if (persistedTask && (isMidjourneyGridChild(persistedTask) || persistedTask.musicParentId)) {
       if (completeGenerationJob({ id:job.id, owner:generationJobOwner, leaseToken:job.leaseToken })) runtimeMetrics.generationJobsCompleted++;
     } else if (!persistedTask || (['completed', 'failed'].includes(persistedTask.status) && !persistedTask.archivePending)) {
       if (completeGenerationJob({ id:job.id, owner:generationJobOwner, leaseToken:job.leaseToken })) runtimeMetrics.generationJobsCompleted++;
@@ -2675,7 +2741,7 @@ async function recoverPendingGenerations() {
   let awaitingReconciliation = 0;
 
   for (const { userId, task } of pending) {
-    if (isMidjourneyGridChild(task)) continue;
+    if (isMidjourneyGridChild(task) || (task.musicParentId && task.creditStatus !== 'refund_failed')) continue;
     if (task.creditStatus === 'refund_failed') {
       enqueueGenerationJob({ userId, generationId:task.id, kind:'refund_reconcile', nextRunAt:Date.now(), preserveScheduledTime:true });
       refundReconciliations++;
@@ -3348,7 +3414,7 @@ const agentRoute = createAgentRouteHandler({
   findGeneration,publicGeneration,findAsset,publicAsset,walletOf,
 });
 
-export const __test = { ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
+export const __test = { ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
 const server = http.createServer(async (req, res) => {
   let finishRequest;
   const requestWork = runtimeLifecycle.track(new Promise(resolve => { finishRequest = resolve; }));

@@ -18,7 +18,7 @@ export function normalizeLinks(value){
 }
 
 export const isGenerator=draft=>Boolean(draft&&!draft.taskId);
-export const isInlineGenerator=draft=>isGenerator(draft)&&!draft.entity&&draft.role!=='shot';
+export const isInlineGenerator=draft=>isGenerator(draft)&&!draft.musicMode&&!draft.entity&&draft.role!=='shot';
 export const draftResults=(drafts,id)=>(drafts||[]).filter(item=>item.parentId===id&&item.taskId);
 export function displayedResult(drafts,generator){
   if(!isInlineGenerator(generator))return null;
@@ -40,6 +40,7 @@ export function primaryResult(drafts,generator,task){
 
 export function generatorLabel(draft){
   if(draft?.entity?.name)return draft.entity.name;
+  if(draft?.musicMode)return draft.musicMode==='custom'&&draft.title||'音乐生成';
   if(draft?.title)return draft.title;
   if(draft?.type==='audio'&&draft.speechMode==='design'&&draft.voiceName)return draft.voiceName;
   const prompt=String(draft?.prompt||'').replace(/\s+/g,' ').trim();
@@ -52,6 +53,7 @@ export function linkError(target,source){
   if(!source)return '这个内容不能作为输入';
   if(source.id===target.id)return '不能连接到自身';
   if(source.kind==='text')return '';
+  if(target.musicMode)return '音乐生成只能连接文字';
   if(target.type==='audio')return target.speechMode!=='design'&&source.voiceId?'':'语音生成只能连接文字或已生成的音色';
   if(target.type==='image'&&source.kind!=='image')return '图像生成只能使用图片作为参考';
   if(!mediaNames[source.kind])return '这个内容不能作为输入';
@@ -255,7 +257,7 @@ export function summarizeCanvas(workspace,task=()=>null){
   return {
     cards:generators.filter(item=>item.entity).map(item=>({...common(item),kind:entityKinds[item.entity.kind],name:item.entity.name,mainAssetId:assetOf(primaryResult(drafts,item,task))})),
     shots:generators.filter(item=>!item.entity&&item.role==='shot').map(item=>({...common(item),title:item.title||'',duration:item.duration,aspect:item.aspect,latestAssetId:assetOf(primaryResult(drafts,item,task))})),
-    generators:generators.filter(item=>!item.entity&&item.role!=='shot').map(item=>({...common(item),type:item.type==='audio'?'语音':item.type==='video'?'视频':'图像',latestAssetId:assetOf(primaryResult(drafts,item,task))})),
+    generators:generators.filter(item=>!item.entity&&item.role!=='shot').map(item=>({...common(item),type:item.musicMode?'音乐':item.type==='audio'?'语音':item.type==='video'?'视频':'图像',latestAssetId:assetOf(primaryResult(drafts,item,task))})),
     notes:notes.map(note=>({id:note.id,kind:note.role==='script'?'剧本':'文字',title:note.title,text:short(note.text,4000),length:note.text.length})),
   };
 }

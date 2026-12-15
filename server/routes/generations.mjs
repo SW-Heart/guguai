@@ -1,3 +1,4 @@
+import { musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
@@ -145,15 +146,22 @@ export function createGenerationRouteHandler({
     return snapshot?.discountBp ? { discount:discountRate(snapshot.discountBp), originalCredits:snapshot.originalTotal } : {};
   }
 
+  async function quoteAudio(userId, input) {
+    if (input.musicMode !== undefined || String(input.modelId).startsWith('suno-')) {
+      return musicQuote(input, currentPricing(), providerAvailability.duomi);
+    }
+    await speech.refreshVoices();
+    return speech.quote(userId, input);
+  }
+
   async function handleModelQuote(req, res, url) {
     if (url.pathname !== '/api/model-quote' || req.method !== 'POST') return false;
     const user = await requireUser(req, res); if (!user) return true;
     const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
     const input = await bodyJson(req);
     if(input.type==='audio') {
-      await speech.refreshVoices();
-      const quote=speech.quote(user.id,input);
-      return sendJson(res,200,{credits:quote.credits,priceVersion:quote.priceVersion,characters:quote.characters,textCredits:quote.textCredits,voiceCredits:quote.voiceCredits,unit:'character'}),true;
+      const quote=await quoteAudio(user.id,input);
+      return sendJson(res,200,{credits:quote.credits,priceVersion:quote.priceVersion,characters:quote.characters,textCredits:quote.textCredits,voiceCredits:quote.voiceCredits,...(quote.request.musicMode?{unit:'song',quantity:quote.request.quantity,unitCredits:quote.snapshot.unitPrice}:{unit:'character'})}),true;
     }
     const requestedReferenceCount = Array.isArray(input.referenceAssetIds)
       ? input.referenceAssetIds.map(safeId).filter(Boolean).length
@@ -321,16 +329,61 @@ export function createGenerationRouteHandler({
       return sendJson(res, 202, { tasks:replayTasks.map(publicGeneration), quantity:replayTasks.length, balance:wallet.balance, ...replayProjectData }), true;
     }
     if(type==='audio') {
-      await speech.refreshVoices();
-      const quote=speech.quote(user.id,input),request=quote.request;
+      const quote=await quoteAudio(user.id,input),request=quote.request;
       if(input.expectedPriceVersion&&input.expectedPriceVersion!==quote.priceVersion)return sendJson(res,409,{error:'当前价格已变化，请重新确认后生成',code:'PRICE_CHANGED'}),true;
       if(previewOnly)return sendJson(res,200,{type,modelId:request.modelId,credits:quote.credits,costMicro:quote.costMicro,priceVersion:quote.priceVersion,characters:quote.characters}),true;
       if(quote.costMicro>maxCostMicro)return sendJson(res,409,{error:'费用超过本次预算',code:'AGENT_BUDGET_EXCEEDED'}),true;
       if(input.dramaProjectId&&!await loadDramaProject(user.id,safeId(input.dramaProjectId),scope))return sendJson(res,404,{error:'项目不存在'}),true;
-      const task={...taskExtras,...request,activateVoice:quote.activateVoice,characters:quote.characters,id:generationRequestId||randomId(),ownerId:user.id,originDeviceId:scope.deviceId,originWorkspaceId:scope.workspaceId,type:'audio',provider:'minimax-speech',model:request.modelId,referenceAssetIds:[],creditCost:quote.credits,creditCostMicro:quote.costMicro,pricingVersion:quote.snapshot.version,pricingSnapshot:quote.snapshot,creditStatus:'charged',status:'queued',assetId:'',providerTaskId:'',createdAt:now(),updatedAt:now(),finishedAt:null,requestFingerprint,...(input.dramaProjectId?{dramaProjectId:safeId(input.dramaProjectId)}:{})};
+      const id = request.musicMode && generationRequestId
+        ? generationRequestFingerprint({ userId:user.id, generationRequestId, type:'music' })
+        : generationRequestId || randomId();
+      const task = {
+        ...taskExtras, ...request, ...(request.musicMode ? {} : { activateVoice:quote.activateVoice, characters:quote.characters }),
+        id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
+        type:'audio', provider:request.musicMode ? 'duomi' : 'minimax-speech', model:request.modelId, referenceAssetIds:[],
+        creditCost:quote.credits, creditCostMicro:quote.costMicro, pricingVersion:quote.snapshot.version, pricingSnapshot:quote.snapshot,
+        creditStatus:'charged', status:'queued', assetId:'', providerTaskId:'', createdAt:now(), updatedAt:now(), finishedAt:null,
+        requestFingerprint, ...(input.dramaProjectId ? { dramaProjectId:safeId(input.dramaProjectId) } : {}),
+      };
       const existing=findGeneration(user.id,task.id,scope);
       if(existing)return sendJson(res,409,{error:'生成请求已存在，请刷新后查看结果'}),true;
-      const charged=await chargeGenerationMicro(user.id,task.id,task.creditCostMicro,{modelId:task.modelId,contentType:'audio',provider:task.provider,pricingVersion:task.pricingVersion,onCharged:()=>{speech.reserveVoice(user.id,task);saveGeneration(user.id,task);if(generationRequestId)createGenerationRequest({userId:user.id,idempotencyKey:generationRequestId,requestHash:requestFingerprint,generationIds:[task.id]});enqueueGenerationJob({userId:user.id,generationId:task.id});}});
+      if (request.musicMode) {
+        const quantity = request.quantity;
+        const ids = Array.from({length:quantity}, (_,index) => index === 0 ? id
+          : generationRequestFingerprint({type:'music-output',id,index}));
+        const items = ids.map((outputId,index) => {
+          const output = { ...task, id:outputId, batchSize:quantity, musicVersion:index+1,
+            creditCost:quote.snapshot.unitPrice, creditCostMicro:quote.snapshot.unitPriceMicro,
+            ...(index % 2 ? { musicParentId:ids[index-1] } : { musicSecondId:ids[index+1] }) };
+          return { generationId:outputId, costMicro:output.creditCostMicro, metadata:{
+            modelId:output.modelId, contentType:'audio', provider:output.provider, pricingVersion:output.pricingVersion,
+            onCharged:() => {
+              if (generationRequestId && index === 0) createGenerationRequest({userId:user.id,
+                idempotencyKey:generationRequestId, requestHash:requestFingerprint, generationIds:ids});
+              if (index && generationRequestId && findGenerationRequest(user.id,generationRequestId)?.requestHash !== requestFingerprint) {
+                throw Object.assign(new Error('生成数量已变化，请重新提交'),{statusCode:409});
+              }
+              saveGeneration(user.id,output);
+              if (!output.musicParentId) enqueueGenerationJob({userId:user.id,generationId:outputId});
+            },
+          }};
+        });
+        const charged = await chargeGenerationBatchMicro(user.id,items);
+        if(charged.error)return sendJson(res,charged.status,{error:charged.error,balance:charged.balance}),true;
+        const saved = ids.map(outputId => findGeneration(user.id,outputId,scope));
+        if(saved.some(row=>!row || row.requestFingerprint!==requestFingerprint))return sendJson(res,409,{error:'请刷新后查看生成记录'}),true;
+        return sendJson(res,202,{tasks:saved.map(publicGeneration),quantity,balance:charged.balance}),true;
+      }
+      const charged = await chargeGenerationMicro(user.id, task.id, task.creditCostMicro, {
+        modelId:task.modelId, contentType:'audio', provider:task.provider, pricingVersion:task.pricingVersion,
+        onCharged:() => {
+          speech.reserveVoice(user.id, task);
+          saveGeneration(user.id,task);
+          if (generationRequestId) createGenerationRequest({ userId:user.id, idempotencyKey:generationRequestId,
+            requestHash:requestFingerprint, generationIds:[task.id] });
+          enqueueGenerationJob({ userId:user.id, generationId:task.id });
+        },
+      });
       if(charged.error)return sendJson(res,charged.status,{error:charged.error,balance:charged.balance}),true;
       return sendJson(res,202,{...publicGeneration(task),balance:charged.balance}),true;
     }

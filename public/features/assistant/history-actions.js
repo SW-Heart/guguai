@@ -1,4 +1,4 @@
-import {filterAssistantHistory,renderAssistantHistory} from './presentation.js?v=8';
+import {filterAssistantHistory,renderAssistantHistory} from './presentation.js?v=9';
 
 export function createAssistantHistoryRenderer(container){
   let signature='';

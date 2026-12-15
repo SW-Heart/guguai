@@ -1,5 +1,5 @@
 import { textModelLogoMarkup, textModelName } from './text-models.js?v=2';
-import { assistantIcon } from './presentation.js?v=8';
+import { assistantIcon } from './presentation.js?v=9';
 
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

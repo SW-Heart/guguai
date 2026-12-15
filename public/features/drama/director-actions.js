@@ -1,5 +1,6 @@
+import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=4';
 import { normalizeProjectAssets } from './project-assets.js?v=4';
-import { normalizeLinks, entityKinds } from './canvas-links.js?v=3';
+import { normalizeLinks, entityKinds } from './canvas-links.js?v=4';
 // Persist only inert canvas attributes, never executable HTML or application state.
 function isMeaningfulRichText(node) {
  const html=typeof node?.$_htmlContent==='string'?node.$_htmlContent:(typeof node?.text==='string'?node.text:'');
@@ -69,15 +70,15 @@ export function normalizeDirectorWorkspace(value = {}) {
     projectAssets:normalizeProjectAssets(object.projectAssets),
     canvasNodes:normalizeCanvasNodes(object.canvasNodes),
     generationDrafts:(Array.isArray(object.generationDrafts)?object.generationDrafts:[]).slice(0,600).filter(item=>item&&typeof item.id==='string'&&/^canvas-gen-[\w-]{1,100}$/.test(item.id)&&['image','video','audio'].includes(item.type)).map(item=>({
-      ...(item.type==='audio'?{speechMode:item.speechMode==='design'?'design':'tts',speechPrompts:{tts:String(item.speechPrompts?.tts||'').slice(0,4000),design:String(item.speechPrompts?.design||'').slice(0,2000)},voiceId:String(item.voiceId||'').slice(0,200),voiceName:String(item.voiceName||'我的音色').slice(0,40),previewText:String(item.previewText||'').slice(0,500),speed:Number(item.speed)||1,emotion:String(item.emotion||'auto').slice(0,20)}:{}),
+      ...(item.type==='audio'&&item.musicMode?musicSettings(item):item.type==='audio'?{speechMode:item.speechMode==='design'?'design':'tts',speechPrompts:{tts:String(item.speechPrompts?.tts||'').slice(0,4000),design:String(item.speechPrompts?.design||'').slice(0,2000)},voiceId:String(item.voiceId||'').slice(0,200),voiceName:String(item.voiceName||'我的音色').slice(0,40),previewText:String(item.previewText||'').slice(0,500),speed:Number(item.speed)||1,emotion:String(item.emotion||'auto').slice(0,20)}:{}),
       id:item.id,type:item.type,prompt:String(item.prompt||'').slice(0,10000),modelId:String(item.modelId||'').slice(0,100),
       promptSegments:(Array.isArray(item.promptSegments)?item.promptSegments:[]).slice(0,1000).flatMap(segment=>typeof segment==='string'?[segment.slice(0,10000)]:segment&&typeof segment.id==='string'&&typeof segment.label==='string'?[{id:segment.id.slice(0,200),label:segment.label.slice(0,200)}]:[]),
       aspect:String(item.aspect||'').slice(0,20),quality:String(item.quality||'').slice(0,20),mode:String(item.mode||'').slice(0,20),
-      duration:Number.isFinite(Number(item.duration))?Number(item.duration):0,quantity:Number.isFinite(Number(item.quantity))?Number(item.quantity):1,
+      duration:Number.isFinite(Number(item.duration))?Number(item.duration):0,quantity:item.musicMode&&!item.taskId?(validMusicQuantity(item.quantity)?item.quantity:2):Number.isFinite(Number(item.quantity))?Number(item.quantity):1,
       attachments:(Array.isArray(item.attachments)?item.attachments:[]).slice(0,50).filter(file=>file&&typeof file.id==='string').map(file=>({id:String(file.id).slice(0,200),kind:String(file.kind||'').slice(0,20),name:String(file.name||'').slice(0,200),url:String(file.url||'').slice(0,2000)})),
       midjourney:item.midjourney&&typeof item.midjourney==='object'?Object.fromEntries(Object.entries(item.midjourney).filter(([key])=>['version','stylize','chaos','weird','seed','negativePrompt','imageWeight','raw','tile','draft'].includes(key))):{},
       taskId:String(item.taskId||'').slice(0,200),status:String(item.status||'').slice(0,30),
-      ...(typeof item.title==='string'&&item.title?{title:item.title.slice(0,160)}:{}),
+      ...(!item.musicMode&&typeof item.title==='string'&&item.title?{title:item.title.slice(0,160)}:{}),
       ...(item.source&&typeof item.source==='object'?{source:normalizeDraftSource(item.source)}:{}),
       ...(item.entity&&Object.hasOwn(entityKinds,item.entity.kind)?{entity:{kind:item.entity.kind,name:String(item.entity.name||'').replace(/[@\r\n]/g,'').trim().slice(0,40)}}:{}),
       ...(typeof item.parentId==='string'&&/^canvas-gen-[\w-]{1,100}$/.test(item.parentId)?{parentId:item.parentId}:{}),

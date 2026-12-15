@@ -123,8 +123,8 @@ test('Kling 4.0 compares 720p and 1080p against its converted official list pric
 
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /\/app\.js\?v=665/);
-  assert.match(html, /\/styles\.css\?v=447/);
+  assert.match(html, /\/app\.js\?v=672/);
+  assert.match(html, /\/styles\.css\?v=453/);
   assert.match(app, /official-model-prices\.js\?v=13'/);
 });
 
@@ -148,4 +148,21 @@ test('per-request video cards show the per-second equivalent and its discount', 
   assert.match(fromCapabilities, /<span class="price-model-unit">\/ 次（≈¥0\.15\/s）<\/span>/);
   assert.match(fromCapabilities, /data-unit="\/ 次（≈¥0\.30\/s）"/);
   assert.doesNotMatch(context.modelPriceCard('midjourney', [row('标准', 0.4, 'request')], 'image', 20), /≈/);
+});
+
+test('price catalog places music after images and hides speech even when it is the only category', () => {
+  const body = {};
+  const context = vm.createContext({ state:{ config:{} }, $:() => body, videoModelOptions:() => [], modelPriceCard:id => id });
+  vm.runInContext(app.slice(app.indexOf('function catalogPriceItems('), app.indexOf('const modelPriceAutoOpenKey')), context);
+  const speech = { ...row('标准', 0.2, 'character'), available:true, kind:'audio', modelId:'speech-2.8-hd' };
+  context.renderModelPrices([
+    speech,
+    { ...speech, modelId:'suno-v6.1', unit:'song' },
+    { ...speech, kind:'image', modelId:'gpt-image-2', unit:'request' },
+    { ...speech, kind:'video', modelId:'seedance-2.0', unit:'second' }
+  ]);
+  assert.match(body.innerHTML, /视频模型.*图像模型.*音乐模型.*按首计费.*suno-v6\.1/);
+  assert.doesNotMatch(body.innerHTML, /语音模型|speech-2/);
+  context.renderModelPrices([speech]);
+  assert.match(body.innerHTML, /暂时没有可用的模型价格/);
 });

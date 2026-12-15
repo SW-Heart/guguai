@@ -1,4 +1,4 @@
-import { createAssistantHistoryRenderer, renameAssistantConversation, deleteAssistantConversation, assistantConversationMenuPosition } from './history-actions.js?v=2';
+import { createAssistantHistoryRenderer, renameAssistantConversation, deleteAssistantConversation, assistantConversationMenuPosition } from './history-actions.js?v=3';
 import { mountAssistantSuggestions, applySuggestionSkill } from './suggestions.js?v=5';
 import { mountAssistantSkillPicker } from './skill-picker.js?v=2';
 import { attachmentAccept, maxAttachments, validateAttachment, readDocument, uploadAssistantImage, assistantAttachmentMessage } from './attachments.js?v=1';
@@ -7,8 +7,8 @@ import { createReasoningText, reasoningPhrases } from '../agent/reasoning-text.j
 import { createCreativeAgentClient } from '../agent/client.js?v=15';
 import { createAssistantStream, patchAssistantDraft, renderAssistantMessages, assistantMessageFiles } from './conversation.js?v=7';
 import { createMessageScroller } from '../agent/message-scroller.js?v=7';
-import { renderAssistantShell, renderAssistantWelcome } from './presentation.js?v=8';
-import { mountAssistantModelPicker } from './model-picker.js?v=8';
+import { renderAssistantShell, renderAssistantWelcome } from './presentation.js?v=9';
+import { mountAssistantModelPicker } from './model-picker.js?v=9';
 import { mountContentCopy } from '../agent/code-block.js?v=2';
 
 const activeReply = state => ['running','queued','waiting_job'].includes(state);

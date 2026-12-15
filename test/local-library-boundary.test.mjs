@@ -62,27 +62,27 @@ test('each login activates its account workspace before the legacy claim', () =>
 });
 
 test('frontend entrypoints use the current immutable cache keys', async () => {
-  assert.ok(app.includes('./features/credits/presentation.js?v=9'));
+  assert.ok(app.includes('./features/credits/presentation.js?v=10'));
   const admin = await readFile(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.ok(admin.includes('/guguadmin.js?v=99'));
+  assert.ok(admin.includes('/guguadmin.js?v=100'));
   assert.ok(admin.includes('/guguadmin.css?v=43'));
   assert.ok(admin.includes('/guguadmin-routes.css?v=9'));
   assert.doesNotMatch(admin, /guguadmin(?:\.js\?v=30|\.css\?v=19|-routes\.css\?v=7)\b/);
-  assert.match(index, /\/app\.js\?v=665\b/);
+  assert.match(index, /\/app\.js\?v=672\b/);
   assert.doesNotMatch(index, /\/app\.js\?v=260\b/);
-  assert.match(index, /\/styles\.css\?v=447/);
+  assert.match(index, /\/styles\.css\?v=453/);
   assert.doesNotMatch(index, /reference-canvas\.css/, 'canvas styles load with the canvas workspaces');
   assert.match(app, /'\/vendor\/director\/reference-canvas\.css\?v=6'/);
   assert.match(index, /\/styles\/base\.css\?v=6\b/);
   assert.match(app, /\.\/desktop-media-sync\.js\?v=16/);
-  assert.match(app, /\.\/drama-studio\.js\?v=334/);
+  assert.match(app, /\.\/drama-studio\.js\?v=339/);
   assert.match(app, /\.\/features\/generation\/polling\.js\?v=5/);
   assert.match(app, /\.\/state\/account-scope\.js\?v=2/);
   assert.match(app, /\.\/features\/media\/controller\.js\?v=15/);
   assert.match(dramaStudio, /\.\/features\/drama\/pure\.js\?v=4/);
-  assert.match(dramaStudio, /director-workspace\.js\?v=224\b/);
+  assert.match(dramaStudio, /director-workspace\.js\?v=229\b/);
   assert.match(await readFile(new URL('../public/features/drama/director-workspace.js', import.meta.url), 'utf8'), /agent\/client\.js\?v=15\b/);
-  assert.match(app, /\.\/state\/account-state\.js\?v=2/);
+  assert.match(app, /\.\/state\/account-state\.js\?v=3/);
   assert.match(app, /\.\/state\/account-lifecycle\.js\?v=1/);
 });
 
@@ -99,7 +99,7 @@ test('account-scoped loaders ignore responses from an older session', () => {
   assert.match(app, /sessionStorage\.setItem\(alipayOrderStorageKey\(state\.user\)/);
   assert.doesNotMatch(app, /sessionStorage\.setItem\('gugu_alipay_order'/);
   assert.doesNotMatch(marketing, /sessionStorage|paymentOrderStorageKey|purchaseUser/);
-  marketingPages.forEach(page => assert.match(page, /\/marketing\.js\?v=40/));
+  marketingPages.forEach(page => assert.match(page, /\/marketing\.js\?v=43/));
   assert.match(app, /const requestAccount = accountScope\.snapshot\(\);\n  const button = \$\('#alipayTopupButton'\)/);
   const refreshPaymentSource = app.slice(app.indexOf('async function refreshAlipayPayment'), app.indexOf('async function startAlipayTopup'));
   assert.ok(refreshPaymentSource.includes('orderPaymentProvider(state.alipayOrderNo)'));
@@ -216,7 +216,7 @@ test('generation submission is idempotent across duplicate form and HTTP events'
   const submitSource = app.slice(submitStart, submitEnd);
   assert.match(app, /const generationSubmissionForms = new WeakSet\(\)/);
   assert.match(submitSource, /generationSubmissionForms\.has\(form\)/);
-  assert.match(submitSource, /const requestId = crypto\.randomUUID\(\)/);
+  assert.match(submitSource, /const requestId = preparation\.requestId \|\| crypto\.randomUUID\(\)/);
   assert.match(submitSource, /referenceAssetIds, requestId/);
   assert.match(generationRoute, /id:taskIds\[index\]/);
   assert.match(generationRoute, /const existingTasks = tasks\.map\(task => findGeneration\(user\.id, task\.id, scope\)\)/);

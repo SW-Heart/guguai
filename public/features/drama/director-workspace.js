@@ -1,13 +1,14 @@
+import { changeMusicMode, musicQuantityMax, musicPromptField, musicTags, toggleMusicTag } from '../music/catalog.js?v=4';
 import { textModelLogoMarkup } from '../assistant/text-models.js?v=2';
 import { createVoiceFilterState,voiceFilterOptions,toggleVoiceFilter,voiceMatchesFilters } from '../speech/voice-filters.js?v=2';
 import { speechComposerMarkup,speechParameterOptions,speechVoiceMenuMarkup,speechLanguageFilterMarkup } from '../speech/composer.js?v=5';
-import { systemVoices,speechCharacters } from '../speech/catalog.js?v=2';
+import { systemVoices,speechCharacters } from '../speech/catalog.js?v=4';
 import { createCancelledNodeCleanup } from './canvas-cancelled-cleanup.js?v=1';
 import { createAgentAssetMetadataSync } from './agent-asset-metadata.js?v=1';
 import { mountMediaNameEditor } from './media-name-editor.js?v=1';
 import { mountProjectAssetsDrawer } from './project-assets.js?v=4';
 import { isDocumentCard, documentCardMarkup, mountDocumentCard, documentDownload } from './document-card.js?v=3';
-import { modelLogoMarkup } from '../../components/model-logo.js?v=19';
+import { modelLogoMarkup } from '../../components/model-logo.js?v=20';
 import { ImageCache, mapImagesWithLimit } from '../media/image-cache.js?v=1';
 import { canvasImageUrl } from '../media/thumbnail-url.js?v=2';
 import { cullOffscreenImages, isOffscreen } from './canvas-culling.js?v=1';
@@ -27,19 +28,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=15';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=43';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=21';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=32';
-import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=5';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=25';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=36';
+import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
-import { canvasIcon } from './canvas-icons.js?v=1';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=24';
-import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=3';
+import { canvasIcon } from './canvas-icons.js?v=2';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=28';
+import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=4';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=19';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=23';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=23';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=27';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
-import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=1';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=32';
+import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=36';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -354,7 +355,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(Array.isArray(deleted)&&deleted.length)scheduleCanvasSave();
   }
   function nodes() {
-    const p=get(),imported=bridge.imported(),importedIds=new Set(imported.map(file=>file.id));return [...(agentState?.documents||[]).map(d=>({id:d.id,kind:'document',title:d.title,text:d.text,item:d})),...(agentState?.sourceObservations||[]).map(o=>({id:`source-${o.assetId}`,kind:'source-observation',title:`原片分析 · ${o.assetName}`,text:o.overview||'已记录原片时间线',item:o})),...(agentState?.sourceTranscripts||[]).map(t=>({id:t.id,kind:'source-transcript',title:`台词 · ${t.assetName}`,text:t.text||'未识别到台词',item:t})),...(agentState?.generations||[]).filter(g=>!g.attachedTo).map(g=>({id:g.canvasId||g.id,kind:'generation',title:g.title,text:'',taskId:g.id,item:g})),...(workspace().notes||[]).map(note=>({id:note.id,kind:'note',title:note.title||(note.role==='script'?'剧本':'文字'),text:note.text,item:note})),...(workspace().generationDrafts||[]).map(d=>({id:d.id,kind:'canvas-generation',title:d.title||(d.type==='audio'?'语音生成':d.type==='image'?'图像生成':'视频生成'),text:d.prompt,taskId:d.taskId||displayedResult(workspace().generationDrafts,d)?.taskId,item:d})),...imported.map(f=>({id:f.id,kind:'asset',title:f.name||'参考素材',text:'已导入素材',item:f,media:f})),...(agentState?.audioAssets||[]).filter(f=>!importedIds.has(f.id)).map(f=>({id:f.id,kind:'asset',title:f.name||'提取音频',text:'提取的音轨',item:f,media:f})),...(agentState?.composedAssets||[]).filter(f=>!importedIds.has(f.id)).map(f=>({id:f.id,kind:'asset',title:f.name||'复刻成片',text:'已合成视频',item:f,media:f})),...((p.synopsis?.trim()||p.script?.trim())?[{id:'story',kind:'story',title:'剧本',text:p.script||p.synopsis,item:{}}]:[]),...p.resources.map(x=>({id:x.id,kind:'resource',title:x.name,text:x.description||x.prompt,item:x,taskId:x.selectedTaskId||x.versions?.at(-1)})),...p.shots.map((x,i)=>({id:x.id,kind:'shot',title:`${String(i+1).padStart(2,'0')} · ${x.title}`,text:x.script||x.prompt||'等待导演设计这一镜',item:x,taskId:x.selectedVideoTaskId||x.videoVersions?.at(-1)}))].map(node=>{const file=node.media||(node.taskId?bridge.canvasFile?.({taskId:node.taskId}):null);const name=workspace().projectAssets?.names?.[node.id]||workspace().projectAssets?.names?.[file?.id];return name?{...node,title:name}:node;});
+    const p=get(),imported=bridge.imported(),importedIds=new Set(imported.map(file=>file.id));return [...(agentState?.documents||[]).map(d=>({id:d.id,kind:'document',title:d.title,text:d.text,item:d})),...(agentState?.sourceObservations||[]).map(o=>({id:`source-${o.assetId}`,kind:'source-observation',title:`原片分析 · ${o.assetName}`,text:o.overview||'已记录原片时间线',item:o})),...(agentState?.sourceTranscripts||[]).map(t=>({id:t.id,kind:'source-transcript',title:`台词 · ${t.assetName}`,text:t.text||'未识别到台词',item:t})),...(agentState?.generations||[]).filter(g=>!g.attachedTo).map(g=>({id:g.canvasId||g.id,kind:'generation',title:g.title,text:'',taskId:g.id,item:g})),...(workspace().notes||[]).map(note=>({id:note.id,kind:'note',title:note.title||(note.role==='script'?'剧本':'文字'),text:note.text,item:note})),...(workspace().generationDrafts||[]).map(d=>({id:d.id,kind:'canvas-generation',title:d.musicMode?generatorLabel(d):d.title||(d.type==='audio'?'语音生成':d.type==='image'?'图像生成':'视频生成'),text:d.prompt,taskId:d.taskId||displayedResult(workspace().generationDrafts,d)?.taskId,item:d})),...imported.map(f=>({id:f.id,kind:'asset',title:f.name||'参考素材',text:'已导入素材',item:f,media:f})),...(agentState?.audioAssets||[]).filter(f=>!importedIds.has(f.id)).map(f=>({id:f.id,kind:'asset',title:f.name||'提取音频',text:'提取的音轨',item:f,media:f})),...(agentState?.composedAssets||[]).filter(f=>!importedIds.has(f.id)).map(f=>({id:f.id,kind:'asset',title:f.name||'复刻成片',text:'已合成视频',item:f,media:f})),...((p.synopsis?.trim()||p.script?.trim())?[{id:'story',kind:'story',title:'剧本',text:p.script||p.synopsis,item:{}}]:[]),...p.resources.map(x=>({id:x.id,kind:'resource',title:x.name,text:x.description||x.prompt,item:x,taskId:x.selectedTaskId||x.versions?.at(-1)})),...p.shots.map((x,i)=>({id:x.id,kind:'shot',title:`${String(i+1).padStart(2,'0')} · ${x.title}`,text:x.script||x.prompt||'等待导演设计这一镜',item:x,taskId:x.selectedVideoTaskId||x.videoVersions?.at(-1)}))].map(node=>{const file=node.media||(node.taskId?bridge.canvasFile?.({taskId:node.taskId}):null);const name=workspace().projectAssets?.names?.[node.id]||workspace().projectAssets?.names?.[file?.id];return name?{...node,title:name}:node;});
   }
   function hasSavedCanvasContent() {
     const hidden=hiddenIds();
@@ -491,7 +492,7 @@ export function createDirectorWorkspace(host, bridge) {
   }
   // Every generated picture or clip uses the same frame, whoever asked for it.
   function resultFrame({state,kind,media,caption,progress,extra=''}){
-    const body=media?.kind==='audio'?`<div class="dw-speech-result"><span class="gugu-lucide gugu-lucide-music" aria-hidden="true"></span><audio controls preload="none" data-canvas-src="${escape(media.url)}" aria-label="${escape(caption)}"></audio></div>`:media?`<${media.kind==='video'?'video controls playsinline preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(caption)}"`:''}>${media.kind==='video'?'</video>':''}`:renderGenerationPlaceholder(state,{kind,progress});
+    const body=media?.kind==='audio'?`<div class="dw-speech-result">${canvasIcon('music')}<audio controls preload="none" data-canvas-src="${escape(media.url)}" aria-label="${escape(caption)}"></audio></div>`:media?`<${media.kind==='video'?'video controls playsinline preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(caption)}"`:''}>${media.kind==='video'?'</video>':''}`:renderGenerationPlaceholder(state,{kind,progress});
     return `<div class="dw-generation-frame dw-manual-frame" data-state="${escape(state)}" data-kind="${escape(kind)}" aria-label="${escape(caption)}">${body}${extra}<span class="dw-frame-caption">${escape(caption)}</span></div>`;
   }
   const entityIcons={character:'user-round',location:'map-pin',prop:'package'};
@@ -518,7 +519,7 @@ export function createDirectorWorkspace(host, bridge) {
       if(draft.taskId){
         const state=generationFrameState(generationTaskStatus(task)||draft.status||'queued',Boolean(media));
         const parent=draft.parentId?generationDraft(draft.parentId):null;
-        const caption=renamed||(parent?describeSource(draft.id)?.label||generatorLabel(parent):draft.title||String(draft.prompt||'').trim()||n.title);
+        const caption=renamed||(task?.musicMode&&task.title&&task.title+' · '+(draftResults(liveDrafts(),draft.parentId).indexOf(draft)+1))||(parent?describeSource(draft.id)?.label||generatorLabel(parent):draft.title||String(draft.prompt||'').trim()||n.title);
         // A picture from a character, location or prop card can become its main picture.
         const primary=parent?.entity&&task?.status==='completed'?primaryResult(liveDrafts(),parent,id=>bridge.task(id))?.id===draft.id:null;
         const badge=primary===true?'<span class="dw-frame-badge">主图</span>':primary===false?`<button type="button" class="dw-frame-action" data-set-primary="${escape(draft.id)}">设为主图</button>`:'';
@@ -546,6 +547,8 @@ export function createDirectorWorkspace(host, bridge) {
       if(draft.role==='shot')return productionCard({id:draft.id,icon:'clapperboard',label:'分镜',name:draft.title||'未命名分镜',state,status:meta,
         prompt:String(draft.prompt||'').trim(),placeholder:'选中后填写这一镜的画面、动作与台词',foot:foot.html});
       const prompt=String(draft.prompt||'').trim();
+      if(draft.musicMode)return productionCard({id:draft.id,icon:'music',label:'音乐生成',name:generatorLabel(draft),state,
+        prompt,placeholder:'选中后填写音乐描述或歌词',foot:foot.html});
       const body=prompt?`<div class="dw-frame-script"><span class="dw-frame-script-meta">${escape([draft.title,meta].filter(Boolean).join(' · '))}</span><p>${escape(prompt)}</p></div>`:renderGenerationPlaceholder('draft',{kind:draft.type});
       return `<div class="dw-generation-frame dw-manual-frame${prompt?' has-script':''} dw-generator" data-state="draft" data-kind="${escape(draft.type)}" aria-label="${escape(generatorLabel(draft))}">${body}${foot.html?`<footer class="dw-gen-node-foot">${foot.html}</footer>`:''}</div>`;
     }
@@ -1719,7 +1722,8 @@ export function createDirectorWorkspace(host, bridge) {
   const createOptions=[
     {kind:'script',label:'剧本',icon:'book-open'},{kind:'text',label:'文字',icon:'file-text'},
     {kind:'character',label:'角色',icon:'user-round',type:'image'},{kind:'location',label:'场景',icon:'map-pin',type:'image'},{kind:'prop',label:'道具',icon:'package',type:'image'},
-    {kind:'shot',label:'分镜',icon:'clapperboard',type:'video'},{kind:'image',label:'图像生成',icon:'image',type:'image'},{kind:'video',label:'视频生成',icon:'video',type:'video'},{kind:'audio',label:'语音生成',icon:'music',type:'audio'},
+    {kind:'shot',label:'分镜',icon:'clapperboard',type:'video'},{kind:'image',label:'图像生成',icon:'image',type:'image'},{kind:'video',label:'视频生成',icon:'video',type:'video'},{kind:'audio',label:'语音生成',icon:'mic',type:'audio'},
+    {kind:'music',label:'音乐生成',icon:'music',type:'audio',musicMode:'custom'},
   ];
   function worldPoint(client){
     const box=canvas.getContainer().getBoundingClientRect(),viewport=canvas.getState().viewport;
@@ -1731,7 +1735,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(!canvas)return;
     linkPopup?.dismiss?.();linkPopup?.remove();
     const source=from?describeInput(from):null;
-    const options=createOptions.filter(item=>kinds.includes(item.kind)&&(!from||item.type&&source&&!linkError({id:'new',type:item.type},{...source,id:from})));
+    const options=createOptions.filter(item=>kinds.includes(item.kind)&&(!from||item.type&&source&&!linkError({id:'new',type:item.type,musicMode:item.musicMode},{...source,id:from})));
     if(!options.length)return;
     const menu=linkPopup=document.createElement('div');
     menu.className=trigger?'dw-link-menu dw-create-node-menu':'dw-link-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label',label);
@@ -1787,7 +1791,7 @@ export function createDirectorWorkspace(host, bridge) {
       createGenerationArea('video',{at,point,from,setup:draft=>{draft.role='shot';draft.title=title;}});
       return;
     }
-    if(kind==='image'||kind==='video'||kind==='audio')createGenerationArea(kind,{at,point,from});
+    if(kind==='image'||kind==='video'||kind==='audio'||kind==='music')createGenerationArea(kind,{at,point,from});
   }
   function toggleResults(id){
     const draft=generationDraft(id);
@@ -1845,11 +1849,30 @@ export function createDirectorWorkspace(host, bridge) {
       return `<div class="dw-gen-menu-title">${escape(config.label)}</div>${field==='voiceId'?'<label class="dw-speech-voice-search"><input type="search" data-speech-voice-search aria-label="搜索音色" placeholder="搜索音色名称或特点" autocomplete="off"></label>':''}<div class="dw-gen-option-list">${config.options.map(([value,label,description])=>`<button type="button" class="dw-gen-option" role="option" aria-selected="${String(value)===String(draft[field])}" data-gen-set="${escape(field)}" ${field==='voiceId'?`data-speech-voice-option data-search="${escape(`${label} ${description||''} ${value}`.toLocaleLowerCase())}"`: ''} data-value="${escape(value)}" data-focus-key="${escape(field)}:${escape(value)}"><span class="dw-gen-option-copy"><b>${escape(label)}</b>${description?`<small>${escape(description)}</small>`:''}</span><span class="dw-gen-option-check">${genIcons.check}</span></button>`).join('')}</div>${field==='voiceId'?'<p class="dw-speech-voice-empty" data-speech-voice-empty hidden>没有匹配的音色</p>':''}`;
     }
     if(generationMenu==='model'){
-      const models=canvasGenerationModels(draft.type,config).filter(item=>item.availability!=='coming-soon');
-      return `<div class="dw-gen-menu-title">${draft.type==='image'?'图像模型':'视频模型'}</div><div class="dw-gen-option-list">${models.map(model=>`<button type="button" class="dw-gen-option" role="option" aria-selected="${model.id===draft.modelId}" data-gen-set="modelId" data-value="${escape(model.id)}" data-focus-key="modelId:${escape(model.id)}">${genModelIcon(model)}<span class="dw-gen-option-copy"><b>${escape(model.label||model.id)}${model.isNew?'<em class="model-new-badge">New</em>':''}</b>${model.description?`<small>${escape(model.description)}</small>`:''}</span><span class="dw-gen-option-check">${genIcons.check}</span></button>`).join('')}</div>`;
+      const models=canvasGenerationModels(draft.musicMode?'music':draft.type,config).filter(item=>item.availability!=='coming-soon');
+      return `<div class="dw-gen-menu-title">${draft.musicMode?'音乐模型':draft.type==='image'?'图像模型':'视频模型'}</div><div class="dw-gen-option-list">${models.map(model=>`<button type="button" class="dw-gen-option" role="option" aria-selected="${model.id===draft.modelId}" data-gen-set="modelId" data-value="${escape(model.id)}" data-focus-key="modelId:${escape(model.id)}">${genModelIcon(model)}<span class="dw-gen-option-copy"><b>${escape(model.label||model.id)}${model.isNew?'<em class="model-new-badge">New</em>':''}</b>${model.description?`<small>${escape(model.description)}</small>`:''}</span><span class="dw-gen-option-check">${genIcons.check}</span></button>`).join('')}</div>`;
     }
     if(generationMenu==='mode'){
       return `<div class="dw-gen-menu-title">生成方式</div><div class="dw-gen-option-list">${options.modes.map(item=>{const value=item.generationType;return `<button type="button" class="dw-gen-option" role="option" aria-selected="${value===draft.mode}" data-gen-set="mode" data-value="${escape(value)}" data-focus-key="mode:${escape(value)}"><span class="dw-gen-mode-icon" aria-hidden="true">${genIcons[value]||genIcons.video}</span><span class="dw-gen-option-copy"><b>${escape(canvasGenerationModeLabels[value]||value)}</b><small>${escape(canvasGenerationModeDescriptions[value]||'')}</small></span><span class="dw-gen-option-check">${genIcons.check}</span></button>`;}).join('')}</div>`;
+    }
+    if(draft.musicMode){
+      const group=(label,key,items)=>section(label,`<div class="dw-gen-segmented" role="radiogroup" aria-label="${label}">${items.map(([value,text])=>choice(key,value,text,draft[key])).join('')}</div>`,' is-inline');
+      const mode=group('创作方式','musicMode',[['custom','自定义'],['simple','描述创作']]);
+      const type=group('音乐类型','instrumental',[[false,'歌曲'],[true,'纯音乐']]);
+      const vocals=draft.musicMode==='custom'&&!draft.instrumental;
+      const tags=musicTags(vocals?draft.style:draft.prompt);
+      const styles=section('常用曲风',`<div class="dw-gen-choice-grid">${['流行','民谣','摇滚','电子','爵士','古风'].map(tag=>`<label class="dw-gen-choice"><input class="sr-only" type="checkbox" data-music-tag="${tag}" ${tags.includes(tag)?'checked':''}>${tag}</label>`).join('')}</div>`);
+      const quantity=section('生成数量',`<div class="dw-gen-stepper" role="group" aria-label="生成数量">
+        <button type="button" data-gen-step="-1" data-focus-key="quantity:-" aria-label="减少两首" ${draft.quantity<=2?'disabled':''}>${genIcons.minus}</button>
+        <output aria-live="polite">${draft.quantity} 首</output>
+        <button type="button" data-gen-step="1" data-focus-key="quantity:+" aria-label="增加两首" ${draft.quantity>=musicQuantityMax?'disabled':''}>${genIcons.plus}</button>
+      </div>`,' is-inline');
+      if(draft.musicMode==='simple')return mode+type+styles+quantity;
+      const voice=vocals?group('人声','vocalGender',[['','自动'],['f','女声'],['m','男声']]):'';
+      const weight=(key,label)=>`<label>${label}（%）<input data-music-field="${key}" type="number" min="0" max="100" value="${escape(draft[key]??'')}" placeholder="自动"></label>`;
+      return mode+type+voice+styles+section('风格设置',`<div class="dw-gen-advanced-grid">
+        <label class="dw-gen-wide">排除风格<input data-music-field="exclude" maxlength="1000" value="${escape(draft.exclude)}" placeholder="不希望出现的曲风或乐器"></label>
+        ${weight('styleWeight','风格贴合度')}${weight('weirdness','实验程度')}</div>`)+quantity;
     }
     const aspects=options.aspects;
     const aspect=section(draft.type==='image'?'画面比例':'画幅',`<div class="dw-gen-choice-grid is-ratio" role="radiogroup" aria-label="${draft.type==='image'?'画面比例':'画幅'}">${aspects.map(value=>choice('aspect',value,value,draft.aspect,genRatioIcon(value))).join('')}</div>`);
@@ -1974,7 +1997,9 @@ export function createDirectorWorkspace(host, bridge) {
   }
   function applyGenerationField(draft,field,value){
     const resetDuration=field==='modelId'&&draft.modelId!==value;
-    draft[field]=value;
+    if(field==='musicMode')changeMusicMode(draft,value,draft.instrumental);
+    else if(field==='instrumental')changeMusicMode(draft,draft.musicMode,value==='true');
+    else draft[field]=value;
     reconcileCanvasGenerationDraft(draft,generationConfig(),{resetDuration});
     if(['modelId','mode'].includes(field)){fitGenerationAttachments(draft,field,value);reconcileCanvasGenerationDraft(draft,generationConfig());}
     if(['aspect','modelId','mode'].includes(field))resizeGenerationArea(draft);
@@ -2001,13 +2026,15 @@ export function createDirectorWorkspace(host, bridge) {
     if(!panel)return;
     const draft=generationDraft(activeGenerationId);
     if(!draft||draft.taskId||hiddenIds().has(draft.id)){panel.hidden=true;panel.innerHTML='';renderGenerationMenu();return;}
-    if(draft.type==='audio'){renderSpeechComposer(panel,draft);return;}
+    const music=Boolean(draft.musicMode);
+    if(draft.type==='audio'&&!music){renderSpeechComposer(panel,draft);return;}
     hydrateGenerationDraft(draft);
     reconcileCanvasGenerationDraft(draft,generationConfig());
-    const options=canvasGenerationOptions(draft,generationConfig()),models=canvasGenerationModels(draft.type,generationConfig());
+    const options=canvasGenerationOptions(draft,generationConfig()),models=canvasGenerationModels(music?'music':draft.type,generationConfig());
     const currentModel=models.find(item=>item.id===draft.modelId);
     const video=draft.type==='video',firstLast=video&&draft.mode==='FIRST&LAST';
     const prompt=panel.querySelector('[data-gen-prompt]'),promptFocus=prompt&&document.activeElement===prompt?generationSelection(prompt):null;
+    const musicInput=music&&panel.contains(document.activeElement)?document.activeElement:null;
     const busy=generationUploading;
     const linked=linkedGenerationInputs(draft);
     const linkedChips=linked.map(item=>{
@@ -2028,22 +2055,31 @@ export function createDirectorWorkspace(host, bridge) {
     const modelChip=chip('model',genModelIcon(currentModel||{id:draft.modelId}),modelLabel,`模型：${modelLabel}`,' is-model');
     const modeLabel=canvasGenerationModeLabels[draft.mode]||draft.mode;
     const modeChip=video&&options.modes.length?chip('mode',`<span class="dw-gen-mode-icon" aria-hidden="true">${genIcons[draft.mode]||genIcons.video}</span>`,modeLabel,`生成方式：${modeLabel}`):'';
-    const summary=[draft.aspect,draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
-    const paramsChip=chip('params',genRatioIcon(draft.aspect),summary||'参数设置',`生成参数：${summary}`,' is-params');
+    const summary=music?[draft.musicMode==='custom'?'自定义':'描述创作',draft.instrumental?'纯音乐':'歌曲',draft.quantity+' 首'].join(' · '):[draft.aspect,draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
+    const paramsChip=chip('params',music?canvasIcon('music'):genRatioIcon(draft.aspect),summary||'参数设置',`生成参数：${summary}`,' is-params');
     const empty=!String(draft.prompt||'').trim()&&!linked.some(item=>item.kind==='text'&&String(item.text||'').trim());
     panel.dataset.genType=draft.type;
     panel.setAttribute('role','group');
-    panel.setAttribute('aria-label',video?'视频生成':'图像生成');
+    panel.setAttribute('aria-label',music?'音乐生成':video?'视频生成':'图像生成');
     const results=isInlineGenerator(draft)?draftResults(liveDrafts(),draft.id):[];
     const output=displayedResult(liveDrafts(),draft);
     const resultField=results.length>1?`<label class="dw-gen-name"><span>生成结果</span><select data-gen-result aria-label="选择生成结果">${results.map((item,index)=>`<option value="${escape(item.id)}" ${item.id===output?.id?'selected':''}>第 ${index+1} 个 · ${escape(labels[bridge.task(item.taskId)?.status||item.status]||'等待制作')}</option>`).join('')}</select></label>`:'';
     const nameField=draft.entity?`<label class="dw-gen-name"><span>${escape(entityKinds[draft.entity.kind])}名称</span><input data-gen-name maxlength="40" value="${escape(draft.entity.name)}" autocomplete="off"></label>`:draft.role==='shot'?`<label class="dw-gen-name"><span>分镜标题</span><input data-gen-name maxlength="80" value="${escape(draft.title||'')}" autocomplete="off"></label>`:'';
-    panel.innerHTML=`<div class="dw-gen-input">${nameField}${resultField}${references||slot?`<div class="dw-gen-references">${references}${slot}</div>`:''}<label class="dw-sr-only" for="canvasGenerationPrompt">画面描述</label><div id="canvasGenerationPrompt" class="dw-gen-rich-prompt" data-gen-prompt contenteditable="true" role="textbox" aria-multiline="true" aria-label="画面描述">${generationPromptMarkup(generationPromptView(draft,linked))}</div></div><div class="dw-gen-toolbar"><div class="dw-gen-options"><button type="button" class="dw-gen-attach" data-gen-upload aria-label="${video?'添加参考素材':'添加参考图片'}" title="${video?'添加参考素材':'添加参考图片'}" ${busy?'disabled':''}>${generationUploading?genIcons.loader:genIcons.paperclip}</button>${modelChip}${modeChip}${paramsChip}</div><button type="button" class="dw-gen-submit" data-gen-submit aria-label="开始生成" title="${empty?'请先填写画面描述':'开始生成（⌘/Ctrl + Enter）'}" ${busy||empty?'disabled':''}>${genIcons.sparkles}<span class="dw-gen-submit-label">生成</span><span class="dw-gen-price" data-gen-cost aria-live="polite">估算中…</span></button></div>`;
+    const promptInfo=music?musicPromptField(draft):null;
+    const promptLabel=promptInfo?.label||'画面描述';
+    const musicFields=music&&draft.musicMode==='custom'?`
+      <label class="dw-gen-name"><span>曲名</span><input data-music-field="title" maxlength="80" value="${escape(draft.title)}" placeholder="选填"></label>
+      ${draft.instrumental?'':`<label class="dw-gen-name"><span>音乐风格</span><input data-music-field="style" maxlength="1000" value="${escape(draft.style)}" placeholder="曲风、乐器、情绪、速度…"></label>`}`:'';
+    const promptField=music
+      ?`<textarea id="canvasGenerationPrompt" data-music-field="prompt" maxlength="${promptInfo.limit}" aria-label="${promptLabel}" placeholder="${promptInfo.placeholder}">${escape(draft.prompt)}</textarea>`
+      :`<label class="dw-sr-only" for="canvasGenerationPrompt">画面描述</label><div id="canvasGenerationPrompt" class="dw-gen-rich-prompt" data-gen-prompt contenteditable="true" role="textbox" aria-multiline="true" aria-label="画面描述">${generationPromptMarkup(generationPromptView(draft,linked))}</div>`;
+    const attachButton=music?'':`<button type="button" class="dw-gen-attach" data-gen-upload aria-label="${video?'添加参考素材':'添加参考图片'}" title="${video?'添加参考素材':'添加参考图片'}" ${busy?'disabled':''}>${generationUploading?genIcons.loader:genIcons.paperclip}</button>`;
+    panel.innerHTML=`<div class="dw-gen-input">${nameField}${musicFields}${resultField}${references||slot?`<div class="dw-gen-references">${references}${slot}</div>`:''}${promptField}</div><div class="dw-gen-toolbar"><div class="dw-gen-options">${attachButton}${modelChip}${modeChip}${paramsChip}</div><button type="button" class="dw-gen-submit" data-gen-submit aria-label="开始生成" title="${empty?'请先填写'+promptLabel:'开始生成（⌘/Ctrl + Enter）'}" ${busy||empty?'disabled':''}>${genIcons.sparkles}<span class="dw-gen-submit-label">生成</span><span class="dw-gen-price" data-gen-cost aria-live="polite">估算中…</span></button></div>${music?'<p class="dw-speech-help" data-music-help aria-live="polite"></p>':''}`;
     panel.classList.toggle('is-uploading',generationUploading);
     bindGenModelIcons(panel);
     panel.hidden=false;
-    const input=panel.querySelector('[data-gen-prompt]');
-    {
+    const input=panel.querySelector('#canvasGenerationPrompt');
+    if(!draft.musicMode){
       draft.promptSegments=generationPromptSegments(input);
       generationMentionEvents=new AbortController();
       const token=epoch;
@@ -2076,6 +2112,11 @@ export function createDirectorWorkspace(host, bridge) {
     }
     fitGenerationPrompt(input);
     if(promptFocus)restoreGenerationSelection(input,promptFocus);
+    if(musicInput?.dataset.musicField){
+      const next=panel.querySelector(`[data-music-field="${musicInput.dataset.musicField}"]`);
+      next?.focus({preventScroll:true});
+      next?.setSelectionRange(musicInput.selectionStart,musicInput.selectionEnd);
+    }
     positionGenerationComposer();
     renderGenerationMenu();
     updateGenerationCost(draft);
@@ -2087,6 +2128,28 @@ export function createDirectorWorkspace(host, bridge) {
     clearTimeout(generationCostTimer);
     const format=value=>draft.type==='audio'?Number(value).toLocaleString('zh-CN',{maximumFractionDigits:6}):bridge.formatCredits?.(value)??Number(value).toLocaleString('zh-CN',{maximumFractionDigits:2});
     const show=value=>{if(sequence!==generationCostSequence||generationDraft(draft.id)!==draft)return;cost.innerHTML=`<b>${escape(format(value))}</b><small>积分</small>`;};
+    if(draft.musicMode){
+      const button=panel.querySelector('[data-gen-submit]'),help=panel.querySelector('[data-music-help]');
+      draft.speechQuote=null;
+      button.disabled=true;
+      const price=generationConfig().modelPrices?.find(row=>row.modelId===draft.modelId);
+      if(price)show(price.unit==='song'?price.credits*draft.quantity:price.credits);else cost.textContent='—';
+      if(!generationConfig().music?.enabled){help.textContent='音乐服务暂不可用，请稍后重试。';return;}
+      let payload;
+      try{payload=canvasGenerationPayload(generationRequest(draft),generationConfig());}
+      catch(error){help.textContent=draft.prompt.trim()||draft.style.trim()||linkedGenerationInputs(draft).length ? error.message : '';return;}
+      help.textContent='';
+      generationCostTimer=setTimeout(async()=>{
+        try{
+          const quote=await bridge.agentApi('/api/model-quote',{method:'POST',body:JSON.stringify(payload)});
+          if(sequence!==generationCostSequence||generationDraft(draft.id)!==draft)return;
+          show(quote.credits);
+          draft.speechQuote={credits:quote.credits,priceVersion:quote.priceVersion};
+          button.disabled=false;
+        }catch{if(sequence===generationCostSequence)help.textContent='暂时无法确认费用，请稍后重试。';}
+      },250);
+      return;
+    }
     if(draft.type==='audio'){
       draft.speechQuote=null;
       const button=panel.querySelector('[data-gen-submit]');if(button)button.disabled=true;
@@ -2130,7 +2193,7 @@ export function createDirectorWorkspace(host, bridge) {
     activeGenerationId=draft.id;
     syncCanvas();canvas.selectNodes([draft.id]);
     renderGenerationComposer();
-    queueWorkspaceFrame(()=>{positionGenerationComposer();const field=host.querySelector(draft.type==='audio'?'[data-speech-field="prompt"]':focus==='name'?'[data-gen-name]':'[data-gen-prompt]');field?.focus();if(focus==='name')field?.select?.();});
+    queueWorkspaceFrame(()=>{positionGenerationComposer();const field=host.querySelector(draft.musicMode?'[data-music-field="prompt"]':draft.type==='audio'?'[data-speech-field="prompt"]':focus==='name'?'[data-gen-name]':'[data-gen-prompt]');field?.focus();if(focus==='name')field?.select?.();});
     scheduleCanvasSave(true);
   }
   // The request a generation node would send right now: its own settings and
@@ -2161,7 +2224,10 @@ export function createDirectorWorkspace(host, bridge) {
       if(payload.type==='video'||payload.type==='audio'){
         const counts={image:0,video:0,audio:0};request.attachments.forEach(file=>{if(Object.hasOwn(counts,file.kind))counts[file.kind]++;});
         const quote=await bridge.agentApi('/api/model-quote',{method:'POST',body:JSON.stringify({...payload,referenceCounts:counts})});
-        if(payload.type==='audio'&&(quote.priceVersion!==speechPrice.priceVersion||quote.credits!==speechPrice.credits))throw new Error('费用已更新，请确认后重新生成');
+        if(payload.type==='audio'&&(quote.priceVersion!==speechPrice.priceVersion||quote.credits!==speechPrice.credits)){
+          if(draft.musicMode&&activeGenerationId===draft.id)updateGenerationCost(draft);
+          throw new Error('费用已更新，请确认后重新生成');
+        }
         if(quote.priceVersion)payload.expectedPriceVersion=quote.priceVersion;
       }
       const payloadKey=JSON.stringify(payload);
@@ -2188,7 +2254,7 @@ export function createDirectorWorkspace(host, bridge) {
         ...draftResults(workspace().generationDrafts,draft.id).map(item=>workspace().positions[item.id]).filter(Boolean)];
       const inline=isInlineGenerator(draft);
       const places=inline?[]:placeResults(parent,tasks.map(()=>size),obstacles);
-      const results=tasks.map(task=>({id:`canvas-gen-${crypto.randomUUID()}`,type:draft.type,prompt:request.prompt,promptSegments:[],modelId:draft.modelId,aspect:draft.aspect,quality:draft.quality,mode:draft.mode,duration:draft.duration,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',parentId:draft.id}));
+      const results=tasks.map(task=>({id:`canvas-gen-${crypto.randomUUID()}`,type:draft.type,...(request.musicMode?{musicMode:request.musicMode,instrumental:request.instrumental}:{}),prompt:request.prompt,promptSegments:[],modelId:draft.modelId,aspect:draft.aspect,quality:draft.quality,mode:draft.mode,duration:draft.duration,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',parentId:draft.id}));
       if(!inline)results.forEach((item,index)=>{workspace().positions[item.id]=places[index];});
       if(inline)draft.primaryId=results.at(-1).id;
       workspace().generationDrafts.push(...results);
@@ -2204,7 +2270,7 @@ export function createDirectorWorkspace(host, bridge) {
       }
       renderGenerationComposer();
       scheduleCanvasSave(true);
-      bridge.toast(tasks.length>1?`已开始生成 ${tasks.length} 个`:'已开始生成');
+      bridge.toast(draft.musicMode?'已开始生成音乐':tasks.length>1?`已开始生成 ${tasks.length} 个`:'已开始生成');
     }catch(error){if(token===epoch)bridge.toast(error.message);}
     finally{
       if(token===epoch){
@@ -2281,7 +2347,18 @@ export function createDirectorWorkspace(host, bridge) {
     };
     speechVoices=systemVoices;speechVoiceLoading=false;speechVoicesFetched=false;speechVoiceFilters=null;
     const generationPanel=host.querySelector('.dw-generation-composer');
+    function editMusicField(event){
+      const draft=generationDraft(activeGenerationId),input=event.target,key=input.dataset.musicField;
+      if(!draft?.musicMode||!key)return;
+      if(input.type==='number'){
+        draft[key]=input.value===''?null:Math.max(0,Math.min(100,Math.round(input.valueAsNumber)));
+        if(draft[key]!==null)input.value=draft[key];
+      }else draft[key]=input.value;
+      if(key==='prompt'){fitGenerationPrompt(input);positionGenerationComposer();}
+      scheduleCanvasSave();updateGenerationCost(draft);
+    }
     generationPanel.addEventListener('input',event=>{
+      if(event.target.dataset.musicField)return editMusicField(event);
       const draft=generationDraft(activeGenerationId);if(!draft)return;
       if(event.target.matches('[data-speech-field]')){const field=event.target.dataset.speechField;if(['prompt','previewText','voiceName'].includes(field)){draft[field]=event.target.value;const count=generationPanel.querySelector('[data-speech-count]');if(count)count.textContent=speechCharacters(draft.speechMode==='design'?draft.previewText.trim():generationRequest(draft).prompt.trim());scheduleCanvasSave();updateGenerationCost(draft);const button=generationPanel.querySelector('[data-gen-submit]');if(button)button.disabled=!draft.speechQuote||!generationConfig().speech?.enabled||(!draft.prompt.trim()&&!linkedGenerationInputs(draft).some(item=>item.kind==='text'&&item.text?.trim()));}return;}
       if(event.target.matches('[data-gen-name]')){
@@ -2352,18 +2429,29 @@ export function createDirectorWorkspace(host, bridge) {
       const option=event.target.closest('[data-gen-set]'),step=event.target.closest('[data-gen-step]');
       if(option&&!option.disabled){
         const field=option.dataset.genSet,value=['duration','speed'].includes(field)?Number(option.dataset.value):option.dataset.value;
-        if(draft.type==='audio'){closeGenerationMenu();if(String(draft[field])!==String(value))applyGenerationField(draft,field,value);host.querySelector(`[data-gen-menu="speech-${field}"]`)?.focus({preventScroll:true});return;}
+        if(draft.type==='audio'&&!draft.musicMode){closeGenerationMenu();if(String(draft[field])!==String(value))applyGenerationField(draft,field,value);host.querySelector(`[data-gen-menu="speech-${field}"]`)?.focus({preventScroll:true});return;}
         if(String(draft[field])!==String(value))applyGenerationField(draft,field,value);
         if(['modelId','mode'].includes(field))closeGenerationMenu(true);
         return;
       }
       if(step&&!step.disabled){
         const midjourney=draft.modelId==='midjourney';
-        applyGenerationField(draft,'quantity',Number(draft.quantity)+Number(step.dataset.genStep)*(midjourney?4:1));
+        applyGenerationField(draft,'quantity',Number(draft.quantity)+Number(step.dataset.genStep)*(draft.musicMode?2:midjourney?4:1));
       }
     });
     generationMenuPanel.addEventListener('change',event=>{
-      const draft=generationDraft(activeGenerationId),mj=event.target.dataset.genMj;if(!draft||!mj)return;
+      const draft=generationDraft(activeGenerationId),mj=event.target.dataset.genMj;
+      const tag=event.target.dataset.musicTag;
+      if(draft?.musicMode&&tag){
+        const key=draft.musicMode==='custom'&&!draft.instrumental?'style':'prompt';
+        const input=generationPanel.querySelector(`[data-music-field="${key}"]`);
+        const value=toggleMusicTag(input.value,tag);
+        if(value.length>input.maxLength){event.target.checked=false;return;}
+        input.value=value;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+        return;
+      }
+      if(!draft||!mj)return;
       draft.midjourney[mj]=event.target.type==='checkbox'?event.target.checked:['seed','negativePrompt'].includes(mj)?event.target.value:Number(event.target.value);
       reconcileCanvasGenerationDraft(draft,generationConfig());scheduleCanvasSave();
     });
@@ -2390,6 +2478,7 @@ export function createDirectorWorkspace(host, bridge) {
     });
     generationMenuPanel.addEventListener('toggle',event=>{if(event.target.matches?.('.dw-gen-advanced'))positionGenerationMenu();},true);
     generationMenuPanel.addEventListener('input',event=>{
+      if(event.target.dataset.musicField)return editMusicField(event);
       if(!event.target.matches('[data-speech-voice-search]'))return;
       speechVoiceFilters.query=event.target.value;filterSpeechVoiceMenu(generationMenuPanel,event.target.value);positionGenerationMenu();
     });

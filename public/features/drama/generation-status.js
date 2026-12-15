@@ -1,4 +1,4 @@
-import { canvasIcon } from './canvas-icons.js?v=1';
+import { canvasIcon } from './canvas-icons.js?v=2';
 
 export const generationVisualStates=Object.freeze(['draft','submitting','waiting_approval','queued','running','processing','saving','completed','failed','cancelled']);
 const presentation={

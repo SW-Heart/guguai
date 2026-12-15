@@ -70,17 +70,17 @@ test('new and older addresses resolve to the 创作 home and the 项目 page', (
   }
   assert.equal(context.dramaProjectIdFromPath('/projects/drama/d-1'), 'd-1');
   assert.equal(context.dramaProjectIdFromPath('/projects/abc-1'), '');
-  for (const path of ['/create', '/projects', '/projects/drama/d-1', '/projects/abc-1']) assert.equal(staticEntryFile(path, { desktop:true }), 'index.html', path);
+  for (const path of ['/create', '/music', '/projects', '/projects/drama/d-1', '/projects/abc-1']) assert.equal(staticEntryFile(path, { desktop:true }), 'index.html', path);
 });
 
-test('the sidebar lists 创作, 项目 and 文件库, with 图像 and 视频 under 快速创作', () => {
+test('the sidebar lists 创作, 项目 and 文件库, with 图像, 视频 and 音乐 under 快速创作', () => {
   const html = read('index.html');
   const rail = html.slice(html.indexOf('<div class="rail-nav">'), html.indexOf('<div class="rail-footer">'));
   const routes = [...rail.matchAll(/data-route="(\w+)" data-rail-tip="([^"]+)"/g)].map(match => `${match[1]}:${match[2]}`);
-  assert.deepEqual(routes, ['agent:创作', 'drama:项目', 'files:文件库', 'image:图像', 'video:视频', 'assistant:通用助手']);
+  assert.deepEqual(routes, ['agent:创作', 'drama:项目', 'files:文件库', 'image:图像', 'video:视频', 'music:音乐', 'assistant:通用助手']);
   const group = rail.slice(rail.indexOf('class="rail-group"'));
   assert.match(group, /<span id="railQuickTitle" class="rail-group-title">快速创作<\/span>/);
-  assert.ok(group.includes('data-route="image"') && group.includes('data-route="video"'));
+  assert.ok(group.includes('data-route="image"') && group.includes('data-route="video"') && group.includes('data-route="music"'));
   assert.doesNotMatch(html, /agentHistory|对话与项目|>Agent</);
 });
 
@@ -100,8 +100,8 @@ test('the 创作 home offers project creation, a quiet one-line start and a side
 
 test('changed frontend modules are reachable through current cache keys', () => {
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=665', '/styles.css?v=447']],
-    ['app.js', ['./features/projects/library.js?v=5', './features/agent/workspace.js?v=200', './drama-studio.js?v=334']],
+    ['index.html', ['/app.js?v=672', '/styles.css?v=453']],
+    ['app.js', ['./features/projects/library.js?v=5', './features/agent/workspace.js?v=205', './drama-studio.js?v=339']],
     ['features/agent/workspace.js', ['./skill-gallery.js?v=8', '../../vendor/ui/create-project.js?v=5']],
     ['features/projects/library.js', ['../../vendor/ui/create-project.js?v=5']],
   ]) {

@@ -1,4 +1,5 @@
 const files = Object.freeze({
+  'suno-v6.1': 'suno', 'suno-v6.1-wild': 'suno',
   'wan-3.0': 'qwen-color', 'wan-3.0-value': 'qwen-color', 'happywan': 'qwen-color', 'happywan-value': 'qwen-color',
   'kling-4.0': 'kling-color',
   'magi-2': 'sandai', 'magi-2-value': 'sandai',
@@ -13,7 +14,7 @@ const files = Object.freeze({
   'seedance-2.0-mini': 'bytedance-color',
   'seedance-2.0': 'bytedance-color', 'seedance-2.5': 'bytedance-color', 'seedance-2.5-slow': 'bytedance-color', 'seedance-2.5-flash': 'bytedance-color', 'seedance-2.5-flash-value': 'bytedance-color', 'seedance-2.0-fast': 'bytedance-color',
 });
-const iconKeys = Object.freeze({ wan: 'qwen-color', kling: 'kling-color', openai: 'openai', midjourney: 'midjourney', grok: 'grok', minimax: 'minimax-color', google: 'gemini-color', gemini: 'gemini-color', bytedance: 'bytedance-color', sandai: 'sandai' });
+const iconKeys = Object.freeze({ suno: 'suno', wan: 'qwen-color', kling: 'kling-color', openai: 'openai', midjourney: 'midjourney', grok: 'grok', minimax: 'minimax-color', google: 'gemini-color', gemini: 'gemini-color', bytedance: 'bytedance-color', sandai: 'sandai' });
 const url = file => `/icons/models/${file}.svg?v=1`;
 export const modelLogoUrls = Object.freeze(Object.fromEntries(Object.entries(files).map(([id, file]) => [id, url(file)])));
 export function modelLogoUrl(modelId, iconKey = '') {

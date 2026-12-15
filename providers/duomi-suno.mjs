@@ -1,0 +1,88 @@
+import { fetchRemoteMedia, sniffMediaType } from '../lib/remote-media.mjs';
+
+// Older records kept the Suno clip ID but not its public artwork URL.
+export function sunoCoverUrl(imageUrl, clipId) {
+  if (typeof imageUrl === 'string' && /^https:\/\/cdn\d*\.suno\.(?:ai|com)\/[\w/-]+\.(?:jpe?g|webp|png)$/i.test(imageUrl)) return imageUrl;
+  if (typeof clipId === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(clipId)) {
+    return `https://cdn2.suno.ai/image_${clipId}.jpeg`;
+  }
+  return '';
+}
+
+const versions = new Map([
+  ['suno-v6.1', 'chirp-v6.1'],
+  ['suno-v6.1-wild', 'chirp-v6.1-wild'],
+]);
+
+export function sunoPayload(request) {
+  const mv = versions.get(request.modelId);
+  if (!mv) throw new Error('请选择可用的音乐模型');
+  const custom = request.musicMode === 'custom';
+  const body = { mv, custom_mode:custom, make_instrumental:request.instrumental };
+  if (!custom) return { ...body, gpt_description_prompt:request.prompt };
+  body.prompt = request.instrumental ? '' : request.prompt;
+  body.tags = request.style;
+  if (request.title) body.title = request.title;
+  if (request.exclude) body.negative_tags = request.exclude;
+  const sliders = {};
+  if (request.styleWeight != null) sliders.style_weight = request.styleWeight / 100;
+  if (request.weirdness != null) sliders.weirdness_constraint = request.weirdness / 100;
+  const gender = !request.instrumental && request.vocalGender;
+  if (gender || Object.keys(sliders).length) {
+    body.metadata = { create_mode:'custom' };
+    if (gender) body.metadata.vocal_gender = gender;
+    if (Object.keys(sliders).length) {
+      body.metadata.control_sliders = sliders;
+      body.metadata.can_control_sliders = Object.keys(sliders);
+    }
+  }
+  return body;
+}
+
+export function createSunoProvider({
+  apiKey = process.env.DUOMI_API_KEY,
+  baseUrl = process.env.DUOMI_SUNO_API_BASE || 'https://api.wike.cc',
+  fetchImpl = globalThis.fetch, download = fetchRemoteMedia,
+} = {}) {
+  async function call(path, body) {
+    if (!apiKey) throw new Error('音乐服务暂不可用');
+    const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/suno/${path}`, {
+      method:body ? 'POST' : 'GET', redirect:'error', signal:AbortSignal.timeout(60_000),
+      headers:{ Authorization:apiKey, 'Content-Type':'application/json; charset=utf-8' },
+      ...(body ? { body:JSON.stringify(body) } : {}),
+    });
+    if (!response.ok) throw new Error(`音乐服务请求失败（${response.status}）`);
+    const payload = await response.json();
+    if (![0, 200].includes(Number(payload?.code))) throw new Error('音乐服务未能处理请求');
+    return payload.data;
+  }
+
+  async function submit(request) {
+    const data = await call('generate', sunoPayload(request));
+    const ids = [...new Set((Array.isArray(data) ? data : [data])
+      .map(row => row?.task_id).filter(id => typeof id === 'string' && id.trim()))];
+    if (!ids.length) throw new Error('音乐生成未能开始');
+    return ids.slice(0, 2);
+  }
+
+  async function poll(id) {
+    const data = await call(`feed?task_id=${encodeURIComponent(id)}`);
+    const row = Array.isArray(data)
+      ? data.find(item => item?.task_id === id) || data.find(item => item?.id === id) || (data.length === 1 ? data[0] : null)
+      : data;
+    if (!row || (row.task_id && row.task_id !== id)) throw new Error('暂时无法获取音乐');
+    const state = String(row.state || row.status).toLowerCase();
+    if (['error', 'failed', 'cancelled'].includes(state)) return { failed:true };
+    // Streaming previews may already have a URL while the final track is being rendered.
+    if (!['succeeded', 'complete', 'completed', 'success'].includes(state)) return { pending:true };
+    if (!row.audio_url) throw new Error('暂时无法获取完整音乐');
+    const { buffer } = await download(row.audio_url, { maxBytes:64 * 1024 ** 2, signal:AbortSignal.timeout(60_000) });
+    const mimeType = sniffMediaType(buffer);
+    const format = ({ 'audio/mpeg':'mp3', 'audio/wav':'wav', 'audio/mp4':'m4a' })[mimeType];
+    if (!format) throw new Error('音乐文件无法播放');
+    const clipId = row.clip_id || row.id;
+    return { data:buffer, mimeType, format, title:String(row.title || '').slice(0, 80), clipId,
+      coverUrl:sunoCoverUrl(row.image_url || row.image_large_url, clipId) };
+  }
+  return { submit, poll };
+}

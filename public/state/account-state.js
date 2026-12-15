@@ -1,5 +1,6 @@
-const emptyHistory = () => ({
+export const emptyHistory = () => ({
   image:{ items:[], cursor:'', hasMore:true, loaded:false, loading:false, error:'' },
+  music:{ items:[], cursor:'', hasMore:true, loaded:false, loading:false, error:'' },
   video:{ items:[], cursor:'', hasMore:true, loaded:false, loading:false, error:'' },
 });
 

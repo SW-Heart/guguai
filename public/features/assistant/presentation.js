@@ -1,4 +1,4 @@
-import { agentLogoMarkup } from '../agent/welcome.js?v=1';
+import { agentLogoMarkup } from '../agent/welcome.js?v=2';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

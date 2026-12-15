@@ -104,8 +104,8 @@ test('preview, use, retry and disposal keep skill selection inside the current e
 
 test('skill gallery cache versions are connected through HTML and the app entry', () => {
   for (const [path, refs] of [
-    ['index.html', ['/app.js?v=665', '/styles.css?v=447']],
-    ['app.js', ['./features/agent/workspace.js?v=200']],
+    ['index.html', ['/app.js?v=672', '/styles.css?v=453']],
+    ['app.js', ['./features/agent/workspace.js?v=205']],
     ['features/agent/workspace.js', ['./skill-gallery.js?v=8']],
   ]) {
     const source = readFileSync(new URL(`../public/${path}`, import.meta.url), 'utf8');

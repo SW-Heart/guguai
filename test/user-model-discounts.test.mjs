@@ -102,7 +102,10 @@ test('refund of a discounted charge returns exactly what was charged and keeps t
     assert.equal(walletOf(userId).balance, 92);
     await refundGenerationMicro(userId, 'gen-d', 8_000_000);
     assert.equal(walletOf(userId).balance, 100);
-    const [refund, charge] = recentCreditEntries(userId, 2).sort((a, b) => a.type === 'generation_refund' ? -1 : b.type === 'generation_refund' ? 1 : 0);
+    // The signup bonus can share a timestamp with the charge and refund.
+    const entries = recentCreditEntries(userId).filter(entry => entry.generationId === 'gen-d');
+    const refund = entries.find(entry => entry.type === 'generation_refund');
+    const charge = entries.find(entry => entry.type === 'generation_charge');
     assert.equal(refund.type, 'generation_refund');
     assert.equal(refund.discountBp, 8000);
     assert.equal(refund.originalAmountMicro, 10_000_000);

@@ -1,4 +1,4 @@
-import { modelLogoUrl } from './components/model-logo.js?v=19';
+import { modelLogoUrl } from './components/model-logo.js?v=20';
 
 // Price cards are rendered by the server for the first paint (and for search engines),
 // then refreshed in the browser from the same live price list.
@@ -14,12 +14,12 @@ export const formatDateTime = (value, timeZone = undefined) => {
   if (Number.isNaN(date.getTime())) return '刚刚';
   return date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) });
 };
-const units = { request: '次', second: '秒', ten_thousand_characters: '万字' };
+const units = { song:'首', request: '次', second: '秒', ten_thousand_characters: '万字' };
 export const unitText = unit => units[unit] || '次';
 
 const iconMarkup = (modelId, kind = '') => {
   // Speech models are MiniMax voices.
-  const logo = modelLogoUrl(modelId, kind === 'audio' ? 'minimax' : '');
+  const logo = modelLogoUrl(modelId, kind === 'audio' && !modelId?.startsWith('suno-') ? 'minimax' : '');
   if (logo) return `<img src="${logo}" alt="" width="22" height="22" decoding="async">`;
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/><path d="M12 7v5l3.5 2"/></svg>';
 };

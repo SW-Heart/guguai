@@ -1,5 +1,5 @@
 import { voiceLanguage,voiceFacets,voiceFilterOptions,createVoiceFilterState } from './voice-filters.js?v=2';
-import { speechModels,speechCharacters,speechEmotions,systemVoices } from './catalog.js?v=2';
+import { speechModels,speechCharacters,speechEmotions,systemVoices } from './catalog.js?v=4';
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const recommendedVoiceIds=[
   'Chinese (Mandarin)_News_Anchor','Chinese (Mandarin)_Male_Announcer','Chinese (Mandarin)_Radio_Host',

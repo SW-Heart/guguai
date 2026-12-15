@@ -30,3 +30,5 @@ MAGI 2 uses the Sand AI "S" mark taken from the official site favicon
 Icons has no Sand AI mark. The white rounded tile is removed so the mark sits
 on the surface like the other monochrome logos: #252a42 for light surfaces and
 #eceef6 in `sandai-dark.svg`, preserving the original geometry.
+
+Suno uses the monochrome mark from [Lobe Icons 1.94.0](https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.94.0/icons/suno.svg) with the two theme colors above.

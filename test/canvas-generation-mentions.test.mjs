@@ -138,7 +138,7 @@ for(const type of ['image','video'])test(`typing @ in the ${type} composer uses 
     closeGenerationMenu(){},renderGenerationComposer(){},reconcileCanvasGenerationDraft(){},resizeGenerationArea(){},scheduleCanvasSave(){saved++;},
   });
   vm.runInContext(source.slice(source.indexOf('  async function attachGenerationReference('),source.indexOf('  function generationMenuMarkup(')),context);
-  const start=source.indexOf('    {\n      draft.promptSegments=',source.indexOf('  function renderGenerationComposer('));
+  const start=source.indexOf('    if(!draft.musicMode){\n      draft.promptSegments=',source.indexOf('  function renderGenerationComposer('));
   vm.runInContext(source.slice(start,source.indexOf('    fitGenerationPrompt(input);',start)),context);
   assert.equal(options.items,undefined);
   const attached=options.pick();await setImmediate();

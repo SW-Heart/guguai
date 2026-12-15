@@ -50,6 +50,10 @@ export function createGenerationRepository({ sql, keysetPage, scopeWhere, parseD
     const viewWhere = view === 'works'
       ? ["status != 'failed'", "(status != 'completed' OR asset_id IS NOT NULL)"]
       : [];
+    if (type === 'music') {
+      type = 'audio';
+      viewWhere.push("json_extract(doc_json, '$.musicMode') IN ('simple', 'custom')");
+    }
     return keysetPage({
       table: 'generations', timeColumn: 'created_at', scope: 'gen',
       userId, filters: { type, model_id: modelId }, extraWhere: [...scoped.where, "COALESCE(json_extract(doc_json, '$.userDeleted'), 0) != 1", ...viewWhere], extraParams: scoped.params, limit, cursor, includeTotal,

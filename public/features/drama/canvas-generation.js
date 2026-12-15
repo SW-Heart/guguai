@@ -1,5 +1,6 @@
-import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=2';
-import { modelLogoUrl } from '../../components/model-logo.js?v=19';
+import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=4';
+import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
+import { modelLogoUrl } from '../../components/model-logo.js?v=20';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=10';
 import { replaceAssetMentions } from '../../video-prompt.js?v=6';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];
@@ -31,12 +32,14 @@ export function canvasGenerationFrameSize(type,aspect){
 }
 
 export function canvasGenerationModels(type,config={}){
+  if(type==='music')return config.music?.enabled===false?[]:musicModels;
   if(type==='audio')return config.speech?.enabled===false?[]:speechModels;
   if(type==='image')return (Array.isArray(config.imageModels)?config.imageModels:[]).filter(model=>model.enabled!==false&&model.availability!=='coming-soon'&&model.availability!=='unavailable');
   return (config.videoCapabilities?.models||[]).filter(model=>!['minimax-h3'].includes(model.id)&&model.enabled!==false&&model.availability!=='coming-soon'&&model.availability!=='unavailable'&&model.modes?.some(mode=>mode.qualityOptions?.length&&mode.durations?.length&&mode.aspectRatios?.length)).map(model=>model.id==='grok'?{...model,modes:model.modes?.map(mode=>({...mode,durations:mode.durations?.filter(value=>Number(value)!==30)}))}:model);
 }
 
 export function createCanvasGenerationDraft(type,config={}){
+  if(type==='music')return {id:`canvas-gen-${crypto.randomUUID()}`,type:'audio',...newMusicDraft(),duration:0,aspect:'',quality:'标准',mode:'',attachments:[],taskId:'',status:''};
   if(type==='audio')return {id:`canvas-gen-${crypto.randomUUID()}`,type:'audio',speechMode:'tts',prompt:'',modelId:speechModels[0].id,duration:0,voiceId:systemVoices[0].id,voiceName:'我的音色',previewText:'你好，很高兴认识你。让我们一起把故事讲给更多人听。',speed:1,emotion:'auto',aspect:'',quality:'标准',mode:'',quantity:1,attachments:[],taskId:'',status:''};
   const model=canvasGenerationModels(type,config).find(item=>item.availability!=='coming-soon');
   const mode=type==='video'?(model?.modes?.find(item=>item.generationType==='TEXT')||model?.modes?.[0]):null;
@@ -45,7 +48,7 @@ export function createCanvasGenerationDraft(type,config={}){
 }
 
 export function canvasGenerationOptions(draft,config={}){
-  if(draft.type==='audio')return {model:speechModels.find(m=>m.id===draft.modelId),modes:[],parameters:null,aspects:[],qualities:[]};
+  if(draft.type==='audio')return {model:(draft.musicMode?musicModels:speechModels).find(m=>m.id===draft.modelId),modes:[],parameters:null,aspects:[],qualities:[]};
   const model=canvasGenerationModels(draft.type,config).find(item=>item.id===draft.modelId);
   if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:draft.modelId==='midjourney'?['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
   const modes=model?.modes||[];
@@ -57,6 +60,12 @@ export function canvasGenerationOptions(draft,config={}){
 }
 
 export function reconcileCanvasGenerationDraft(draft,config={}, {resetDuration=false}={}){
+  if(draft.type==='audio'&&draft.musicMode){
+    if(!validMusicQuantity(draft.quantity))draft.quantity=2;
+    if(!musicModels.some(model=>model.id===draft.modelId))draft.modelId=musicModels[0].id;
+    draft.duration=0;
+    return draft;
+  }
   if(draft.type==='audio'){draft.speechMode=draft.speechMode==='design'?'design':'tts';if(draft.speechMode==='design')draft.modelId=speechDesignModel.id;else if(!speechModels.some(m=>m.id===draft.modelId))draft.modelId=speechModels[0].id;draft.duration=0;return draft;}
   const previousModelId=draft.modelId;
   const models=canvasGenerationModels(draft.type,config);
@@ -79,6 +88,7 @@ export function reconcileCanvasGenerationDraft(draft,config={}, {resetDuration=f
 
 export function canvasGenerationPayload(draft,config={}){
   reconcileCanvasGenerationDraft(draft,config);
+  if(draft.type==='audio'&&draft.musicMode)return musicPayload(draft);
   if(draft.type==='audio'){const prompt=String(draft.prompt||'').trim();if(!prompt)throw new Error(draft.speechMode==='design'?'请填写声音描述':'请填写配音文本');return {type:'audio',modelId:draft.modelId,speechMode:draft.speechMode,prompt,voiceId:draft.voiceId,voiceName:draft.voiceName,previewText:draft.previewText,speed:Number(draft.speed??1),emotion:draft.emotion||'auto'};}
   let prompt=draft.type==='video'?replaceAssetMentions(draft.prompt,draft.attachments.map(file=>({id:file.id,label:file.name,kind:file.kind}))):String(draft.prompt||'').trim();
   if(draft.type==='video'&&Array.isArray(draft.promptSegments)&&draft.promptSegments.map(segment=>typeof segment==='string'?segment:`@${segment.label}`).join('')===draft.prompt){

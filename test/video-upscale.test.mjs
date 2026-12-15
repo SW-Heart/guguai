@@ -292,13 +292,13 @@ test('changed frontend modules are reachable through current cache keys', () => 
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const controller = readFileSync(new URL('../public/features/generation/upscale-controller.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(app, /features\/generation\/presentation\.js\?v=6'/);
+  assert.match(app, /features\/generation\/presentation\.js\?v=7'/);
   assert.match(app, /features\/generation\/upscale-controller\.js\?v=3'/);
-  assert.match(app, /features\/credits\/presentation\.js\?v=9'/);
-  assert.match(app, /features\/credits\/presentation\.js\?v=9'/);
+  assert.match(app, /features\/credits\/presentation\.js\?v=10'/);
+  assert.match(app, /features\/credits\/presentation\.js\?v=10'/);
   assert.match(controller, /'\.\/upscale\.js\?v=1'/);
-  assert.match(html, /\/app\.js\?v=665"/);
-  assert.match(html, /\/styles\.css\?v=447"/);
+  assert.match(html, /\/app\.js\?v=672"/);
+  assert.match(html, /\/styles\.css\?v=453"/);
   assert.match(html, /id="videoUpscaleDialog"/);
 });
 

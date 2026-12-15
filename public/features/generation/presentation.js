@@ -30,6 +30,7 @@ export function createGenerationPresentation({ escapeHtml } = {}) {
   // Upscale tasks upload their source from this device before processing;
   // uploadProgress is that local percentage, or null when it is not known.
   function generationPreparationMarkup(task, uploadProgress = null) {
+    if (task?.musicMode && ['queued','running'].includes(task.status)) return labelMarkup('正在生成音乐…');
     if (!task?.localPreparation && !task?.awaitingReferences) return '';
     if (isUpscale(task)) {
       const progress = Number.isFinite(uploadProgress) ? uploadProgress : 0;

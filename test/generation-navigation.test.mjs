@@ -77,6 +77,16 @@ test('returning to loaded history does not clear records or reset pagination', (
 
 test('generation navigation fix uses the current versioned application entry', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('/app.js?v=665'));
+  assert.ok(html.includes('/app.js?v=672'));
   assert.ok(!html.includes('/app.js?v=512'));
+});
+
+test('music route shares the works grid and excludes speech jobs', () => {
+  const f=fixture('music');
+  f.context.state.tasks.push({type:'audio',musicMode:'simple',id:'song',status:'running'},{type:'audio',speechMode:'tts',id:'speech',status:'running'});
+  f.context.renderRouteLoadingShell('music');
+  assert.deepEqual(f.grid.children.map(node=>node.dataset.recordId),['song']);
+  f.context.state.route='video';
+  f.context.renderRouteLoadingShell('video');
+  assert.deepEqual(f.grid.children.map(node=>node.dataset.recordId),['video-a']);
 });

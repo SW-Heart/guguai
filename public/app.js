@@ -1,4 +1,5 @@
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=19';
+import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=4';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=20';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
 import { createConfigSync } from './state/config-sync.js?v=2';
@@ -11,16 +12,16 @@ import { createApiClient } from './api-client.js?v=4';
 import { createRecordIndexes } from './state/records.js?v=2';
 import { createDesktopScope } from './platform/desktop-scope.js?v=4';
 import { createTaskPoller } from './features/generation/polling.js?v=5';
-import { createGenerationPresentation } from './features/generation/presentation.js?v=6';
+import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
-import { createCreditPresentation } from './features/credits/presentation.js?v=9';
+import { createCreditPresentation } from './features/credits/presentation.js?v=10';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
 import { createCreditRedemptionController } from './features/credits/redemption.js?v=1';
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
 import { createPromptEditorCodec, linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
 import { createAccountScope } from './state/account-scope.js?v=2';
 import { createNotificationController } from './features/notifications/controller.js?v=11';
-import { resetAccountState } from './state/account-state.js?v=2';
+import { emptyHistory, resetAccountState } from './state/account-state.js?v=3';
 import { createAccountLifecycle } from './state/account-lifecycle.js?v=1';
 import { createMediaController } from './features/media/controller.js?v=15';
 import { createVideoPreviews } from './features/media/video-previews.js?v=6';
@@ -40,7 +41,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const toggleClass = (element, className, force) => element?.classList.toggle(className, force);
 const assetPreviewUrl = file => file?.kind === 'image' ? (String(file.url || '').startsWith('gugu-media://') ? file.url : (file.previewUrl || file.url || '')) : (file?.url || '');
-const state = { user:null, route:'image', authMode:'sms', tasks:[], generationPreparations:[], generationTab:'works', generationHistory:{ image:{ items:[], cursor:'', hasMore:true, loaded:false, loading:false, error:'' }, video:{ items:[], cursor:'', hasMore:true, loaded:false, loading:false, error:'' } }, files:[], credits:0, creditTransactions:[], creditTransactionsLoaded:false, creditWallet:{ balance:0, held:0, available:0 }, creditDetailTab:'spend', creditDetailRestoreFocus:null, creditPurchaseRestoreFocus:null, alipayTopupCredits:10, purchaseProvider:'wechat', wechatTopupAmount:'1', wechatCustomAmount:'', wechatPayRestoreFocus:null, alipayOrderNo:'', notifications:[], unreadNotifications:0, pricing:{ image:1, videoPerSecond:1, signupBonus:50, yuanPerCredit:.1 }, modelQuote:null, config:{}, dramaAnalysis:null, dramaProject:null, dramaLoading:false, initialSyncReady:false, fileKind:'all', referenceTarget:'image', referenceKind:'all', refs:{ image:[], video:[] }, imagePromptMentions:[], videoPromptMentions:[], videoGenerationType:'TEXT', videoFrames:{ first:'', last:'' }, videoFrameTarget:'', dialogSelection:[], uploadJobs:[], detailTaskId:null, previewFileId:null };
+const state = { user:null, route:'image', authMode:'sms', tasks:[], generationPreparations:[], generationTab:'works', generationHistory:emptyHistory(), files:[], credits:0, creditTransactions:[], creditTransactionsLoaded:false, creditWallet:{ balance:0, held:0, available:0 }, creditDetailTab:'spend', creditDetailRestoreFocus:null, creditPurchaseRestoreFocus:null, alipayTopupCredits:10, purchaseProvider:'wechat', wechatTopupAmount:'1', wechatCustomAmount:'', wechatPayRestoreFocus:null, alipayOrderNo:'', notifications:[], unreadNotifications:0, pricing:{ image:1, videoPerSecond:1, signupBonus:50, yuanPerCredit:.1 }, modelQuote:null, config:{}, dramaAnalysis:null, dramaProject:null, dramaLoading:false, initialSyncReady:false, fileKind:'all', referenceTarget:'image', referenceKind:'all', refs:{ image:[], video:[] }, imagePromptMentions:[], videoPromptMentions:[], videoGenerationType:'TEXT', videoFrames:{ first:'', last:'' }, videoFrameTarget:'', dialogSelection:[], uploadJobs:[], detailTaskId:null, previewFileId:null };
 const accountScope = createAccountScope({ getUser: () => state.user });
 const alipayOrderStorageKey = user => `gugu_alipay_order:${encodeURIComponent(String(user?.id || user?.username || 'anonymous'))}`;
 let referenceDialogCommitted = false;
@@ -56,13 +57,13 @@ const failedWorkRetentionMs = 5 * 60 * 1000;
 const transientFailureDeadlines = new Map();
 const transientFailureTimers = new Map();
 // The 创作 home keeps the internal route name "agent"; the 项目 page keeps "drama".
-const routePaths = Object.freeze({ agent:'/create', assistant:'/assistant', image:'/image', video:'/video', drama:'/projects', files:'/files' });
+const routePaths = Object.freeze({ agent:'/create', assistant:'/assistant', image:'/image', video:'/video', music:'/music', drama:'/projects', files:'/files' });
 const legacyRoutePaths = Object.freeze({ '/agent':'agent', '/lab':'agent', '/drama':'drama' });
 const authPath = '/login';
 const dramaProjectPath = /^\/projects\/drama(?:\/([\w-]+))?\/?$/;
 const dramaProjectIdFromPath = (pathname = window.location.pathname) => decodeURIComponent(pathname.match(dramaProjectPath)?.[1] || '');
 const routeFromPath = pathname => dramaProjectPath.test(pathname) ? 'drama' : /^\/projects\/[\w-]+\/?$/.test(pathname) ? 'project' : Object.entries(routePaths).find(([, path]) => path === pathname)?.[0] || legacyRoutePaths[pathname] || 'agent';
-const taskSignatureFields = ['id','type','status','progress','progressStage','awaitingReferences','assetId','updatedAt','error','failure','creditStatus','prompt','size','quality','aspectRatio','duration','videoModelId','modelId','midjourneyOptions','createdAt','submittedAt','finishedAt'];
+const taskSignatureFields = ['id','type','musicMode','title','musicCoverUrl','musicVersion','status','progress','progressStage','awaitingReferences','assetId','updatedAt','error','failure','creditStatus','prompt','size','quality','aspectRatio','duration','videoModelId','modelId','midjourneyOptions','createdAt','submittedAt','finishedAt'];
 const fileSignatureFields = ['id','name','kind','mimeType','size','url','remoteUrl','directUrl','localStatus','localPath','deliveryStatus','remoteStatus','referenceSourceAvailable','updatedAt','sourceGenerationId','createdAt'];
 const taskCardSignatureFields = taskSignatureFields.filter(field => field !== 'updatedAt');
 const fileCardSignatureFields = fileSignatureFields.filter(field => field !== 'updatedAt');
@@ -136,7 +137,7 @@ function renderAfterDesktopAssetHydration() {
     if (state.initialSyncReady) scheduleRouteContentRender('files', false);
   }
   renderReferences();
-  if (['image', 'video'].includes(state.route) && state.initialSyncReady) scheduleRouteContentRender(state.route, false);
+  if (['image', 'video', 'music'].includes(state.route) && state.initialSyncReady) scheduleRouteContentRender(state.route, false);
   else if (state.route === 'drama') dramaController?.refreshTasks?.();
   else if (['agent', 'project'].includes(state.route)) agentController?.refreshTasks?.();
 }
@@ -280,7 +281,7 @@ function expireTransientFailure(id) {
   // replaced when the works-only deadline elapses. Invalidate the gallery
   // render snapshot so the failed card is actually removed at the deadline.
   lastTaskRender.tasks = null;
-  if (['image', 'video'].includes(state.route)) renderTasks();
+  if (['image', 'video', 'music'].includes(state.route)) renderTasks();
 }
 function observeTaskFailure(task, previous = null, { force=false } = {}) {
   if (!task?.id || task.status !== 'failed') return;
@@ -308,7 +309,7 @@ function clearTransientFailures() {
 }
 function mergeTasksIntoLoadedHistory(tasks = []) {
   for (const task of Array.isArray(tasks) ? tasks : [tasks]) {
-    const entry = state.generationHistory[task?.type];
+    const entry = state.generationHistory[task?.musicMode ? 'music' : task?.type];
     if (!entry?.loaded || !task?.id) continue;
     entry.items = [task, ...entry.items.filter(item => item.id !== task.id)];
   }
@@ -1713,6 +1714,8 @@ function showBoot(title = '正在连接服务…', message = '', { retry = false
   toggleClass($('#appView'), 'hidden', true);
 }
 function clearDesktopAccountState() {
+  musicDraft = newMusicDraft();
+  syncMusicForm();
   tasksRequest = null;
   state.alipayOrderNo = '';
   paymentPollingStartedAt = 0;
@@ -2325,8 +2328,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=200');
-const importDramaStudio = () => import('./drama-studio.js?v=334');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=205');
+const importDramaStudio = () => import('./drama-studio.js?v=339');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -2378,7 +2381,7 @@ function renderRouteLoadingShell(route) {
     }
     return;
   }
-  if (['image', 'video'].includes(route)) {
+  if (['image', 'video', 'music'].includes(route)) {
     // Reconcile the cached route before its first paint. A skeleton here used
     // to discard every media node on return and force images to load again.
     // renderTasks also selects the correct records when image/video changes.
@@ -2440,7 +2443,7 @@ function scheduleRouteContentRender(route, routeChanged) {
         return;
       }
       if (route === 'assistant') {
-        void Promise.all([import('./features/assistant/workspace.js?v=21'),loadAssistantStyles()]).then(([{mountAssistant}])=>{
+        void Promise.all([import('./features/assistant/workspace.js?v=22'),loadAssistantStyles()]).then(([{mountAssistant}])=>{
           if(epoch!==routeRenderEpoch||state.route!=='assistant')return;
           if(!assistantController)assistantController=mountAssistant({host:$('#assistantView'),api,toast,setCreditBalance});
         }).catch(error=>toast(`助手打开失败：${error.message}`));
@@ -2537,6 +2540,7 @@ function navigate(route, { historyMode = 'push' } = {}) {
   const validProjectPath=route==='project'&&/^\/projects\/[\w-]+\/?$/.test(window.location.pathname)&&!dramaProjectPath.test(window.location.pathname);
   const nextRoute=(routePaths[route]||validProjectPath)?route:'agent';
   const routeChanged = state.route !== nextRoute;
+  if (routeChanged && state.route === 'music') $$('#generationGrid audio').forEach(player => player.pause());
   const creativeRoutes=['agent','project'];
   // Dispose the old canvas before changing its grid or allowing a route-shell paint.
   if (creativeRoutes.includes(state.route) && !creativeRoutes.includes(nextRoute)) agentController?.suspend?.();
@@ -2551,7 +2555,7 @@ function navigate(route, { historyMode = 'push' } = {}) {
     window.history[historyMode === 'replace' ? 'replaceState' : 'pushState']({ route:nextRoute }, '', targetPath);
   }
   state.route = nextRoute;
-  const routeTitles = { assistant:'通用助手', agent:'创作', project:'创作', image:'图像生成', video:'视频生成', drama:'项目', files:'文件库' };
+  const routeTitles = { assistant:'通用助手', agent:'创作', project:'创作', image:'图像生成', video:'视频生成', music:'音乐生成', drama:'项目', files:'文件库' };
   $('#routeTitle').textContent = routeTitles[nextRoute];
   document.title = `${routeTitles[nextRoute]} · GuGu AI`;
   $$('.rail-button[data-route]').forEach(button => {
@@ -2582,6 +2586,7 @@ function navigate(route, { historyMode = 'push' } = {}) {
   cancelRouteContentRender();
   if (!wide) {
     $$('[data-panel]').forEach(panel => toggleClass(panel, 'hidden', panel.dataset.panel !== nextRoute));
+    if (nextRoute === 'music') updateMusicCost();
     renderRouteLoadingShell(nextRoute);
   } else if (files) {
     renderRouteLoadingShell('files');
@@ -2631,7 +2636,8 @@ $('#logoutButton').onclick = async () => {
 };
 function applyLiveConfig(config) {
   state.config = config;
-  modelPriceNotice.update(config.modelPrices, { viewing: Boolean($('#modelPriceDialog')?.open) });
+  updateMusicCost();
+  modelPriceNotice.update(catalogPriceItems(config.modelPrices), { viewing: Boolean($('#modelPriceDialog')?.open) });
   if (config.pricing) state.pricing = { ...state.pricing, image: config.pricing.imagePerRequest, videoPerSecond: config.pricing.videoPerSecond };
   syncImageModelOptions();
   syncVideoModelOptions();
@@ -2857,14 +2863,89 @@ function rememberCardMediaRatio(media, width, height) {
   if (!holder || !rememberMediaRatio(holder.dataset.mediaKey, width, height)) return;
   holder.style.setProperty('--media-ratio', String(width / height));
 }
+document.addEventListener('error', event => {
+  if (event.target.matches?.('img[data-album-cover]')) event.target.remove();
+}, true);
+function trackTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '–:––';
+  const total = Math.floor(seconds);
+  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2,'0');
+}
+function trackArtwork(task) {
+  const cover = task.musicCoverUrl;
+  const image = cover ? `<img data-album-cover src="${esc(cover)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
+  return `<div class="album-art" aria-hidden="true" data-version="${task.musicVersion === 2 ? 2 : 1}">
+    <div class="album-record"><span>${image}</span></div>
+    <div class="album-sleeve">${modelIcon(task.modelId)}${image}</div>
+  </div>`;
+}
+function bindTrackPlayer(card, audio) {
+  const button = card.querySelector('[data-track-play]');
+  const seek = card.querySelector('[data-track-seek]');
+  const elapsed = card.querySelector('[data-elapsed]');
+  const duration = card.querySelector('[data-duration]');
+  const title = audio.getAttribute('aria-label');
+  function sync() {
+    const length = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number(audio.dataset.seconds);
+    const current = audio.currentTime || 0;
+    const progress = length > 0 ? Math.min(100, current / length * 100) : 0;
+    elapsed.textContent = trackTime(current);
+    duration.textContent = trackTime(length || NaN);
+    seek.disabled = !length;
+    seek.max = length || 1;
+    seek.value = current;
+    seek.style.setProperty('--played', progress+'%');
+    seek.setAttribute('aria-valuetext', elapsed.textContent + ' / ' + duration.textContent);
+  }
+  function playing(active) {
+    card.classList.toggle('is-playing',active);
+    button.setAttribute('aria-label',(active ? '暂停' : '播放') + title);
+  }
+  button.onclick = async () => {
+    if (!audio.paused) return audio.pause();
+    try { await audio.play(); }
+    catch (error) {
+      if (error.name !== 'AbortError') toast('音乐无法播放，请检查本地文件');
+    }
+  };
+  audio.addEventListener('play', () => {
+    $$('#generationGrid audio').forEach(other => { if (other !== audio && !other.paused) other.pause(); });
+    playing(true);
+  });
+  for (const event of ['pause','ended','error']) audio.addEventListener(event, () => playing(false));
+  for (const event of ['timeupdate','loadedmetadata','durationchange','seeked']) audio.addEventListener(event,sync);
+  seek.oninput = () => {
+    const time = Number(seek.value);
+    if (!audio.readyState && !audio.currentSrc) audio.preload = 'metadata';
+    audio.currentTime = time;
+    sync();
+  };
+  sync();
+}
 function taskCard(task) {
   const asset = fileById(task.assetId);
   const localSyncing = taskLocalSyncing(task, asset);
   const localReady = Boolean(asset && asset.localStatus === 'saved' && !localSyncing);
   const displayStatus = taskDisplayStatus(task, asset);
-  const progressMarkup = task.localPreparation || task.awaitingReferences ? generationPreparationMarkup(task, videoUpscale.preparationProgress(task)) : localSyncing ? desktopSyncMarkup(task) : videoProgressMarkup(task);
+  const progressMarkup = task.localPreparation || task.awaitingReferences || (task.musicMode && ['queued','running'].includes(task.status)) ? generationPreparationMarkup(task, videoUpscale.preparationProgress(task)) : localSyncing ? desktopSyncMarkup(task) : videoProgressMarkup(task);
   const failure = task.status === 'failed' ? taskFailure(task) : null;
-  const media = localReady
+  const musicTitle = task.musicMode && (task.title || task.prompt?.split('\n')[0] || '原创音乐');
+  const player = localReady && task.musicMode ? `
+    <div class="track-info">
+      <div><b title="${esc(musicTitle)}">${esc(musicTitle)}</b>
+        <small>${modelIcon(task.modelId)}${esc(generationModelName(task))}${task.musicVersion ? ' · 版本 ' + esc(task.musicVersion) : ''}</small>
+      </div>
+      <button type="button" data-track-play aria-label="播放${esc(musicTitle)}"></button>
+    </div>
+    <div class="track-timeline">
+      <time data-elapsed>0:00</time>
+      <input type="range" min="0" step="0.1" value="0" data-track-seek aria-label="播放进度">
+      <time data-duration>${trackTime(task.duration || asset.duration)}</time>
+    </div>
+    <audio preload="none" data-seconds="${Number(task.duration || asset.duration) || 0}" aria-label="${esc(musicTitle)}" src="${esc(asset.url)}"></audio>` : '';
+  const media = player
+    ? trackArtwork(task)
+    : localReady
     ? (task.type === 'image' ? `<div class="card-media"${cardMediaAttributes(task, asset)}>${assetImageMarkup(asset, asset.name)}</div>` : `<div class="card-media video"${cardMediaAttributes(task, asset)}>${videoPreviewMarkup(asset)}</div>`)
     : cloudCopyGone(asset)
       ? `<div class="card-failure"><svg viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.7 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0Z"/></svg><b>${asset.remoteStatus === 'expired' ? '文件已过保存期限' : '文件保存在其他电脑上'}</b><p>${asset.remoteStatus === 'expired' ? '这个作品没有保存到本地，已无法下载' : '请在保存过它的电脑上查看'}</p></div>`
@@ -2888,14 +2969,14 @@ function taskCard(task) {
         ${imageActions}
         ${upscaleAction}
         ${regenerateAction}
-        <button class="task-action" type="button" data-action="copy" data-task-id="${task.id}" data-tooltip="${copyLabel}" aria-label="${copyLabel}"><svg viewBox="0 0 24 24" aria-hidden="true">${copyIcon}</svg></button>
+        ${player ? '' : `<button class="task-action" type="button" data-action="copy" data-task-id="${task.id}" data-tooltip="${copyLabel}" aria-label="${copyLabel}"><svg viewBox="0 0 24 24" aria-hidden="true">${copyIcon}</svg></button>`}
         ${localFileAction(asset)}
         <button class="task-action danger-action" type="button" data-action="delete" data-task-id="${task.id}" data-tooltip="删除" aria-label="删除"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button>
       </div>`
     : '';
   const failedActions = task.status === 'failed' ? `<div class="card-failure-actions" aria-label="失败作品操作"><button class="failure-retry task-action" type="button" data-action="retry" data-task-id="${task.id}" title="重试"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span>重试</span></button><button class="failure-delete task-action" type="button" data-action="delete" data-task-id="${task.id}" title="删除失败作品" aria-label="删除失败作品"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg><span>删除</span></button></div>` : '';
-  const openButton = localReady || task.status === 'failed' ? `<button class="media-open open-task" type="button" data-task-id="${task.id}" aria-label="查看${task.type === 'image' ? '图片' : '视频'}详情"></button>` : '';
-  return `<article class="task-card ${displayStatus}${localSyncing ? ' local-syncing' : ''}" data-record-id="${task.id}"><div class="card-visual">${media}${openButton}${completedActions}${failedActions}</div></article>`;
+  const openButton = localReady || task.status === 'failed' ? `<button class="media-open open-task" type="button" data-task-id="${task.id}" aria-label="查看${task.musicMode ? '音乐' : task.type === 'image' ? '图片' : '视频'}详情"></button>` : '';
+  return `<article class="task-card ${displayStatus}${player?' has-track':''}${localSyncing ? ' local-syncing' : ''}" data-record-id="${task.id}"><div class="card-visual">${media}${openButton}${completedActions}${failedActions}</div>${player}</article>`;
 }
 function elementFromHtml(html) { const template = document.createElement('template'); template.innerHTML = html.trim(); return template.content.firstElementChild; }
 let generationLayoutFrame = 0;
@@ -2907,7 +2988,7 @@ function scheduleGenerationLayout() {
 function layoutGenerationMasonry() {
   generationLayoutFrame = 0;
   const grid = $('#generationGrid');
-  if (!grid || !['image','video'].includes(state.route)) return;
+  if (!grid || !['image','video','music'].includes(state.route)) return;
   const cards = [...grid.children].filter(node => node.classList.contains('task-card'));
   if (!cards.length || !grid.clientWidth) {
     grid.classList.remove('masonry-ready');
@@ -2977,6 +3058,8 @@ function reconcileCards(container, records, { card, signature, bind, empty, pres
   desired.forEach((node, index) => { const position=index+preserved.length; if (container.children[position] !== node) container.insertBefore(node, container.children[position] || null); });
 }
 function bindTaskCard(card) {
+  const audio = card.querySelector('audio[data-seconds]');
+  if (audio) bindTrackPlayer(card,audio);
   card.querySelector('.retry-local-download')?.addEventListener('click', event => {
     event.stopPropagation();
     mediaController.retryDownload(event.currentTarget.dataset.assetId);
@@ -2994,6 +3077,7 @@ function taskRenderSignature(task) {
 }
 function syncGenerationTab() {
   const history = state.generationTab === 'history';
+  if (history && state.route === 'music') $$('#generationGrid audio').forEach(player => player.pause());
   const worksPanel = $('#generationWorksPanel');
   const historyPanel = $('#generationHistoryPanel');
   toggleClass(worksPanel, 'hidden', history);
@@ -3038,15 +3122,20 @@ function historyTaskThumbnail(task) {
   const asset = fileById(task.assetId);
   if (asset?.localStatus === 'missing') return '<span class="history-missing-mark">文件已移除</span>';
   const localReady = Boolean(asset && asset.localStatus === 'saved' && !taskLocalSyncing(task, asset));
+  if (localReady && task.musicMode) return task.musicCoverUrl
+    ? `<span class="album-thumb">${modelIcon(task.modelId)}<img data-album-cover src="${esc(task.musicCoverUrl)}" loading="lazy" alt="" referrerpolicy="no-referrer"></span>`
+    : modelIcon(task.modelId);
   if (localReady) return task.type === 'image' ? assetImageMarkup(asset, assetDisplayName(asset)) : videoPreviewMarkup(asset, 'history-video-placeholder');
   if (task.status === 'failed') return '<span class="history-failure-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8v5M12 17h.01"/><path d="M10.3 3.7 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7 3 2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0Z"/></svg></span>';
   return '<span class="history-loading-mark" aria-hidden="true"><i></i><i></i><i></i></span>';
 }
 function historyTaskSummary(task) {
+  if (task.musicMode && task.title) return task.title;
   const prompt = String(task.prompt || '').replace(/\s+/g, ' ').trim();
   return prompt ? prompt.slice(0, 90) + (prompt.length > 90 ? '…' : '') : `未命名${task.type === 'image' ? '图像' : '视频'}`;
 }
 function historyTaskMeta(task) {
+  if (task.musicMode) return `音乐 · ${generationModelName(task)} · ${task.instrumental ? '纯音乐' : '歌曲'}`;
   const type = task.type === 'image' ? '图像' : '视频';
   const parameter = task.type === 'image' ? task.size || '—' : isVideoUpscaleTask(task) ? videoUpscale.resolutionText(task) : `${task.aspectRatio || '—'} · ${task.duration || '—'} 秒`;
   return `${type} · ${generationModelName(task)} · ${parameter}`;
@@ -3074,7 +3163,7 @@ function bindHistoryRow(row) {
   row.querySelectorAll('.history-action[data-action]').forEach(button => button.addEventListener('click', event => { event.stopPropagation(); void handleTaskAction(button.dataset.action, button.dataset.taskId, button); }));
 }
 function renderGenerationHistory() {
-  if (!['image', 'video'].includes(state.route) || state.generationTab !== 'history') return;
+  if (!['image', 'video', 'music'].includes(state.route) || state.generationTab !== 'history') return;
   const entry = state.generationHistory[state.route];
   const container = $('#generationHistory');
   if (!container || !entry) return;
@@ -3082,7 +3171,7 @@ function renderGenerationHistory() {
   const empty = entry.error
     ? emptyState('历史记录加载失败', entry.error, '<button class="secondary-button history-retry" type="button">重试</button>')
     : entry.loaded
-      ? emptyState(`还没有${state.route === 'image' ? '图像' : '视频'}历史记录`, '完成一次生成后，作品会出现在这里。')
+      ? emptyState(`还没有${state.route === 'music' ? '音乐' : state.route === 'image' ? '图像' : '视频'}历史记录`, '完成一次生成后，作品会出现在这里。')
       : generationHistoryLoadingSkeleton();
   reconcileCards(container, tasks, { card:historyTaskRow, signature:taskRenderSignature, bind:bindHistoryRow, empty });
   container.querySelector('.history-retry')?.addEventListener('click', () => void loadGenerationHistory({ reset:true }), { once:true });
@@ -3094,7 +3183,7 @@ function renderGenerationHistory() {
   }
 }
 async function loadGenerationHistory({ reset=false, background=false } = {}) {
-  if (!['image', 'video'].includes(state.route)) return;
+  if (!['image', 'video', 'music'].includes(state.route)) return;
   const kind = state.route;
   const entry = state.generationHistory[kind];
   const requestAccount = accountScope.snapshot();
@@ -3141,7 +3230,7 @@ function setGenerationTab(tab) {
   else void loadTasks({background:true});
 }
 function renderTasks() {
-  if (!['image','video'].includes(state.route)) return;
+  if (!['image','video','music'].includes(state.route)) return;
   syncGenerationTab();
   if (state.generationTab === 'history') {
     renderGenerationHistory();
@@ -3157,14 +3246,15 @@ function renderTasks() {
   // Keep completed tasks with an asset ID visible until their local delivery
   // is resolved. Hiding them here made the generation page show only the
   // failed sibling versions while the drama page showed a spinner forever.
-  let tasks = [...state.generationPreparations, ...state.tasks].filter(task => task.type === state.route
+  let tasks = [...state.generationPreparations, ...state.tasks].filter(task => (task.musicMode ? 'music' : task.type) === state.route
     && fileById(task.assetId)?.localStatus !== 'missing'
     && (task.status !== 'completed' || Boolean(task.assetId))
     && (task.status !== 'failed' || transientFailureVisible(task)));
   tasks.sort(compareTasksByRecency);
   const hasInitialData = state.initialSyncReady || state.tasks.length > 0 || state.generationPreparations.length > 0;
   const empty = hasInitialData
-    ? emptyState(`还没有${state.route === 'image' ? '图像' : '视频'}作品`, state.route === 'image' ? '写下想法或添加参考图，生成第一张图像。' : '用文字、图片或首尾帧，生成第一段视频。')
+    ? state.route === 'music' ? emptyState('还没有音乐作品', '写下音乐描述或歌词，生成后就能在这里试听。')
+    : emptyState(`还没有${state.route === 'image' ? '图像' : '视频'}作品`, state.route === 'image' ? '写下想法或添加参考图，生成第一张图像。' : '用文字、图片或首尾帧，生成第一段视频。')
     : generationLoadingSkeleton();
   reconcileCards($('#generationGrid'), hasInitialData ? tasks : [], { card:taskCard, signature:taskRenderSignature, bind:bindTaskCard, empty });
   scheduleGenerationLayout();
@@ -3183,6 +3273,7 @@ $('#loadMoreGenerationHistory')?.addEventListener('click', async event => {
 function detailRow(label, value, id='') { return `<div><dt>${esc(label)}</dt><dd${id ? ` id="${id}"` : ''}>${esc(value)}</dd></div>`; }
 const imageQualityLabels = Object.freeze({ low:'低', medium:'中', high:'高' });
 function generationModelName(task) {
+  if (task?.musicMode) return musicModels.find(model => model.id === task.modelId)?.label || 'Suno';
   const modelId = String(task?.videoModelId || task?.modelId || task?.model || '').trim();
   if (!modelId) return '—';
   if (modelId === 'gpt-image-2') return 'GPT-Image-2';
@@ -3218,7 +3309,15 @@ function generationReferenceText(task) {
 function generationParameterRows(task) {
   if (!task) return '';
   const rows = [detailRow('使用模型', generationModelName(task))];
-  if (task.type === 'image') {
+  if (task.musicMode) {
+    if (task.title) rows.push(detailRow('曲名', task.title));
+    rows.push(detailRow('音乐类型', task.instrumental ? '纯音乐' : '歌曲'));
+    if (task.style) rows.push(detailRow('音乐风格', task.style));
+    if (task.exclude) rows.push(detailRow('排除风格', task.exclude));
+    if (task.vocalGender) rows.push(detailRow('人声', task.vocalGender === 'f' ? '女声' : '男声'));
+    if (task.styleWeight != null) rows.push(detailRow('风格贴合度', task.styleWeight + '%'));
+    if (task.weirdness != null) rows.push(detailRow('实验程度', task.weirdness + '%'));
+  } else if (task.type === 'image') {
     if (task.modelId === 'midjourney') {
       const options = task.midjourneyOptions || {};
       rows.push(detailRow('画面比例', options.aspectRatio || task.size || '—'));
@@ -3256,8 +3355,8 @@ function generationParameterRows(task) {
 function generationSupplementalRows(task, fileText, fileInfoId='generationDetailFile') {
   if (!task) return '';
   const credit = Number.isFinite(Number(task.creditCost)) ? `${task.creditCost} 积分` : '—';
-  const creditText = task.creditStatus === 'included' ? '已包含在本次 Midjourney 生成中' : task.creditStatus === 'refunded' ? `${credit} · 已退回` : task.creditStatus === 'refund_failed' ? `${credit} · 退款异常` : credit;
-  return detailRow('内容类型', task.type === 'image' ? '图片' : '视频')
+  const creditText = task.creditStatus === 'included' ? (task.musicMode ? '已包含在本次音乐生成中' : '已包含在本次 Midjourney 生成中') : task.creditStatus === 'refunded' ? `${credit} · 已退回` : task.creditStatus === 'refund_failed' ? `${credit} · 退款异常` : credit;
+  return detailRow('内容类型', task.musicMode ? '音乐' : task.type === 'image' ? '图片' : '视频')
     + detailRow('参考素材', generationReferenceText(task))
     + detailRow('文件信息', fileText, fileInfoId)
     + detailRow('积分记录', creditText)
@@ -3422,6 +3521,14 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
 // Retrying or remixing a past generation brings back the same reference
 // images; ones that are no longer in the open library are loaded first.
 async function regenerateFromTask(task) {
+  if (task.musicMode) {
+    if (state.detailTaskId) closeGenerationDetail();
+    musicDraft = { ...musicSettings({...task,quantity:task.batchSize}), modelId:task.modelId, prompt:task.prompt || '' };
+    navigate('music');
+    syncMusicForm();
+    $('#musicPrompt').focus();
+    return;
+  }
   const ids = taskReferenceIds(task);
   if (ids.some(id => !fileById(id))) await loadFilesByIds(ids).catch(error => console.warn('[generation] 参考素材加载失败', error.message));
   continueFromTask(task, task.type, true, { replaceReferences:true, restoreMentions:true });
@@ -3498,13 +3605,15 @@ function openGenerationDetail(id) {
   const asset = fileById(task.assetId);
   const localSyncing = taskLocalSyncing(task, asset);
   const localReady = Boolean(asset && asset.localStatus === 'saved' && !localSyncing);
+  if (task.musicMode) $$('#generationGrid audio').forEach(player => player.pause());
   if (localSyncing && !requireDesktopLocalAsset(asset)) return; state.detailTaskId = id;
   const displayStatus = taskDisplayStatus(task, asset);
   const detailFailure = task.status === 'failed' ? taskFailure(task) : null;
   const media = localSyncing
     ? desktopSyncMarkup(task)
     : localReady
-    ? (task.type === 'image' ? `<img src="${asset.url}" alt="${esc(asset.name)}">` : `<video src="${asset.url}" controls autoplay></video>`)
+    ? task.musicMode ? `${trackArtwork(task)}<audio controls preload="metadata" src="${esc(asset.url)}" aria-label="${esc(task.title || '音乐')}"></audio>`
+    : (task.type === 'image' ? `<img src="${asset.url}" alt="${esc(asset.name)}">` : `<video src="${asset.url}" controls autoplay></video>`)
     : asset?.localStatus === 'missing'
       ? '<div class="detail-missing-file"><b>文件已移除</b><span>请重新选择素材或重新生成</span></div>'
     : detailFailure
@@ -3525,7 +3634,7 @@ function openGenerationDetail(id) {
   const deriveButton = $('#deriveGeneration'); const deriveSame = task.type !== 'image'; deriveButton.classList.toggle('hidden', !localReady); deriveButton.classList.toggle('gradient-button', deriveSame); deriveButton.classList.toggle('secondary-button', !deriveSame); deriveButton.innerHTML = deriveSame ? '<svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>生成同款' : '生成视频'; deriveButton.parentElement.classList.toggle('single-action', deriveSame);
   const deleteButton = $('#deleteGeneration'); const active = localSyncing || ['queued','running'].includes(task.status); deleteButton.disabled = active; deleteButton.title = active ? '作品生成中，完成后才能删除' : '';
   $('#generationDetailDialog').showModal();
-  if (localReady) {
+  if (localReady && !task.musicMode) {
     if (task.type === 'image') {
       const image = $('#generationDetailMedia img');
       const syncImage = () => { asset.width = image.naturalWidth; asset.height = image.naturalHeight; fitDetailMedia(image, asset.width, asset.height); $('#generationDetailFile').textContent = `${formatBytes(asset.size)} · ${asset.width} × ${asset.height} px`; };
@@ -3551,7 +3660,7 @@ deleteGenerationButton.type = 'button';
 deleteGenerationButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>删除作品';
 $('#downloadGeneration').before(deleteGenerationButton);
 $('#useGenerationReference').onclick = () => continueFromTask(taskById(state.detailTaskId), 'image', true, { forceOutput:true, carryPrompt:false });
-$('#deriveGeneration').onclick = () => { const task = taskById(state.detailTaskId); continueFromTask(task, 'video', true, { forceOutput:task?.type === 'image', carryPrompt:task?.type === 'video' }); };
+$('#deriveGeneration').onclick = () => { const task = taskById(state.detailTaskId); if (task?.musicMode) return regenerateFromTask(task); continueFromTask(task, 'video', true, { forceOutput:task?.type === 'image', carryPrompt:task?.type === 'video' }); };
 $('#deleteGeneration').onclick = async () => { if ($('#deleteGeneration').disabled) return; const task = taskById(state.detailTaskId); if (!task) return; await deleteGenerationTask(task, $('#deleteGeneration')); };
 
 function assetDisplayName(file) {
@@ -4226,7 +4335,11 @@ function syncSegmentedControl(id) {
   const select = $(`#${id}`);
   const group = $(`.segmented[data-select="${id}"]`);
   if (!select || !group) return;
-  group.querySelectorAll('button[data-value]').forEach(button => button.classList.toggle('selected', button.dataset.value === select.value));
+  group.querySelectorAll('button[data-value]').forEach(button => {
+    const selected = button.dataset.value === select.value;
+    button.classList.toggle('selected', selected);
+    if (button.hasAttribute('aria-pressed')) button.setAttribute('aria-pressed', String(selected));
+  });
 }
 function syncRatioGridSelection(group, value) {
   if (!group) return;
@@ -4241,7 +4354,7 @@ function syncRatioGridSelection(group, value) {
     group.querySelector('.ratio-more-toggle')?.setAttribute('aria-expanded', 'true');
   }
 }
-$$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').forEach(button => button.onclick = () => { group.querySelectorAll('button').forEach(x => x.classList.toggle('selected', x === button)); $(`#${group.dataset.select}`).value = button.dataset.value; }));
+$$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').forEach(button => button.onclick = () => { group.querySelectorAll('button').forEach(x => x.classList.toggle('selected', x === button)); const select = $(`#${group.dataset.select}`); select.value = button.dataset.value; select.dispatchEvent(new Event('change', { bubbles:true })); }));
 $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').forEach(button => button.onclick = () => { const select = $(`#${group.dataset.select}`); if (!select) return; select.value = button.dataset.value; syncRatioGridSelection(group, button.dataset.value); }));
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
@@ -4367,8 +4480,8 @@ const modelIconUrls = {
 };
 function modelIcon(modelId) { const src = modelIconUrls[modelId]; return src ? modelLogoMarkup(src, { className: 'select-model-icon' }) : clockIcon(); }
 function productSelectIcon(widget, option) { return widget.dataset.model ? modelIcon(option.value) : widget.dataset.ratio ? ratioIcon(option.value) : widget.dataset.resolution ? resolutionIcon(option.value) : clockIcon(); }
-function selectModelOptions(widget) { return widget?.dataset.imageModel ? imageModelOptions() : videoModelOptions(); }
-function modelTitleMarkup(widget, option) { const model = widget?.dataset.model ? selectModelOptions(widget).find(item => item.id === option?.value) : null; const promo = model ? (widget.dataset.imageModel ? imageModelPromo(model.id) : videoModelPromo(model.id)) : ''; return `<span class="select-model-title"><b>${esc(option?.textContent || '')}</b>${model?.isNew ? '<em class="model-new-badge">New</em>' : ''}${promo ? `<em class="model-promo">${promo}</em>` : ''}</span>`; }
+function selectModelOptions(widget) { return widget?.dataset.for === 'musicModel' ? musicModels : widget?.dataset.imageModel ? imageModelOptions() : videoModelOptions(); }
+function modelTitleMarkup(widget, option) { const model = widget?.dataset.model ? selectModelOptions(widget).find(item => item.id === option?.value) : null; const promo = model && widget.dataset.for !== 'musicModel' ? (widget.dataset.imageModel ? imageModelPromo(model.id) : videoModelPromo(model.id)) : ''; return `<span class="select-model-title"><b>${esc(option?.textContent || '')}</b>${model?.isNew ? '<em class="model-new-badge">New</em>' : ''}${promo ? `<em class="model-promo">${promo}</em>` : ''}</span>`; }
 function productSelectMarkup(widget, select) { return [...select.options].map(option => { const model = widget.dataset.model ? selectModelOptions(widget).find(item => item.id === option.value) : null; return `<button type="button" role="option" aria-selected="${option.selected}" data-value="${esc(option.value)}" ${option.disabled ? 'disabled' : ''}>${productSelectIcon(widget, option)}<span class="select-option-label">${modelTitleMarkup(widget, option)}${model?.description ? `<small class="select-model-description">${esc(model.description)}</small>` : ''}</span><i>✓</i></button>`; }).join(''); }
 function selectSubtitle(widget, option = null) { if (!widget?.dataset.model) return ''; const selected = option || $(`#${widget.dataset.for}`)?.selectedOptions[0]; const model = selected ? selectModelOptions(widget).find(item => item.id === selected.value) : null; return model?.description ? `<small class="select-model-description">${esc(model.description)}</small>` : ''; }
 function refreshProductSelect(id) { const select = $(`#${id}`); const widget = $(`.product-select[data-for="${id}"]`); if (!select || !widget) return; const option = select.selectedOptions[0]; const trigger = widget.querySelector('.product-select-trigger'); const menu = widget.querySelector('.product-select-menu'); if (!trigger || !menu) return; if (!option) { trigger.innerHTML = `<span>${widget.dataset.model ? '暂无可用模型' : '暂无可用选项'}</span>`; trigger.disabled = true; menu.innerHTML = ''; return; } trigger.disabled = select.disabled; trigger.innerHTML = `${productSelectIcon(widget, option)}<span>${modelTitleMarkup(widget, option)}${selectSubtitle(widget, option)}</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`; widget.querySelectorAll('[role="option"]').forEach(item => item.setAttribute('aria-selected', String(item.dataset.value === select.value))); if (widget.dataset.dynamicOptions === 'true') menu.innerHTML = productSelectMarkup(widget, select); }
@@ -4486,6 +4599,123 @@ function syncVideoModelParameters({ reset = false } = {}) {
   syncVideoPromptState(); updateVideoCost();
 }
 function closeProductSelects(except=null) { $$('.product-select').forEach(widget => { if (widget === except) return; widget.querySelector('.product-select-menu')?.classList.add('hidden'); widget.querySelector('.product-select-trigger')?.setAttribute('aria-expanded', 'false'); }); }
+let musicDraft = newMusicDraft();
+const musicSliders = { musicStyleWeight:'styleWeight', musicWeirdness:'weirdness' };
+function syncMusicForm() {
+  const draft = musicDraft;
+  const custom = draft.musicMode === 'custom';
+  const vocals = custom && !draft.instrumental;
+  const { label, limit, placeholder } = musicPromptField(draft);
+  $('#musicPromptLabel').textContent = label;
+  $('#musicPromptLimit').textContent = limit;
+  const prompt = $('#musicPrompt');
+  prompt.maxLength = limit;
+  prompt.placeholder = placeholder;
+  prompt.value = draft.prompt;
+  $('#musicTitle').value = draft.title;
+  $('#musicStyle').value = draft.style;
+  $('#musicExclude').value = draft.exclude;
+  $('#musicModel').value = draft.modelId;
+  refreshProductSelect('musicModel');
+  $('#musicInstrumental').checked = draft.instrumental;
+  const tagGroup = $(vocals ? '#musicGenre' : '#musicWriting');
+  if ($('#musicTags').parentElement !== tagGroup) tagGroup.append($('#musicTags'));
+  $('#musicMode').value = draft.musicMode;
+  $('#musicGender').value = draft.vocalGender;
+  for (const id of ['musicMode','musicGender']) syncSegmentedControl(id);
+  $$('[data-music-custom]').forEach(el => toggleClass(el,'hidden',!custom));
+  $$('[data-music-vocals]').forEach(el => toggleClass(el,'hidden',!vocals));
+  for (const [id,key] of Object.entries(musicSliders)) $('#' + id).value = draft[key] ?? 50;
+  updateMusicCost();
+}
+function updateMusicCost() {
+  const draft = musicDraft;
+  const row = state.config?.modelPrices?.find(row => row.modelId === draft.modelId);
+  const price = row?.unit === 'request' ? row.credits / 2 : row?.credits;
+  const available = state.config?.music?.enabled && Number.isFinite(price);
+  const prompt = $('#musicPrompt');
+  if (state.route === 'music') autoResizePrompt(prompt);
+  $('#musicPromptCount').textContent = prompt.value.length;
+  $('#musicQuantity').value = draft.quantity;
+  $('#musicQuantityDecrease').disabled = draft.quantity <= 2;
+  $('#musicQuantityIncrease').disabled = draft.quantity >= musicQuantityMax || row?.unit === 'request';
+  $('#musicUnitPrice').textContent = available ? `¥${(price / 10).toFixed(2)} / 首 · ${price} 积分 / 首` : '';
+  $('#musicCost').textContent = available ? Number((price * draft.quantity).toFixed(6)) : '—';
+  const tags = musicTags(draft.musicMode === 'custom' && !draft.instrumental ? draft.style : draft.prompt);
+  $$('input[name="musicTag"]').forEach(input => { input.checked = tags.includes(input.value); });
+  for (const [id,key] of Object.entries(musicSliders)) {
+    const value = draft[key] == null ? '自动' : draft[key] + '%';
+    const output = $('#' + id + 'Value');
+    if (output.textContent !== value) output.textContent = value;
+    $('#' + id + 'Reset').hidden = draft[key] == null;
+    $('#' + id).setAttribute('aria-valuetext', value);
+  }
+  const needsStyle = draft.musicMode === 'custom' && !draft.instrumental && !draft.style.trim();
+  $('#musicHelp').textContent = available ? '' : '音乐服务暂不可用，请稍后重试。';
+  $('#musicForm .generate').disabled = !available || !draft.prompt.trim() || needsStyle;
+}
+for (const [name,delta] of [['Decrease',-2],['Increase',2]]) {
+  $('#musicQuantity'+name).onclick = () => {
+    musicDraft.quantity = Math.max(2, Math.min(musicQuantityMax,musicDraft.quantity + delta));
+    updateMusicCost();
+  };
+}
+$('#musicModel').replaceChildren(...musicModels.map(model => new Option(model.label,model.id)));
+$('#musicModel').addEventListener('change', event => {
+  musicDraft.modelId = event.target.value;
+  updateMusicCost();
+});
+for (const id of ['musicMode','musicInstrumental','musicGender']) {
+  $('#' + id).addEventListener('change', () => {
+    if (id === 'musicGender') musicDraft.vocalGender = $('#musicGender').value;
+    else changeMusicMode(musicDraft, $('#musicMode').value, $('#musicInstrumental').checked);
+    syncMusicForm();
+  });
+}
+$('#musicForm').addEventListener('input', ({target}) => {
+  if (target.name === 'musicTag') {
+    const input = $(musicDraft.musicMode === 'custom' && !musicDraft.instrumental ? '#musicStyle' : '#musicPrompt');
+    const text = toggleMusicTag(input.value, target.value);
+    if (text.length > input.maxLength) { target.checked = false; input.focus(); return; }
+    input.value = text;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    return;
+  }
+  const slider = musicSliders[target.id];
+  const key = slider || { musicPrompt:'prompt', musicStyle:'style', musicTitle:'title', musicExclude:'exclude' }[target.id];
+  if (!key) return;
+  musicDraft[key] = slider ? Number(target.value) : target.value;
+  updateMusicCost();
+});
+for (const [id,key] of Object.entries(musicSliders)) {
+  $('#' + id + 'Reset').onclick = () => {
+    musicDraft[key] = null;
+    const range = $('#' + id);
+    range.value = range.defaultValue;
+    range.focus({preventScroll:true});
+    updateMusicCost();
+  };
+}
+$('#musicForm').onkeydown = event => {
+  if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
+  event.preventDefault();
+  event.currentTarget.requestSubmit();
+};
+$('#musicForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (generationSubmissionForms.has(form) || form.querySelector('.generate').disabled) return;
+  let payload;
+  try { payload = musicPayload(musicDraft); } catch (error) { toast(error.message); return; }
+  // Reuse the request ID if an unacknowledged submission is restored and retried.
+  const key = JSON.stringify(payload);
+  if (musicDraft.submission?.key !== key) musicDraft.submission = { key, id:crypto.randomUUID() };
+  const requestId = musicDraft.submission.id;
+  const preparation = startGenerationPreparation('music',form,{prompt:payload.prompt,count:payload.quantity});
+  preparation.requestId = requestId;
+  await submitGeneration('music',form,payload,preparation);
+};
+
 $$('.product-select').forEach(widget => { const select = $(`#${widget.dataset.for}`); const trigger = widget.querySelector('.product-select-trigger'); const menu = widget.querySelector('.product-select-menu'); if (!select || !trigger || !menu) return; const renderTrigger = () => { const option = select.selectedOptions[0]; if (!option) return; trigger.innerHTML = `${productSelectIcon(widget, option)}<span>${modelTitleMarkup(widget, option)}${selectSubtitle(widget, option)}</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5-5 5"/></svg>`; }; menu.innerHTML = productSelectMarkup(widget, select); const choose = value => { select.value = value; menu.querySelectorAll('[role="option"]').forEach(item => item.setAttribute('aria-selected', item.dataset.value === value)); renderTrigger(); closeProductSelects(); select.dispatchEvent(new Event('change', { bubbles:true })); }; menu.querySelectorAll('[role="option"]').forEach(item => item.onclick = () => choose(item.dataset.value)); trigger.onclick = event => { event.stopPropagation(); const opening = menu.classList.contains('hidden'); closeProductSelects(opening ? widget : null); menu.classList.toggle('hidden', !opening); trigger.setAttribute('aria-expanded', String(opening)); if (opening) menu.querySelector(`[data-value="${CSS.escape(select.value)}"]`)?.focus(); }; trigger.onkeydown = event => { if (['ArrowDown','ArrowUp'].includes(event.key)) { event.preventDefault(); menu.classList.remove('hidden'); trigger.setAttribute('aria-expanded', 'true'); const options = [...menu.querySelectorAll('button')]; (event.key === 'ArrowDown' ? options[0] : options.at(-1))?.focus(); } }; menu.onkeydown = event => { const options = [...menu.querySelectorAll('button')]; const index = options.indexOf(document.activeElement); if (event.key === 'Escape') { closeProductSelects(); trigger.focus(); } if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); options[(index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length]?.focus(); } }; renderTrigger(); });
 document.addEventListener('click', event => { if (!event.target.closest('.product-select')) closeProductSelects(); });
 document.addEventListener('click', event => { const option = event.target.closest('.product-select[data-dynamic-options="true"] .product-select-menu [role="option"]'); if (!option || option.disabled) return; const widget = option.closest('.product-select'); const select = $(`#${widget.dataset.for}`); if (!select) return; select.value = option.dataset.value; refreshProductSelect(widget.dataset.for); closeProductSelects(); select.dispatchEvent(new Event('change', { bubbles:true })); });
@@ -4677,7 +4907,15 @@ async function submitGeneration(type, form, payload, preparation) {
     const quoteInput = type === 'video' ? { modelId:payload.modelId, aspectRatio:payload.aspectRatio, duration:payload.duration, quality:payload.quality, generationType:payload.generationType, referenceAssetIds:[], referenceCounts } : null;
     const quoteSignature = quoteInput ? JSON.stringify(quoteInput) : '';
     let expectedPriceVersion = '';
-    if (routedVideo) {
+    if (type === 'music') {
+      const quote = await api('/api/model-quote', { method:'POST', body:JSON.stringify(payload) });
+      if (!accountScope.isCurrent(requestAccount)) return;
+      if (quote.credits !== preparation.cost) {
+        await refreshConfig();
+        throw new Error('费用已更新，请确认后重新生成');
+      }
+      expectedPriceVersion = quote.priceVersion;
+    } else if (routedVideo) {
       if (state.modelQuote?.signature !== quoteSignature) {
         const quote=await api('/api/model-quote', { method:'POST', body:JSON.stringify(quoteInput) });
         if (!accountScope.isCurrent(requestAccount)) return;
@@ -4686,7 +4924,7 @@ async function submitGeneration(type, form, payload, preparation) {
       expectedPriceVersion=state.modelQuote.priceVersion || '';
     }
     const submit = referenceAssetIds => {
-      const requestId = crypto.randomUUID();
+      const requestId = preparation.requestId || crypto.randomUUID();
       return api('/api/generations', { method:'POST', headers:{ 'Idempotency-Key':requestId }, body:JSON.stringify({ type, ...payload, referenceAssetIds, requestId, ...(expectedPriceVersion ? { expectedPriceVersion } : {}) }) });
     };
     // The cloud copy of a reference can be gone while this device still has
@@ -4699,7 +4937,7 @@ async function submitGeneration(type, form, payload, preparation) {
     });
     if (!accountScope.isCurrent(requestAccount)) return;
     const tasks = Array.isArray(result.tasks) ? result.tasks : [result];
-    chargedTasks = tasks;
+    if (type !== 'music') chargedTasks = tasks;
     preparation.clear();
     preparation.settle();
     state.tasks = [...tasks, ...state.tasks.filter(item => !tasks.some(task => task.id === item.id))];
@@ -4707,7 +4945,7 @@ async function submitGeneration(type, form, payload, preparation) {
     renderTasks();
     setCreditBalance(Number(result.balance) - pendingGenerationCredits);
     const totalCost = tasks.reduce((sum, task) => sum + (Number(task.creditCost) || 0), 0);
-    toast(tasks.length > 1 ? `已开始生成 ${tasks.length} 张图片，预计消耗 ${creditText(totalCost)} 积分` : `已开始生成，消耗 ${tasks[0].creditCost} 积分`);
+    toast(type === 'music' ? `已开始生成音乐，预计消耗 ${creditText(totalCost)} 积分` : tasks.length > 1 ? `已开始生成 ${tasks.length} 张图片，预计消耗 ${creditText(totalCost)} 积分` : `已开始生成，消耗 ${tasks[0].creditCost} 积分`);
     await loadTasks();
   } catch (error) {
     if (!accountScope.isCurrent(requestAccount)) return;
@@ -4723,9 +4961,10 @@ async function submitGeneration(type, form, payload, preparation) {
         setCreditBalance(cancelled.balance);
       } catch (cancelError) { console.warn('[generation] 素材准备失败后的退款请求未完成', cancelError); }
     }
+    if (type === 'music' && error.code === 'PRICE_CHANGED') void refreshConfig().catch(() => {});
     renderTasks(); renderReferences(); toast(error.message); await loadCredits();
   }
-  finally { preparation.settle(); preparation.release(); if (type === 'image') { syncImagePromptState(); updateImageCost(); } else { syncVideoPromptState(); updateVideoCost(); } }
+  finally { preparation.settle(); preparation.release(); if (type === 'music') updateMusicCost(); else if (type === 'image') { syncImagePromptState(); updateImageCost(); } else { syncVideoPromptState(); updateVideoCost(); } }
 }
 // Clicking generate only presses the button and adds a progress card; the
 // button itself never shows a busy state, so the next generation can start
@@ -4740,7 +4979,7 @@ function pressGenerateButton(form) {
 // Credits shown as spent for generations whose request has not returned yet.
 let pendingGenerationCredits = 0;
 function generationCostEstimate(type) {
-  const value = Number(String($(type === 'video' ? '#videoCost' : '#imageCost')?.textContent || '').replace(/,/g, ''));
+  const value = Number(String($(type === 'music' ? '#musicCost' : type === 'video' ? '#videoCost' : '#imageCost')?.textContent || '').replace(/,/g, ''));
   if (Number.isFinite(value) && value > 0) return value;
   // A failed route quote leaves no price on the button; charge the price-card
   // price now and let the server balance correct it when the request returns.
@@ -4755,6 +4994,21 @@ function composerEmpty(type) {
 // The composer empties the moment generate is pressed. If the generation
 // cannot start, what was submitted comes back unless something new was typed.
 function takeComposer(type) {
+  if (type === 'music') {
+    const saved = musicDraft;
+    musicDraft = { ...saved, prompt:'', title:'', submission:null };
+    const cleared = musicDraft;
+    syncMusicForm();
+    return () => {
+      if (musicDraft !== cleared || musicDraft.musicMode !== saved.musicMode || musicDraft.instrumental !== saved.instrumental) return;
+      if (!musicDraft.prompt && !musicDraft.title) {
+        musicDraft.prompt = saved.prompt;
+        musicDraft.title = saved.title;
+        musicDraft.submission = saved.submission;
+        syncMusicForm();
+      }
+    };
+  }
   const editor = type === 'video' ? videoPromptEditor() : imagePromptEditor();
   const snapshot = { html:editor?.innerHTML || '', mentions:[...(type === 'video' ? state.videoPromptMentions : state.imagePromptMentions)], refs:[...state.refs[type]], frames:type === 'video' ? { ...state.videoFrames } : null };
   if (type === 'video') setVideoPromptText(''); else setImagePromptText('');
@@ -4800,7 +5054,7 @@ function startGenerationPreparation(type, form, { prompt, count = 1, referenceId
     release() {
       generationSubmissionForms.delete(form);
     },
-    referenceIds:requestedReferenceIds,
+    cost, referenceIds:requestedReferenceIds,
     // Once per click: returns the shown credits and, if the generation could
     // not start, the submitted prompt and references.
     settle({ restore = false } = {}) {
@@ -5044,7 +5298,7 @@ $('#videoDuration').onchange = () => { syncVideoModelParameters(); updateVideoCo
 $('#videoResolution').onchange = () => syncVideoModelParameters();
 $('#videoAspect').onchange = () => syncVideoModelParameters();
 
-const priceUnitLabels = Object.freeze({request:'次',second:'秒',ten_thousand_characters:'万字符',voice:'音色（首次配音）'});
+const priceUnitLabels = Object.freeze({song:'首',request:'次',second:'秒',ten_thousand_characters:'万字符',voice:'音色（首次配音）'});
 function priceUnitLabel(unit) { return priceUnitLabels[unit] || '秒'; }
 // Sorts quality tiers the way people read them (480p < 720p < 2k) so the card
 // always opens on the cheapest tier without relying on upstream ordering.
@@ -5071,16 +5325,19 @@ function modelPriceCard(modelId, rows, kind, maxSeconds = 0) {
   const tiers = rows.map(row => kind === 'video' && row.unit === 'request' && !(Number(row.maxDuration) > 0) && maxSeconds > 0 ? { ...row, maxDuration:maxSeconds } : row).sort((a, b) => priceQualityWeight(a.quality) - priceQualityWeight(b.quality));
   const active = tiers.reduce((cheapest, item) => (Number(item.yuan) < Number(cheapest.yuan) ? item : cheapest), tiers[0]);
   const discount = officialPriceDiscount(modelId, active);
-  const meta = kind === 'audio' ? '语音生成 · 按字符或音色计费' : kind === 'image' ? '图像生成 · 按次计费' : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
+  const meta = kind === 'music' ? '音乐生成 · 按首计费' : kind === 'image' ? '图像生成 · 按次计费' : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
   const tierRow = tiers.length > 1
     ? `<div class="price-tier-row" role="group" aria-label="${esc(label)} 清晰度">${tiers.map(item => `<button class="price-tier${item === active ? ' active' : ''}" type="button" aria-pressed="${item === active ? 'true' : 'false'}" data-discount="${esc(officialPriceDiscount(modelId, item)?.label || '')}" data-discount-detail="${esc(officialPriceDiscount(modelId, item)?.detail || '')}" data-amount="${priceAmountText(item.yuan)}" data-unit="${esc(priceUnitText(item))}" data-credits="${esc(priceCreditsText(item.credits, item.unit))}">${esc(item.quality)}</button>`).join('')}</div>`
     : `<div class="price-tier-row"><span class="price-tier price-tier-static">${esc(tiers[0].quality)}</span></div>`;
   return `<article class="price-model-card"><header class="price-model-card-head">${modelIcon(modelId)}<div><h3>${esc(label)}</h3><small>${meta}</small></div><span class="price-model-discount"${discount ? '' : ' hidden'} title="${esc(discount?.detail || '')}" aria-label="${esc(discount ? `${discount.label}。${discount.detail}` : '')}">${esc(discount?.label || '')}</span></header><div class="price-model-figure"><span class="price-model-currency">¥</span><strong class="price-model-amount">${priceAmountText(active.yuan)}</strong><span class="price-model-unit">${esc(priceUnitText(active))}</span></div><p class="price-model-credits">${priceCreditsText(active.credits, active.unit)}</p>${tierRow}</article>`;
 }
+function catalogPriceItems(items) {
+  return items?.filter(item => item?.kind !== 'audio' || item.modelId?.startsWith('suno-'));
+}
 function renderModelPrices(items = state.config?.modelPrices || []) {
   const body = $('#modelPriceBody');
   if (!body) return;
-  const visibleItems = items.filter(item => item.available === true && item.enabled !== false && item.availability !== 'coming-soon' && Number.isFinite(Number(item.credits)) && Number.isFinite(Number(item.yuan)));
+  const visibleItems = catalogPriceItems(items).filter(item => item.available === true && item.enabled !== false && item.availability !== 'coming-soon' && Number.isFinite(Number(item.credits)) && Number.isFinite(Number(item.yuan)));
   if (!visibleItems.length) { body.innerHTML = '<div class="price-catalog-empty">暂时没有可用的模型价格。</div>'; return; }
   const videoModels = state.config?.videoCapabilities?.models || [];
   const videoModelIds = new Set(videoModels.map(model => model.id));
@@ -5088,9 +5345,9 @@ function renderModelPrices(items = state.config?.modelPrices || []) {
   const videoModelOrderMap = new Map(videoModelOptions().map((model, index) => [model.id, index]));
   const groups = [...new Set(visibleItems.map(item => item.modelId))].map(modelId => {
     const rows = visibleItems.filter(item => item.modelId === modelId);
-    return { modelId, rows, kind: rows[0]?.kind === 'audio' ? 'audio' : videoModelIds.has(modelId) || rows.some(row => row.unit !== 'request') ? 'video' : 'image' };
+    return { modelId, rows, kind: modelId.startsWith('suno-') ? 'music' : videoModelIds.has(modelId) || rows.some(row => row.unit !== 'request') ? 'video' : 'image' };
   });
-  const sections = [{ kind:'video', title:'视频模型', hint:'按次或按秒计费' }, { kind:'image', title:'图像模型', hint:'按次计费' }, { kind:'audio', title:'语音模型', hint:'按字符或音色计费' }];
+  const sections = [{ kind:'video', title:'视频模型', hint:'按次或按秒计费' }, { kind:'image', title:'图像模型', hint:'按次计费' }, { kind:'music', title:'音乐模型', hint:'按首计费' }];
   body.innerHTML = sections.map(section => {
     const cards = groups.filter(group => group.kind === section.kind);
     if (section.kind === 'video') cards.sort((left, right) => {
@@ -5139,7 +5396,7 @@ async function openModelPriceDialog({ auto = false } = {}) {
   if (auto) markModelPricesAutoOpened();
   renderModelPrices();
   dialog.showModal();
-  modelPriceNotice.markViewed(state.config?.modelPrices);
+  modelPriceNotice.markViewed(catalogPriceItems(state.config?.modelPrices));
   const requestAccount = accountScope.snapshot();
   try {
     const config = await refreshConfig();
