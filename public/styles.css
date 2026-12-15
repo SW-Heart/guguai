@@ -7292,3 +7292,4 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.drama-proj
 /* Admin-controlled "New" badge after a model name. */
 .model-new-badge{display:inline-flex;align-items:center;flex:0 0 auto;margin-left:5px;padding:2px 5px;border:1px solid rgba(99,102,241,.22);border-radius:4px;color:#4f46e5;background:rgba(99,102,241,.1);font:600 9px/1 var(--sans);font-style:normal;letter-spacing:.2px;vertical-align:1px;white-space:nowrap}
 .select-model-title .model-new-badge,.wb-model-option-title .model-new-badge{margin-left:0}
+.credit-table .credit-discount { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--brand-line); border-radius: 999px; color: var(--brand); background: var(--brand-soft); font: 600 11px/16px var(--sans); vertical-align: 1px; cursor: help; }

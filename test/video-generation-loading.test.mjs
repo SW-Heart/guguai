@@ -53,6 +53,6 @@ test('video loading and every changed entrypoint have current cache keys',()=>{
   assert.match(read('drama-studio.js'),/video-generation-loading\.js\?v=1/);
   assert.match(read('features/drama/video-generation-loading.js'),/prompt-optimization-loading\.js\?v=1/);
   assert.match(read('app.js'),/drama-studio\.js\?v=334\b/);
-  assert.match(read('index.html'),/app\.js\?v=664\b/);
-  assert.match(read('index.html'),/styles\.css\?v=446\b/);
+  assert.match(read('index.html'),/app\.js\?v=665\b/);
+  assert.match(read('index.html'),/styles\.css\?v=447\b/);
 });

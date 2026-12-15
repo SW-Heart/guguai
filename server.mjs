@@ -87,6 +87,7 @@ import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
 import { currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
+import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
@@ -666,6 +667,11 @@ function publicCreditEntry(entry) {
   };
   if (['image', 'video'].includes(entry?.contentType)) value.contentType = entry.contentType;
   if (publicCreditModelIds.has(entry?.modelId)) value.modelId = entry.modelId;
+  const discount = discountRate(entry?.discountBp);
+  if (discount && Number.isSafeInteger(entry?.originalAmountMicro) && entry.originalAmountMicro > 0) {
+    value.discount = discount;
+    value.originalAmount = (value.amount < 0 ? -1 : 1) * entry.originalAmountMicro / 1_000_000;
+  }
   return value;
 }
 const publicLlmUsageFields = Object.freeze([
@@ -3047,6 +3053,7 @@ const generationRoute = createGenerationRouteHandler({
   currentPricing,
   pricingSnapshot,
   staticPriceVersion:request => `v1-${createHash('sha256').update(`gugu-price:static:${currentPricing().version}:${request.modelId}:${request.quality}:${request.duration}`).digest('hex').slice(0, 32)}`,
+  modelDiscountBp:userModelDiscountBp,
   creditsToMicro,
   charLength,
   walletOf,

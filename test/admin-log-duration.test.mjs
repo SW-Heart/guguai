@@ -51,8 +51,8 @@ test('generation log places elapsed time after model and keeps detail rows align
 
 test('admin entry uses the fresh script cache key', () => {
   const entry = readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.ok(entry.includes('/guguadmin.js?v=97'));
-  assert.ok(entry.includes('/guguadmin.css?v=41'));
+  assert.ok(entry.includes('/guguadmin.js?v=98'));
+  assert.ok(entry.includes('/guguadmin.css?v=42'));
   assert.ok(!entry.includes('/guguadmin.js?v=61'));
 });
 

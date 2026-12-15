@@ -256,6 +256,17 @@ test('customer credit entries omit ledger and provider internals', () => {
   assert.doesNotMatch(JSON.stringify(value), /ledger-internal|generation-internal|request-internal|wj|sd-2\.0-720-900|pricingVersion|内部备注/);
 });
 
+test('customer credit entries show the discount and the original amount', () => {
+  const charge = __test.publicCreditEntry({ type:'generation_charge', amount:-8, amountMicro:-8_000_000, contentType:'image', modelId:'gpt-image-2', discountBp:8000, originalAmountMicro:10_000_000, createdAt:'2026-12-14T00:00:00.000Z' });
+  assert.equal(charge.discount, 0.8);
+  assert.equal(charge.originalAmount, -10);
+  const refund = __test.publicCreditEntry({ type:'generation_refund', amount:8, amountMicro:8_000_000, discountBp:8000, originalAmountMicro:10_000_000, createdAt:'2026-12-14T00:00:00.000Z' });
+  assert.equal(refund.originalAmount, 10);
+  const plain = __test.publicCreditEntry({ type:'generation_charge', amount:-10, createdAt:'2026-12-14T00:00:00.000Z' });
+  assert.equal(Object.hasOwn(plain, 'discount'), false);
+  assert.equal(Object.hasOwn(plain, 'originalAmount'), false);
+});
+
 test('customer LLM usage omits internal reconciliation IDs', () => {
   const value = __test.publicLlmUsage({
     inputTokens: 10, outputTokens: 20, chargedCredits: 3,

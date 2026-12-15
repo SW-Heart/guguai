@@ -517,13 +517,23 @@ function updateRechargeButton() {
   $('#rechargeSummary').innerHTML = valid ? `到账 <b>${formatNumber(amount * 10, 0)}</b> 积分` : '请选择或输入充值金额';
 }
 
+// 有折扣的记录在金额旁标出折扣，原价放在悬停提示里。
+function discountBadge(item) {
+  const rate = Number(item?.discount);
+  if (!(rate > 0 && rate < 1)) return '';
+  const label = `${Number((rate * 10).toFixed(2))}折`;
+  const original = Math.abs(Number(item.originalAmount) || 0);
+  const hint = original ? `原价 ${formatNumber(original, 4)} 积分` : '';
+  return ` <span class="discount-badge"${hint ? ` title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}，${hint}`)}"` : ''}>${escapeHtml(label)}</span>`;
+}
+
 async function loadLedger() {
   const body = $('#ledgerTable tbody');
   const labels = { generation_charge:'生成扣费', generation_refund:'失败退回', alipay_purchase:'充值', wechat_purchase:'微信充值', signup_bonus:'注册赠送', code_redemption:'兑换码兑换', admin_credit_adjustment:'积分调整', llm:'智能助手', llm_capture:'智能助手', alipay_refund:'退款', wechat_refund:'退款' };
   try {
     const data = state.wallet?.transactions ? state.wallet : await api('/api/credits');
     const rows = (data.transactions || []).slice(0, 30);
-    body.innerHTML = rows.length ? rows.map(item => `<tr><td class="nowrap">${formatTime(item.createdAt)}</td><td>${escapeHtml(labels[item.type] || (Number(item.amount) >= 0 ? '积分增加' : '积分消耗'))}${item.modelId ? ` <span class="muted">· ${escapeHtml(modelName(item.modelId))}</span>` : ''}</td><td class="num ${Number(item.amount) >= 0 ? 'positive' : ''}">${Number(item.amount) >= 0 ? '+' : ''}${formatNumber(item.amount, 4)}</td></tr>`).join('')
+    body.innerHTML = rows.length ? rows.map(item => `<tr><td class="nowrap">${formatTime(item.createdAt)}</td><td>${escapeHtml(labels[item.type] || (Number(item.amount) >= 0 ? '积分增加' : '积分消耗'))}${item.modelId ? ` <span class="muted">· ${escapeHtml(modelName(item.modelId))}</span>` : ''}</td><td class="num ${Number(item.amount) >= 0 ? 'positive' : ''}">${Number(item.amount) >= 0 ? '+' : ''}${formatNumber(item.amount, 4)}${discountBadge(item)}</td></tr>`).join('')
       : '<tr><td colspan="3" class="empty-cell">还没有积分记录。</td></tr>';
   } catch (error) {
     body.innerHTML = `<tr><td colspan="3" class="empty-cell">读取失败：${escapeHtml(error.message)}</td></tr>`;

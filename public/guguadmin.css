@@ -863,3 +863,12 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover { opacity:
 .feedback-detail-facts dd { margin: 3px 0 0; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .feedback-detail-form { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 12px; }
 @media (max-width: 720px) { .feedback-detail-facts, .feedback-detail-form { grid-template-columns: 1fr; } }
+
+/* 用户模型折扣 */
+.discount-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.discount-toolbar [data-discount-search] { flex: 1 1 220px; min-width: 0; }
+.discount-toolbar [data-discount-bulk] { width: 96px; }
+.discount-table { max-height: min(56vh, 560px); overflow: auto; }
+.discount-table .discount-input { width: 96px; }
+.discount-input.is-invalid { border-color: var(--danger-line); box-shadow: 0 0 0 3px var(--danger-soft); }
+.discount-group-row th { position: sticky; top: 0; z-index: 1; padding: 8px 12px; color: var(--muted); font-size: 12px; font-weight: 600; text-align: left; background: var(--surface-muted); }

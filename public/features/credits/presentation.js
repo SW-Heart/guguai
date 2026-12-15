@@ -80,6 +80,20 @@ export function createCreditPresentation({ getState, escapeHtml, formatFullDate 
     return `${amount < 0 ? '-' : '+'}${creditText(Math.abs(amount))}`;
   }
 
+  // 0.8 → "8折"，0.85 → "8.5折"
+  function creditDiscountText(entry) {
+    const rate = Number(entry?.discount);
+    return rate > 0 && rate < 1 ? `${Number((rate * 10).toFixed(2))}折` : '';
+  }
+
+  function creditDiscountBadge(entry) {
+    const label = creditDiscountText(entry);
+    if (!label) return '';
+    const original = Math.abs(Number(entry.originalAmount) || 0);
+    const hint = original ? `原价 ${creditText(original)} 积分` : '';
+    return ` <span class="credit-discount"${hint ? ` title="${esc(hint)}" aria-label="${esc(`${label}，${hint}`)}"` : ''}>${esc(label)}</span>`;
+  }
+
   function renderCreditRows(entries, direction) {
     if (!entries.length) return `<tr><td colspan="${direction === 'spend' ? 5 : 3}"><div class="credit-empty">暂无${direction === 'spend' ? '积分消耗' : '积分获取'}记录</div></td></tr>`;
     return entries.map(entry => {
@@ -89,7 +103,7 @@ export function createCreditPresentation({ getState, escapeHtml, formatFullDate 
       const type = direction === 'spend' ? creditSpendType(entry) : creditEarnType(entry);
       const status = direction === 'spend' ? creditEntryStatus(entry, task) : null;
       const statusCell = status ? `<td><span class="credit-status credit-status-${status.key}">${esc(status.label)}</span></td>` : '';
-      return `<tr><td><time datetime="${esc(entry.createdAt || '')}">${esc(creditDateText(entry.createdAt))}</time></td><td>${esc(type)}</td>${model}<td class="${direction === 'spend' ? 'credit-spend' : 'credit-earn'}">${esc(signedCreditAmount(amount))}</td>${statusCell}</tr>`;
+      return `<tr><td><time datetime="${esc(entry.createdAt || '')}">${esc(creditDateText(entry.createdAt))}</time></td><td>${esc(type)}</td>${model}<td class="${direction === 'spend' ? 'credit-spend' : 'credit-earn'}">${esc(signedCreditAmount(amount))}${creditDiscountBadge(entry)}</td>${statusCell}</tr>`;
     }).join('');
   }
 
@@ -104,6 +118,7 @@ export function createCreditPresentation({ getState, escapeHtml, formatFullDate 
     creditEarnType,
     creditEntryStatus,
     signedCreditAmount,
+    creditDiscountText,
     renderCreditRows,
   });
 }

@@ -4,6 +4,7 @@ import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
 import { modelRouteCharge } from '../../lib/model-routes.mjs';
 import { modelPrice, videoBillingUnit } from '../../lib/pricing.mjs';
 import { nanoBananaModel } from '../../lib/nano-banana.mjs';
+import { discountedSnapshot, discountEntryFields, discountRate } from '../../lib/user-discounts.mjs';
 import { publicPrecheckHits } from './prompt-precheck.mjs';
 import { applyDramaStyle, projectDramaStyleSnapshot } from '../../lib/drama-style.mjs';
 
@@ -37,6 +38,7 @@ export function createGenerationRouteHandler({
   currentPricing,
   pricingSnapshot,
   staticPriceVersion,
+  modelDiscountBp = () => null,
   creditsToMicro,
   charLength,
   walletOf,
@@ -138,6 +140,11 @@ export function createGenerationRouteHandler({
     return task?.modelId === midjourneyModelId && Number(task.midjourneyOutputIndex) > 0;
   }
 
+  // Shown next to a discounted quote so the original price stays visible.
+  function quoteDiscountFields(snapshot) {
+    return snapshot?.discountBp ? { discount:discountRate(snapshot.discountBp), originalCredits:snapshot.originalTotal } : {};
+  }
+
   async function handleModelQuote(req, res, url) {
     if (url.pathname !== '/api/model-quote' || req.method !== 'POST') return false;
     const user = await requireUser(req, res); if (!user) return true;
@@ -167,14 +174,16 @@ export function createGenerationRouteHandler({
       const referenceVideoSeconds = !billsReferenceVideoSeconds(request.modelId) || !quotedReferenceCounts.video ? 0
         : referenceAssetIds.length ? await billedReferenceVideoSeconds(user.id, request.modelId, referenceAssetIds, scope)
         : quotedReferenceVideoSeconds(input.referenceVideoSeconds);
-      const visiblePrice = modelRouteCharge(route, request.duration, { referenceVideoSeconds });
-      return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits:visiblePrice.total, yuan:visiblePrice.salePriceYuan, ...(visiblePrice.referenceVideoSeconds ? { referenceVideoSeconds:visiblePrice.referenceVideoSeconds, referenceVideoCredits:visiblePrice.referenceVideoCredits } : {}), priceVersion:publicRoutePriceVersion(route) }), true;
+      const visiblePrice = discountedSnapshot({ ...modelRouteCharge(route, request.duration, { referenceVideoSeconds }), priceVersion:publicRoutePriceVersion(route) }, modelDiscountBp(user.id, request.modelId, request.quality));
+      return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits:visiblePrice.total, yuan:visiblePrice.salePriceYuan, ...(visiblePrice.referenceVideoSeconds ? { referenceVideoSeconds:visiblePrice.referenceVideoSeconds, referenceVideoCredits:visiblePrice.referenceVideoCredits } : {}), ...quoteDiscountFields(visiblePrice), priceVersion:visiblePrice.priceVersion }), true;
     }
     const selectedPricing = request.pricingByQuality?.[request.quality] || request.pricing;
     const pricing = currentPricing();
     const creditsPerSecond = modelPrice(pricing, request.modelId, request.quality, selectedPricing?.unit === 'second' ? Number(selectedPricing.amount) : pricing.videoPerSecond);
-    const credits = creditsPerSecond * (videoBillingUnit(pricing, request.modelId) === 'request' ? 1 : request.duration);
-    return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits, yuan:credits * 0.1, priceVersion:staticPriceVersion(request) }), true;
+    const baseCredits = creditsPerSecond * (videoBillingUnit(pricing, request.modelId) === 'request' ? 1 : request.duration);
+    const staticPrice = discountedSnapshot({ totalMicro:creditsToMicro(baseCredits), total:baseCredits, priceVersion:staticPriceVersion(request) }, modelDiscountBp(user.id, request.modelId, request.quality));
+    const credits = staticPrice.discountBp ? staticPrice.total : baseCredits;
+    return sendJson(res, 200, { modelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, available:true, credits, yuan:credits * 0.1, ...quoteDiscountFields(staticPrice), priceVersion:staticPrice.priceVersion }), true;
   }
 
   async function handleGenerations(req, res, url) {
@@ -442,13 +451,17 @@ export function createGenerationRouteHandler({
     pricingForTask = type === 'video'
       ? { ...pricingForTask, videoBillingUnit:videoBillingUnit(pricing, modelId), videoPerSecondMicro:creditsToMicro(modelPrice(pricing, modelId, videoRequest.quality, pricingForTask.videoPerSecondMicro / 1_000_000)) }
       : { ...pricingForTask, imagePerRequestMicro:creditsToMicro(modelPrice(pricing, modelId, (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准', pricingForTask.imagePerRequestMicro / 1_000_000)) };
-    const pricingSnapshotValue = routeSelection
+    const basePricingSnapshot = routeSelection
       ? { version:pricing.version, contentType:type, ...modelRouteCharge(routeSelection, videoRequest.duration, { referenceVideoSeconds }), routeId:routeSelection.id, routeVersion:routeSelection.version, upstreamModelId:routeSelection.upstreamModelId, markupPercent:20, priceVersion:publicRoutePriceVersion(routeSelection) }
       : pricingSnapshot(pricingForTask, type, type === 'video' ? duration : 1);
+    const discountQuality = type === 'video' ? videoRequest.quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
+    const pricingSnapshotValue = discountedSnapshot(basePricingSnapshot, modelDiscountBp(user.id, modelId, discountQuality));
     if (routeSelection && input.expectedPriceVersion && input.expectedPriceVersion !== pricingSnapshotValue.priceVersion) return sendJson(res, 409, { error:'当前价格已变化，请刷新价格后重试', code:'PRICE_CHANGED', price:{ credits:pricingSnapshotValue.total, yuan:pricingSnapshotValue.total / 10, priceVersion:pricingSnapshotValue.priceVersion } }), true;
     const batchId = quantity > 1 ? randomId() : '';
-    const totalCostMicro = pricingSnapshotValue.totalMicro * (isMidjourney ? quantity / midjourneyOutputCount : quantity);
-    if (previewOnly) return sendJson(res, 200, { modelId, type, quantity, credits:totalCostMicro / 1000000, costMicro:totalCostMicro, priceVersion:pricingSnapshotValue.priceVersion || '', duration, size, quality:type === 'image' ? imageQuality : videoRequest.quality }), true;
+    const chargedUnits = isMidjourney ? quantity / midjourneyOutputCount : quantity;
+    const totalCostMicro = pricingSnapshotValue.totalMicro * chargedUnits;
+    const discountFields = pricingSnapshotValue.discountBp ? { discount:discountRate(pricingSnapshotValue.discountBp), originalCredits:pricingSnapshotValue.originalTotalMicro * chargedUnits / 1000000 } : {};
+    if (previewOnly) return sendJson(res, 200, { modelId, type, quantity, credits:totalCostMicro / 1000000, costMicro:totalCostMicro, ...discountFields, priceVersion:pricingSnapshotValue.priceVersion || '', duration, size, quality:type === 'image' ? imageQuality : videoRequest.quality }), true;
     if (totalCostMicro > maxCostMicro) return sendJson(res, 409, { error:'价格已变化或超出已授权费用，请重新确认', code:'AGENT_BUDGET_EXCEEDED' }), true;
     const tasks = Array.from({ length:quantity }, (_, index) => {
       const outputIndex = isMidjourney ? index % midjourneyOutputCount : null;
@@ -490,7 +503,7 @@ export function createGenerationRouteHandler({
       if (quantity === 1) return sendJson(res, 202, { ...publicGeneration(existingTasks[0]), balance:walletOf(user.id).balance, ...boundProject }), true;
       return sendJson(res, 202, { tasks:existingTasks.map(publicGeneration), quantity, balance:walletOf(user.id).balance, ...boundProject }), true;
     }
-    const chargeItems = tasks.map((task, index) => ({ generationId:task.id, costMicro:task.creditCostMicro, metadata:{ modelId, contentType:type, provider, pricingVersion:task.pricingVersion, onCharged:() => { saveGeneration(user.id, task); if (generationRequestId && index === 0) createGenerationRequest({ userId:user.id, idempotencyKey:generationRequestId, requestHash:requestFingerprint, generationIds:taskIds }); if (!task.awaitingReferences && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); } } }));
+    const chargeItems = tasks.map((task, index) => ({ generationId:task.id, costMicro:task.creditCostMicro, metadata:{ modelId, contentType:type, provider, pricingVersion:task.pricingVersion, ...discountEntryFields(task.pricingSnapshot, task.creditCostMicro), onCharged:() => { saveGeneration(user.id, task); if (generationRequestId && index === 0) createGenerationRequest({ userId:user.id, idempotencyKey:generationRequestId, requestHash:requestFingerprint, generationIds:taskIds }); if (!task.awaitingReferences && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); } } }));
     const charged = quantity === 1 ? await chargeGenerationMicro(user.id, tasks[0].id, tasks[0].creditCostMicro, chargeItems[0].metadata) : await chargeGenerationBatchMicro(user.id, chargeItems);
     if (charged.error) return sendJson(res, charged.status, { error:charged.error, balance:charged.balance }), true;
     const effectiveTasks = tasks.map(task => findGeneration(user.id, task.id, scope) || task);

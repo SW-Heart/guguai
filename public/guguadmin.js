@@ -890,7 +890,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       const items = data.items || [];
       const filtered = filters.query || filters.status || filters.role;
       table.innerHTML = items.length ? `<div class="table-wrap"><table aria-label="用户列表"><thead><tr><th>用户</th><th>状态</th><th class="is-num">当前余额</th><th class="is-num">可用</th><th class="is-num">冻结</th><th class="is-num">累计消耗</th><th>最近活跃</th><th>注册时间</th><th class="is-actions">操作</th></tr></thead><tbody>${items.map(user => `<tr>
-          <td><div class="cell-user"><span class="avatar" aria-hidden="true">${initial(user.nickname || user.username)}</span><div class="cell-stack"><span><button class="link-button" type="button" data-user-detail="${esc(user.id)}" title="查看用户详情">${userIdentity(user)}</button>${user.role === 'admin' ? ' <span class="tag is-brand">管理员</span>' : ''}</span>${idText(user.id, '用户 ID')}</div></div></td>
+          <td><div class="cell-user"><span class="avatar" aria-hidden="true">${initial(user.nickname || user.username)}</span><div class="cell-stack"><span><button class="link-button" type="button" data-user-detail="${esc(user.id)}" title="查看用户详情">${userIdentity(user)}</button>${user.role === 'admin' ? ' <span class="tag is-brand">管理员</span>' : ''}${user.modelDiscountCount ? ` <span class="tag is-brand" title="已为 ${user.modelDiscountCount} 个模型分辨率设置折扣">折扣</span>` : ''}</span>${idText(user.id, '用户 ID')}</div></div></td>
           <td>${badge(user.status)}</td>
           <td class="is-num"><b>${money(user.credits)}</b></td>
           <td class="is-num">${money(user.available)}</td>
@@ -898,13 +898,14 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
           <td class="is-num">${money(user.totalSpent)}</td>
           <td>${date(user.lastActiveAt)}</td>
           <td>${date(user.createdAt)}</td>
-          <td class="is-actions"><div class="actions"><button class="btn btn-sm" data-user-detail="${esc(user.id)}" type="button">详情</button><button class="btn btn-sm" data-user-adjust="${esc(user.id)}" type="button">调账</button>${user.status === 'active' ? `<button class="btn btn-sm btn-danger-ghost" data-user-disable="${esc(user.id)}" type="button">停用</button>` : `<button class="btn btn-sm" data-user-enable="${esc(user.id)}" type="button">启用</button>`}</div></td>
+          <td class="is-actions"><div class="actions"><button class="btn btn-sm" data-user-detail="${esc(user.id)}" type="button">详情</button><button class="btn btn-sm" data-user-adjust="${esc(user.id)}" type="button">调账</button><button class="btn btn-sm" data-user-discount="${esc(user.id)}" type="button">折扣</button>${user.status === 'active' ? `<button class="btn btn-sm btn-danger-ghost" data-user-disable="${esc(user.id)}" type="button">停用</button>` : `<button class="btn btn-sm" data-user-enable="${esc(user.id)}" type="button">启用</button>`}</div></td>
         </tr>`).join('')}</tbody></table></div>${pageControls('users', data.total, data.nextCursor, items.length)}`
         : emptyMarkup(filtered ? '没有符合条件的用户' : '还没有用户', filtered ? '换个关键词，或清除状态和角色筛选后再试。' : '用户注册后会显示在这里。', filtered ? '<button class="btn btn-sm" type="button" data-empty-reset>清除筛选</button>' : '');
       doneLoading(table);
       const findUser = id => items.find(item => item.id === id);
       $$('[data-user-detail]', table).forEach(button => button.onclick = () => showUser(button.dataset.userDetail));
       $$('[data-user-adjust]', table).forEach(button => button.onclick = () => showCreditAdjustment(button.dataset.userAdjust, findUser(button.dataset.userAdjust)));
+      $$('[data-user-discount]', table).forEach(button => button.onclick = () => showModelDiscounts(findUser(button.dataset.userDiscount)));
       $$('[data-user-disable]', table).forEach(button => button.onclick = () => changeUser(findUser(button.dataset.userDisable), 'disable'));
       $$('[data-user-enable]', table).forEach(button => button.onclick = () => changeUser(findUser(button.dataset.userEnable), 'enable'));
       $('[data-empty-reset]', table)?.addEventListener('click', () => $('#view-users [data-reset]')?.click());
@@ -920,7 +921,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   function userDetailHtml(user) {
     const credits = (user.recentCredits || []).slice(0, 6).map(entry => {
       const amount = entry.amount !== undefined ? Number(entry.amount) : null;
-      return `<div class="user-recent-item"><span>${esc(entry.note || entry.reasonCode || entry.type || '积分流水')}</span><span>${amount !== null ? `<b class="${amount < 0 ? 'danger-text' : 'success-text'}">${amount >= 0 ? '+' : ''}${money(amount)}</b> · ` : ''}${date(entry.createdAt || entry.created_at)}</span></div>`;
+      const discount = Number(entry.discountBp) > 0 ? ` <span class="tag is-brand" title="原价 ${money(Number(entry.originalAmountMicro || 0) / 1e6)}">${discountLabel(Number(entry.discountBp) / 10000)}</span>` : '';
+      return `<div class="user-recent-item"><span>${esc(entry.note || entry.reasonCode || entry.type || '积分流水')}${discount}</span><span>${amount !== null ? `<b class="${amount < 0 ? 'danger-text' : 'success-text'}">${amount >= 0 ? '+' : ''}${money(amount)}</b> · ` : ''}${date(entry.createdAt || entry.created_at)}</span></div>`;
     }).join('');
     const generations = (user.recentGenerations || []).slice(0, 6).map(item => `<div class="user-recent-item"><span>${badge(item.status)}<span>${esc(item.modelId || item.type || item.id)}</span></span><span>${date(item.createdAt)}</span></div>`).join('');
     const name = user.nickname || user.username || 'U';
@@ -944,11 +946,93 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       const data = await api(`/api/admin/users/${encodeURIComponent(id)}`);
       const user = data.user;
       let sendMessage = false;
-      const result = await showAdminDialog({ kicker: '用户详情', title: user.nickname || user.username, description: '', size: 'wide', html: `${userDetailHtml(user)}<div class="user-detail-actions"><button class="btn" type="button" data-user-message>${icon('megaphone')}发送消息</button></div>`, submit: '积分调账', cancel: '关闭',
-        onRender: body => { $('[data-user-message]', body).onclick = () => { sendMessage = true; finishAdminDialog(null); }; } });
+      let editDiscounts = false;
+      const result = await showAdminDialog({ kicker: '用户详情', title: user.nickname || user.username, description: '', size: 'wide', html: `${userDetailHtml(user)}<div class="user-detail-actions"><button class="btn" type="button" data-user-discounts>模型折扣${user.modelDiscountCount ? `（${user.modelDiscountCount}）` : ''}</button><button class="btn" type="button" data-user-message>${icon('megaphone')}发送消息</button></div>`, submit: '积分调账', cancel: '关闭',
+        onRender: body => {
+          $('[data-user-message]', body).onclick = () => { sendMessage = true; finishAdminDialog(null); };
+          $('[data-user-discounts]', body).onclick = () => { editDiscounts = true; finishAdminDialog(null); };
+        } });
       if (sendMessage) await editAnnouncement(null, { recipients: [user] });
+      else if (editDiscounts) await showModelDiscounts(user);
       else if (result) showCreditAdjustment(id, user);
     } catch (error) { toastError(error); }
+  }
+
+  // 折扣按“模型 + 分辨率”逐项设置：0.8 表示 8 折，留空表示不打折。
+  const discountLabel = rate => `${Number((rate * 10).toFixed(2))} 折`;
+  const discountPattern = /^0?\.\d{1,4}$/;
+  const validDiscount = text => discountPattern.test(text) && Number(text) >= 0.01 && Number(text) < 1;
+
+  async function showModelDiscounts(user) {
+    if (!user) return;
+    let data;
+    try { data = await api(`/api/admin/users/${encodeURIComponent(user.id)}/model-discounts`); } catch (error) { toastError(error); return; }
+    const prices = data.prices || [];
+    const discounts = data.discounts || {};
+    const group = (type, title) => {
+      const rows = prices.filter(item => item.contentType === type);
+      if (!rows.length) return '';
+      return `<tbody data-discount-group="${type}"><tr class="discount-group-row"><th colspan="5">${title}</th></tr>${rows.map(item => {
+        const value = discounts[item.key] ?? '';
+        const search = `${item.label} ${item.modelId} ${item.quality}`.toLowerCase();
+        return `<tr data-discount-row data-search="${esc(search)}">
+          <td><div class="cell-stack"><span>${esc(item.label)}</span><small class="muted">${esc(item.modelId)}</small></div></td>
+          <td>${esc(item.quality)}</td>
+          <td class="is-num">${item.credits === null || item.credits === undefined ? '—' : `${money(item.credits)} / ${esc(item.unit)}`}</td>
+          <td><input class="input discount-input" type="text" inputmode="decimal" maxlength="6" placeholder="不打折" aria-label="${esc(`${item.label} ${item.quality} 折扣`)}" data-discount-key="${esc(item.key)}" data-base="${item.credits ?? ''}" data-unit="${esc(item.unit)}" value="${esc(value)}"></td>
+          <td class="is-num" data-discount-preview></td>
+        </tr>`;
+      }).join('')}</tbody>`;
+    };
+    const html = `<div class="discount-toolbar">
+        <input class="input" type="search" placeholder="搜索模型或分辨率" aria-label="搜索模型或分辨率" data-discount-search>
+        <input class="input discount-input" type="text" inputmode="decimal" maxlength="6" placeholder="如 0.8" aria-label="统一折扣" data-discount-bulk>
+        <button class="btn btn-sm" type="button" data-discount-apply>填入当前列表</button>
+        <button class="btn btn-sm btn-ghost" type="button" data-discount-clear>清空当前列表</button>
+      </div>
+      <div class="table-wrap discount-table"><table aria-label="模型折扣"><thead><tr><th>模型</th><th>分辨率</th><th class="is-num">原价</th><th>折扣</th><th class="is-num">折后价</th></tr></thead>${group('image', '图片')}${group('video', '视频')}</table></div>`;
+    const inputs = () => $$('[data-discount-key]', $('#adminDialogBody'));
+    await showAdminDialog({
+      kicker: '模型折扣',
+      title: `${user.nickname || user.username} 的模型折扣`,
+      description: '按模型和分辨率分别设置，填 0.8 表示 8 折，留空表示不打折。新折扣只影响之后提交的图片和视频任务。',
+      size: 'wide',
+      html,
+      submit: '保存折扣',
+      busyLabel: '保存中…',
+      onRender: body => {
+        const preview = input => {
+          const cell = $('[data-discount-preview]', input.closest('tr'));
+          const text = input.value.trim();
+          const base = Number(input.dataset.base);
+          input.classList.toggle('is-invalid', Boolean(text) && !validDiscount(text));
+          if (!text || !validDiscount(text)) { cell.textContent = text ? '格式有误' : '—'; return; }
+          cell.innerHTML = Number.isFinite(base) && input.dataset.base !== '' ? `<b>${money(Math.round(base * Number(text) * 1e6) / 1e6)}</b> <span class="tag is-brand">${discountLabel(Number(text))}</span>` : `<span class="tag is-brand">${discountLabel(Number(text))}</span>`;
+        };
+        inputs().forEach(input => { preview(input); input.addEventListener('input', () => preview(input)); });
+        const visible = () => inputs().filter(input => !input.closest('tr').hidden);
+        $('[data-discount-search]', body).addEventListener('input', event => {
+          const query = event.target.value.trim().toLowerCase();
+          $$('[data-discount-row]', body).forEach(row => { row.hidden = Boolean(query) && !row.dataset.search.includes(query); });
+          $$('[data-discount-group]', body).forEach(group => { $('.discount-group-row', group).hidden = !$$('[data-discount-row]', group).some(row => !row.hidden); });
+        });
+        $('[data-discount-apply]', body).onclick = () => {
+          const value = $('[data-discount-bulk]', body).value.trim();
+          if (!validDiscount(value)) { $('#adminDialogError').textContent = '统一折扣请填写 0.01 到 0.99 之间的数字，例如 0.8。'; return; }
+          $('#adminDialogError').textContent = '';
+          visible().forEach(input => { input.value = value; preview(input); });
+        };
+        $('[data-discount-clear]', body).onclick = () => visible().forEach(input => { input.value = ''; preview(input); });
+      },
+      validate: () => inputs().some(input => input.value.trim() && !validDiscount(input.value.trim())) ? '折扣请填写 0.01 到 0.99 之间的数字，例如 0.8 表示 8 折；留空表示不打折。' : null,
+      onSubmit: async () => {
+        const payload = Object.fromEntries(inputs().filter(input => input.value.trim()).map(input => [input.dataset.discountKey, input.value.trim()]));
+        const result = await api(`/api/admin/users/${encodeURIComponent(user.id)}/model-discounts`, { method: 'PUT', body: JSON.stringify({ discounts: payload }) });
+        const count = Object.keys(result.discounts || {}).length;
+        toast(count ? `已保存 ${count} 项模型折扣` : '已取消该用户的全部模型折扣');
+        await fetchUsers();
+      },
+    });
   }
 
   async function showCreditAdjustment(id, existingUser = null) {
