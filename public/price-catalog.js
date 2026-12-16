@@ -14,7 +14,12 @@ export const formatDateTime = (value, timeZone = undefined) => {
   if (Number.isNaN(date.getTime())) return '刚刚';
   return date.toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) });
 };
-const units = { song:'首', request: '次', second: '秒', ten_thousand_characters: '万字' };
+const units = { song:'首', request: '次', image: '张', second: '秒', ten_thousand_characters: '万字' };
+// Midjourney 一次出四张，按次收费，但价格按每张展示，用户更容易和其他图片模型比较。
+export const perImagePrice = item => {
+  const count = Number(item?.imagesPerRequest);
+  return count > 1 ? { ...item, yuan: Number(item.yuan) / count, credits: Number(item.credits) / count, unit: 'image' } : item;
+};
 export const unitText = unit => units[unit] || '次';
 
 const iconMarkup = (modelId, kind = '') => {
@@ -27,13 +32,13 @@ const modelInitial = label => escapeHtml(String(label || 'AI').trim().slice(0, 1
 const isValueModel = label => /特价/.test(String(label || ''));
 
 const renderCard = (model, rows, description = '') => {
-  const rowHtml = rows.map(item => {
+  const rowHtml = rows.map(perImagePrice).map(item => {
     const unit = unitText(item.unit);
     const hasDuration = item.duration !== null && item.duration !== undefined && Number.isFinite(Number(item.duration));
     const duration = hasDuration ? Number(item.duration) : null;
     const maxDuration = hasDuration && Number(item.maxDuration) > duration ? Number(item.maxDuration) : duration;
     const range = (min, max, digits) => min === max ? formatNumber(min, digits) : `${formatNumber(min, digits)}–${formatNumber(max, digits)}`;
-    const durationText = hasDuration ? `${range(duration, maxDuration, 0)} 秒视频` : `按${unit}计费`;
+    const durationText = hasDuration ? `${range(duration, maxDuration, 0)} 秒视频` : item.unit === 'image' ? `每次生成 ${item.imagesPerRequest} 张` : `按${unit}计费`;
     const total = hasDuration && item.unit === 'second' && Number.isFinite(Number(item.yuan)) ? ` · ${range(Number(item.yuan) * duration, Number(item.yuan) * maxDuration)} 元 / ${range(duration, maxDuration, 0)} 秒` : '';
     return `<div class="price-row"><div class="price-row-label"><b>${escapeHtml(item.quality || '标准')}</b><small>${durationText}${total}</small></div><div class="price-row-value"><strong>¥${formatNumber(item.yuan)}<span>/ ${unit}</span></strong><small>${formatNumber(item.credits, 2)} 积分 / ${unit}</small></div></div>`;
   }).join('');
@@ -74,7 +79,7 @@ export function priceHighlights(payload) {
   const images = items.filter(item => item.kind !== 'audio' && item.unit === 'request' && !hasDuration(item));
   return {
     video: lowest(videos.filter(item => item.unit === 'second')),
-    image: lowest(images),
+    image: lowest(images.map(perImagePrice)),
     hasValueModels: items.some(item => isValueModel(item.label)),
     videoNames: names(videos),
     imageNames: names(images),

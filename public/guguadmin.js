@@ -1,5 +1,6 @@
 import { createApiClient } from './api-client.js?v=4';
 import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/admin/log-details.js?v=1';
+import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
 
 (() => {
   const logDrawer = createLogDrawer({ copy:(...args) => copyText(...args), formatDate:value => date(value), statusText:value => statusLabels[value] || value || '' });
@@ -2052,7 +2053,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const root = $('#view-models');
     const initialLoad = !$('#routePanel', root);
     if (initialLoad) {
-      root.innerHTML = pageHead('modelsTitle', '模型与价格', '管理调用线路、用户端模型展示和平台价格', refreshButton('models')) + `
+      root.innerHTML = pageHead('modelsTitle', '模型与价格', '管理调用线路、用户端模型展示和平台价格', `<button class="btn" data-copy-prices type="button">${icon('copy')}复制价格</button>${refreshButton('models')}`) + `
       <div class="tabs" role="tablist" aria-label="模型与价格">${modelTabs.map(([key, label]) => `<button class="tab" role="tab" type="button" id="modelsTab-${key}" data-tab="${key}" aria-controls="${modelPanelIds[key]}">${label}</button>`).join('')}</div>
       <div id="routePanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-routes">${skeletonMarkup(8)}</div>
       <div id="imageRoutePanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-imageRoutes">${skeletonMarkup(6)}</div>
@@ -2071,6 +2072,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     }
     const refresh = $('[data-refresh="models"]', root);
     refresh.onclick = loadModels;
+    const copyPrices = $('[data-copy-prices]', root);
+    if (copyPrices) copyPrices.onclick = () => copyPriceSheet(copyPrices);
     setButtonBusy(refresh, true, '刷新中…');
     const token = nextRequest('models');
     try {
@@ -2092,6 +2095,23 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       ['#routePanel', '#imageRoutePanel', '#modelPanel', '#pricingPanel'].forEach(selector => { const panel = $(selector); if (panel) { panel.innerHTML = errorMarkup(error.message, 'models'); bindRetry(panel, 'models', loadModels); } });
     } finally {
       if (!isStale('models', token)) setButtonBusy(refresh, false);
+    }
+  }
+
+  // 每次点击都重新读取用户当前看到的价格，避免页面停留太久后复制到旧价格。
+  async function copyPriceSheet(button) {
+    if (button.dataset.busy) return;
+    setButtonBusy(button, true, '复制中…');
+    try {
+      const { text, modelCount } = formatPriceSheet(await api('/api/public/model-prices'));
+      if (!modelCount) { toast('暂无可复制的价格', 'error'); return; }
+      await navigator.clipboard.writeText(text);
+      const unpublished = $$('#pricingForm input, #pricingForm select').some(input => input.value.trim() !== input.dataset.original);
+      toast(unpublished ? `已复制 ${modelCount} 个模型的价格，未发布的修改不包含在内` : `已复制 ${modelCount} 个模型的价格`, unpublished ? 'info' : 'success');
+    } catch (error) {
+      toast(error?.name === 'NotAllowedError' ? '复制失败，请允许浏览器访问剪贴板后重试' : error?.message || '复制失败，请稍后重试', 'error');
+    } finally {
+      setButtonBusy(button, false);
     }
   }
 

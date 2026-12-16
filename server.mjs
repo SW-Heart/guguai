@@ -308,6 +308,7 @@ const tuziImageSizes = new Set(['1024x1024', '2048x2048', '2880x2880', '816x1232
 const tuziImageTiers = new Set(['1k', '2k', '4k']);
 const tuziImageCredits = Object.freeze({ '1k':1, '2k':2, '4k':4 });
 const midjourneyImageCredits = 4;
+const midjourneyOutputCount = 4;
 // This is the persistence envelope shared by every configured video model.
 // Model-specific validation still happens in validateVideoRequest; keeping the
 // union here prevents a valid professional-workbench choice from being silently
@@ -762,7 +763,7 @@ function publicPlatformPrices(pricing, videoCapabilities) {
       const credits = modelPrice(pricing, imageModel.id, quality, imageModel.id === imageModelIds.gptImage25
         ? tuziImageCredits[quality.toLowerCase()]
         : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : imageModel.id === imageModelIds.midjourney ? midjourneyImageCredits : pricing.imagePerRequest);
-      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
+      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(imageModel.id === imageModelIds.midjourney ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
   for (const model of musicModels) {
@@ -2085,7 +2086,6 @@ function scheduleGenerationArchive(userId, task) {
   runtimeLifecycle.registerTimer(timer);
   generationRetryTimers.set(task.id, timer);
 }
-const midjourneyOutputCount = 4;
 function isMidjourneyGridTask(task) {
   return task?.modelId === 'midjourney'
     && Array.isArray(task.midjourneyOutputIds)

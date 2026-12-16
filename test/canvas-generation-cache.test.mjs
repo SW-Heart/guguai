@@ -14,7 +14,7 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=675', '/styles.css?v=453']],
+    ['index.html', ['/app.js?v=676', '/styles.css?v=453']],
     ['app.js', ['./drama-studio.js?v=341', './features/agent/workspace.js?v=206']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=230']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=230']],
@@ -34,7 +34,7 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=675'],
+    ['index.html', '/app.js?v=676'],
     ['index.html', '/styles.css?v=453'],
     ['app.js', './drama-studio.js?v=341'],
     ['app.js', './features/agent/workspace.js?v=206'],
@@ -74,7 +74,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=675'],
+    ['index.html', '/app.js?v=676'],
     ['app.js', './drama-studio.js?v=341'],
     ['app.js', './features/agent/workspace.js?v=206'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=230'],
@@ -89,7 +89,7 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=675', '/styles.css?v=453'],
+    ['index.html', '/app.js?v=676', '/styles.css?v=453'],
     ['app.js', './features/credits/presentation.js?v=10', './features/agent/workspace.js?v=206', './drama-studio.js?v=341', './features/assistant/workspace.js?v=22'],
     ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=230', '../drama/director-actions.js?v=25'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],
@@ -100,8 +100,8 @@ test('music controls, credit labels and pricing pages all reference their curren
     ['features/drama/canvas-generation.js', '../music/catalog.js?v=4'],
     ['app.js', './features/music/catalog.js?v=4', './features/generation/presentation.js?v=7', './state/account-state.js?v=3'],
     ['price-catalog.js', './components/model-logo.js?v=20'],
-    ['marketing.js', './price-catalog.js?v=10'],
-    ...['home','features','pricing','help'].map(page => [page+'.html','/marketing.js?v=43']),
+    ['marketing.js', './price-catalog.js?v=11'],
+    ...['home','features','pricing','help'].map(page => [page+'.html','/marketing.js?v=44']),
   ];
   for (const [file, ...urls] of entries) {
     const source = await readFile(new URL('../public/'+file, import.meta.url), 'utf8');

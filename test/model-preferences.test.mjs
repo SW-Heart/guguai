@@ -118,7 +118,7 @@ test('account choices survive new projects, fresh conversations, another workspa
 test('all changed frontend entry points use the new cache keys', () => {
   const read = name => readFileSync(new URL(`../public/${name}`,import.meta.url),'utf8');
   for (const [file,urls] of [
-    ['index.html',['/app.js?v=675','/styles.css?v=453']],
+    ['index.html',['/app.js?v=676','/styles.css?v=453']],
     ['app.js',['./features/agent/workspace.js?v=206','./drama-studio.js?v=341']],
     ['drama-studio.js',['./features/drama/director-workspace.js?v=230']],
     ['features/agent/workspace.js',['../drama/director-workspace.js?v=230','./model-preference-picker.js?v=36']],

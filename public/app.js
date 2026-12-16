@@ -5293,7 +5293,7 @@ $('#videoDuration').onchange = () => { syncVideoModelParameters(); updateVideoCo
 $('#videoResolution').onchange = () => syncVideoModelParameters();
 $('#videoAspect').onchange = () => syncVideoModelParameters();
 
-const priceUnitLabels = Object.freeze({song:'首',request:'次',second:'秒',ten_thousand_characters:'万字符',voice:'音色（首次配音）'});
+const priceUnitLabels = Object.freeze({song:'首',request:'次',image:'张',second:'秒',ten_thousand_characters:'万字符',voice:'音色（首次配音）'});
 function priceUnitLabel(unit) { return priceUnitLabels[unit] || '秒'; }
 // Sorts quality tiers the way people read them (480p < 720p < 2k) so the card
 // always opens on the cheapest tier without relying on upstream ordering.
@@ -5305,6 +5305,11 @@ function priceQualityWeight(quality) {
   return plain ? Number(plain[0]) : 0;
 }
 function priceAmountText(yuan) { return Number(yuan).toFixed(2); }
+// Midjourney 一次出四张，按次收费，但价格按每张展示，用户更容易和其他图片模型比较。
+function perImagePriceRow(row) {
+  const count = Number(row?.imagesPerRequest);
+  return count > 1 ? { ...row, yuan:Number(row.yuan) / count, credits:Number(row.credits) / count, unit:'image' } : row;
+}
 function priceCreditsText(credits, unit) {
   const amount = unit === 'second' ? Number(credits).toFixed(1) : creditText(credits);
   return `${amount} 积分 / ${priceUnitLabel(unit)}`;
@@ -5320,11 +5325,11 @@ function modelPriceCard(modelId, rows, kind, maxSeconds = 0) {
   const tiers = rows.map(row => priceComparisonRow(modelId, kind === 'video' && row.unit === 'request' && !(Number(row.maxDuration) > 0) && maxSeconds > 0 ? { ...row, maxDuration:maxSeconds } : row)).sort((a, b) => priceQualityWeight(a.quality) - priceQualityWeight(b.quality));
   const active = tiers.reduce((cheapest, item) => (Number(item.yuan) < Number(cheapest.yuan) ? item : cheapest), tiers[0]);
   const discount = officialPriceDiscount(modelId, active);
-  const meta = kind === 'music' ? '音乐生成 · 按首计费' : kind === 'image' ? '图像生成 · 按次计费' : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
+  const meta = kind === 'music' ? '音乐生成 · 按首计费' : kind === 'image' ? (Number(rows[0]?.imagesPerRequest) > 1 ? `图像生成 · 每次生成 ${rows[0].imagesPerRequest} 张` : '图像生成 · 按次计费') : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
   const tierRow = tiers.length > 1
-    ? `<div class="price-tier-row" role="group" aria-label="${esc(label)} 清晰度">${tiers.map(item => `<button class="price-tier${item === active ? ' active' : ''}" type="button" aria-pressed="${item === active ? 'true' : 'false'}" data-discount="${esc(officialPriceDiscount(modelId, item)?.label || '')}" data-discount-detail="${esc(officialPriceDiscount(modelId, item)?.detail || '')}" data-amount="${priceAmountText(item.yuan)}" data-unit="${esc(priceUnitText(item))}" data-credits="${esc(priceCreditsText(item.credits, item.unit))}">${esc(item.quality)}</button>`).join('')}</div>`
+    ? `<div class="price-tier-row" role="group" aria-label="${esc(label)} 清晰度">${tiers.map(item => `<button class="price-tier${item === active ? ' active' : ''}" type="button" aria-pressed="${item === active ? 'true' : 'false'}" data-discount="${esc(officialPriceDiscount(modelId, item)?.label || '')}" data-discount-detail="${esc(officialPriceDiscount(modelId, item)?.detail || '')}" data-amount="${priceAmountText(perImagePriceRow(item).yuan)}" data-unit="${esc(priceUnitText(perImagePriceRow(item)))}" data-credits="${esc(priceCreditsText(perImagePriceRow(item).credits, perImagePriceRow(item).unit))}">${esc(item.quality)}</button>`).join('')}</div>`
     : `<div class="price-tier-row"><span class="price-tier price-tier-static">${esc(tiers[0].quality)}</span></div>`;
-  return `<article class="price-model-card"><header class="price-model-card-head">${modelIcon(modelId)}<div><h3>${esc(label)}</h3><small>${meta}</small></div><span class="price-model-discount"${discount ? '' : ' hidden'} title="${esc(discount?.detail || '')}" aria-label="${esc(discount ? `${discount.label}。${discount.detail}` : '')}">${esc(discount?.label || '')}</span></header><div class="price-model-figure"><span class="price-model-currency">¥</span><strong class="price-model-amount">${priceAmountText(active.yuan)}</strong><span class="price-model-unit">${esc(priceUnitText(active))}</span></div><p class="price-model-credits">${priceCreditsText(active.credits, active.unit)}</p>${tierRow}</article>`;
+  return `<article class="price-model-card"><header class="price-model-card-head">${modelIcon(modelId)}<div><h3>${esc(label)}</h3><small>${meta}</small></div><span class="price-model-discount"${discount ? '' : ' hidden'} title="${esc(discount?.detail || '')}" aria-label="${esc(discount ? `${discount.label}。${discount.detail}` : '')}">${esc(discount?.label || '')}</span></header><div class="price-model-figure"><span class="price-model-currency">¥</span><strong class="price-model-amount">${priceAmountText(perImagePriceRow(active).yuan)}</strong><span class="price-model-unit">${esc(priceUnitText(perImagePriceRow(active)))}</span></div><p class="price-model-credits">${priceCreditsText(perImagePriceRow(active).credits, perImagePriceRow(active).unit)}</p>${tierRow}</article>`;
 }
 function catalogPriceItems(items) {
   return items?.filter(item => item?.kind !== 'audio' || item.modelId?.startsWith('suno-'));

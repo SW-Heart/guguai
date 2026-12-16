@@ -33,7 +33,7 @@ function harness({ initial = false } = {}) {
       return mounted ? panels[selector.slice(1)] : null;
     },
     $$: selector => selector === '.table-wrap' ? wraps : selector.includes('[role="tab"]') ? tabs : [],
-    pageHead: () => '', refreshButton: () => '', skeletonMarkup: () => 'loading',
+    pageHead: () => '', icon: () => '', refreshButton: () => '', skeletonMarkup: () => 'loading',
     setButtonBusy: (button, busy) => { button.disabled = busy; },
     nextRequest: key => state.requestSeq[key] = (state.requestSeq[key] || 0) + 1,
     isStale: (key, token) => state.requestSeq[key] !== token,
