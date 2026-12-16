@@ -124,8 +124,8 @@ export function createDuomiProvider({
     const nanoBanana = Boolean(nanoBananaSpec);
     const payload = midjourney
       ? { action: 'generate', prompt: midjourneyPrompt(task, refs) }
-      : nanoBanana ? { model:nanoBananaSpec.upstreamModel, prompt:task.prompt, aspect_ratio:task.size, image_size:String(task.quality || '1k').toUpperCase(), ...(refs.length ? { image_urls:refs.slice(0, 7) } : { oversea:false }) }
-      : { model: task.model, prompt: task.prompt, size: task.size, quality: task.quality };
+      : nanoBanana ? { model:task.imageUpstreamModelId || nanoBananaSpec.upstreamModel, prompt:task.prompt, aspect_ratio:task.size, image_size:String(task.quality || '1k').toUpperCase(), ...(refs.length ? { image_urls:refs.slice(0, 7) } : { oversea:false }) }
+      : { model: task.imageUpstreamModelId || task.model, prompt: task.prompt, size: task.size, quality: task.quality };
     if (!midjourney && !nanoBanana && refs.length) payload.image = refs.slice(0, 7);
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(180_000);

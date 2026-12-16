@@ -69,7 +69,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     client: { userLabel: '用户 ID' },
   };
   const taskFilterCategories = new Set(Object.entries(logFilterSpec).filter(([, spec]) => spec.taskId).map(([key]) => key));
-  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议' };
+  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议', 'tuzi-image': 'Tuzi 图像协议', 'wj-image': 'WJ 图像协议', 'duomi-image': 'Duomi 图像协议' };
   const kindLabels = { image: '图片', video: '视频', text: '文本', llm: '文本', audio: '音频' };
 
   const ICONS = {
@@ -136,7 +136,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   const quickRanges = [['today', '今天'], ['7d', '近 7 天'], ['30d', '近 30 天']];
   const activeQuickRange = filters => filters.to ? '' : (quickRanges.find(([key]) => filters.from && Math.abs(new Date(filters.from) - new Date(rangeStart(key))) < 120000)?.[0] || '');
 
-  const statusLabels = { active: '正常', disabled: '已停用', auto_disabled: '已自动停用', completed: '完成', failed: '失败', queued: '排队', running: '运行中', pending: '等待中', exhausted: '已用尽', expired: '已过期', enabled: '启用', available: '可用', missing: '目录缺失', unknown: '待检查', probe_error: '检查异常', credential_error: '密钥异常', configured: '已配置', draft: '草稿', published: '已发布', archived: '已归档', critical: '严重', error: '错误', warning: '警告', info: '信息', success: '成功', PAID: '已支付', PARTIALLY_REFUNDED: '部分退款', REFUNDING: '退款中', REFUNDED: '已退款' };
+  const statusLabels = { active: '正常', disabled: '已停用', auto_disabled: '已自动停用', completed: '完成', failed: '失败', queued: '排队', running: '运行中', pending: '等待中', exhausted: '已用尽', expired: '已过期', enabled: '启用', available: '可用', missing: '目录缺失', unknown: '待检查', unsupported: '协议不匹配', probe_error: '检查异常', credential_error: '密钥异常', configured: '已配置', draft: '草稿', published: '已发布', archived: '已归档', critical: '严重', error: '错误', warning: '警告', info: '信息', success: '成功', PAID: '已支付', PARTIALLY_REFUNDED: '部分退款', REFUNDING: '退款中', REFUNDED: '已退款' };
   const status = value => statusLabels[value] || value || '—';
   const toneFor = value => ['active', 'completed', 'enabled', 'available', 'success', 'configured', 'published', 'PAID'].includes(value) ? 'ok'
     : ['failed', 'error', 'critical', 'credential_error', 'missing', 'auto_disabled'].includes(value) ? 'bad'
@@ -1908,6 +1908,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     setButtonBusy(button, true, '检查中…');
     try {
       const result = await api('/api/admin/model-route-credentials/check', { method: 'POST', body: JSON.stringify({ credentialId: id }) });
+      if (result.image) { toast(result.image.message, result.image.ok ? 'success' : 'error'); return; }
       mergeCheckedRoutes(result.items, result.prices);
       const bad = (result.items || []).filter(item => routeNeedsAttention(item)).length;
       toast(bad ? `已检查 ${result.items?.length || 0} 条线路，其中 ${bad} 条异常` : `检查完成，已更新 ${result.items?.length || 0} 条线路`, bad ? 'error' : 'success');
@@ -1982,6 +1983,11 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   }
 
   function modelCheckMarkup(model, routeData = state.routeData) {
+    const imageRoutes = (state.imageRouteData?.items || []).filter(route => route.modelId === model.modelId);
+    if ((state.imageRouteData?.models || []).some(item => item.id === model.modelId)) {
+      const usable = imageRoutes.filter(route => route.usable).length;
+      return !imageRoutes.length ? pill('暂无线路', 'bad') : usable === imageRoutes.length ? pill('全部可用', 'ok') : usable ? pill('部分可用', 'warn') : pill('暂无可用线路', 'bad');
+    }
     const result = modelCheckStatus(model.modelId, routeData);
     return result.kind === 'none' ? '<span class="muted">—</span>' : pill(result.label, result.kind);
   }
@@ -2015,7 +2021,8 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     renderModelPanel(state.modelItems, state.routeData);
   }
 
-  const modelTabs = [['routes', '调用线路'], ['models', '模型控制'], ['pricing', '价格设置']];
+  const modelTabs = [['routes', '视频线路'], ['imageRoutes', '图像线路'], ['models', '模型控制'], ['pricing', '价格设置']];
+  const modelPanelIds = { routes: 'routePanel', imageRoutes: 'imageRoutePanel', models: 'modelPanel', pricing: 'pricingPanel' };
   function selectModelsTab(tab) {
     state.modelsTab = modelTabs.some(([key]) => key === tab) ? tab : 'routes';
     $$('#view-models [role="tab"]').forEach(button => {
@@ -2023,7 +2030,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
     });
-    [['routes', '#routePanel'], ['models', '#modelPanel'], ['pricing', '#pricingPanel']].forEach(([key, selector]) => { const panel = $(selector); if (panel) panel.hidden = key !== state.modelsTab; });
+    Object.entries(modelPanelIds).forEach(([key, id]) => { const panel = $(`#${id}`); if (panel) panel.hidden = key !== state.modelsTab; });
   }
 
   function updateModelsContent(render) {
@@ -2046,8 +2053,9 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     const initialLoad = !$('#routePanel', root);
     if (initialLoad) {
       root.innerHTML = pageHead('modelsTitle', '模型与价格', '管理调用线路、用户端模型展示和平台价格', refreshButton('models')) + `
-      <div class="tabs" role="tablist" aria-label="模型与价格">${modelTabs.map(([key, label]) => `<button class="tab" role="tab" type="button" id="modelsTab-${key}" data-tab="${key}" aria-controls="${key === 'routes' ? 'routePanel' : key === 'models' ? 'modelPanel' : 'pricingPanel'}">${label}</button>`).join('')}</div>
+      <div class="tabs" role="tablist" aria-label="模型与价格">${modelTabs.map(([key, label]) => `<button class="tab" role="tab" type="button" id="modelsTab-${key}" data-tab="${key}" aria-controls="${modelPanelIds[key]}">${label}</button>`).join('')}</div>
       <div id="routePanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-routes">${skeletonMarkup(8)}</div>
+      <div id="imageRoutePanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-imageRoutes">${skeletonMarkup(6)}</div>
       <div id="modelPanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-models">${skeletonMarkup(8)}</div>
       <div id="pricingPanel" class="panel" role="tabpanel" aria-labelledby="modelsTab-pricing">${skeletonMarkup(6)}</div>`;
       const tabs = $$('[role="tab"]', root);
@@ -2066,12 +2074,14 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     setButtonBusy(refresh, true, '刷新中…');
     const token = nextRequest('models');
     try {
-      const [models, pricing, routes] = await Promise.all([api('/api/admin/models'), initialLoad || refreshPricing ? api('/api/admin/pricing') : null, api('/api/admin/model-routes')]);
+      const [models, pricing, routes, imageRoutes] = await Promise.all([api('/api/admin/models'), initialLoad || refreshPricing ? api('/api/admin/pricing') : null, api('/api/admin/model-routes'), api('/api/admin/image-routes')]);
       if (isStale('models', token)) return;
       state.modelItems = models.items || [];
       state.routeData = routes;
+      state.imageRouteData = imageRoutes;
       updateModelsContent(() => {
         renderRoutePanel(routes);
+        renderImageRoutePanel(imageRoutes);
         renderModelPanel(state.modelItems, routes);
         if (pricing) renderPricingPanel(pricing);
         selectModelsTab(state.modelsTab);
@@ -2079,7 +2089,7 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     } catch (error) {
       if (isStale('models', token)) return;
       if (!initialLoad && state.routeData) { toastError(error); return; }
-      ['#routePanel', '#modelPanel', '#pricingPanel'].forEach(selector => { const panel = $(selector); if (panel) { panel.innerHTML = errorMarkup(error.message, 'models'); bindRetry(panel, 'models', loadModels); } });
+      ['#routePanel', '#imageRoutePanel', '#modelPanel', '#pricingPanel'].forEach(selector => { const panel = $(selector); if (panel) { panel.innerHTML = errorMarkup(error.message, 'models'); bindRetry(panel, 'models', loadModels); } });
     } finally {
       if (!isStale('models', token)) setButtonBusy(refresh, false);
     }
@@ -2326,7 +2336,9 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
   function channelDialogOptions(channels) {
     return (channels || []).filter(channel => channel.id).map(channel => ({ value: channel.id, label: `${channel.label}${channel.configured ? '' : '（未配置 Key）'}${channel.enabled === false ? '（已停用）' : ''}`, hint: [channel.envKey, channel.baseUrl].filter(Boolean).join(' · ') }));
   }
-  function routeDialogFields({ route = null, channels = [], nextPriority = 1, logicalModelId = '', preferredChannelId = '' }) {
+  function routeDialogFields({ route = null, channels: allChannels = [], nextPriority = 1, logicalModelId = '', preferredChannelId = '' }) {
+    // 图像协议的渠道 Key 只用于图像线路。
+    const channels = allChannels.filter(channel => !['tuzi-image', 'wj-image', 'duomi-image'].includes(channel.adapterType));
     const preferredChannel = channels.some(channel => channel.id === preferredChannelId) ? preferredChannelId : '';
     const selectedChannel = route?.credentialId || preferredChannel || channels.find(channel => channel.configured)?.id || channels[0]?.id || '';
     const selectedModelId = route?.logicalModelId || logicalModelId;
@@ -2386,6 +2398,115 @@ import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/adm
     if (!route) return;
     await showAdminDialog({ kicker: '调用线路', title: `编辑线路 · ${route.displayName}`, description: '修改渠道或上游模型 ID 后，需要重新检查线路状态。', submit: '保存', fields: routeDialogFields({ route, channels }), validate: validateRouteDialog, onRender: bindRouteBillingUnit, onSubmit: async values => { await api(`/api/admin/model-routes/${encodeURIComponent(route.id)}`, { method: 'PATCH', body: JSON.stringify({ ...(values.logicalModelId ? { logicalModelId: values.logicalModelId } : {}), credentialId: values.credentialId, upstreamModelId: values.upstreamModelId.trim(), adminEnabled: values.adminEnabled, priority: Number(values.priority), durations: values.durations, aspectRatios: values.aspectRatios, referenceLimits: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, Number(values[`${kind}ReferenceCount`])])), textPlaceholderImage: values.textPlaceholderImage, billingUnit: values.billingUnit, costYuan: Number(values.costYuan), salePriceYuan: Number(values.salePriceYuan), expectedVersion: route.version }) }); toast('线路已更新'); await loadModels({ refreshPricing: false }); } });
   }
+  /* ---------- 图像模型调用线路 ---------- */
+  // 图像模型每个模型一组线路，不区分清晰度；价格仍在“价格设置”中按清晰度设置。
+  function imageRouteStatusCell(route) {
+    const kind = route.status === 'available' ? 'ok' : route.status === 'disabled' ? 'muted' : 'bad';
+    return `${badge(route.status, kind)}${route.statusMessage ? `<div class="route-message" title="${esc(route.statusMessage)}">${esc(route.statusMessage)}</div>` : ''}`;
+  }
+
+  function imageRouteUpstreamCell(route, model) {
+    if (route.upstreamModelId) return idText(route.upstreamModelId, '上游模型 ID');
+    if (model?.fixedUpstream) return '<span class="detail">无需上游模型 ID</span>';
+    return `<span class="detail" title="${esc(route.defaultUpstreamModelId)}">默认：${esc(route.defaultUpstreamModelId || '—')}</span>`;
+  }
+
+  function renderImageRoutePanel(data) {
+    const root = $('#imageRoutePanel'); if (!root) return;
+    const models = data.models || [];
+    const items = data.items || [];
+    const usableTotal = items.filter(item => item.usable).length;
+    const issueTotal = items.filter(item => item.adminEnabled && !item.usable).length;
+    root.innerHTML = `<div class="panel-head"><div><h3>图像模型调用线路</h3><p>共 ${items.length} 条线路 · ${usableTotal} 条可用${issueTotal ? ` · <span class="danger-text">${issueTotal} 条需要处理</span>` : ''} · 自动模式按优先级选择第一条可用线路；切换只影响之后提交的任务。图片价格在“价格设置”中调整。</p></div></div>
+      <div class="route-groups">${models.map(model => {
+      const routes = items.filter(item => item.modelId === model.id).sort((a, b) => Number(a.priority) - Number(b.priority));
+      const policy = (data.policies || []).find(item => item.modelId === model.id);
+      const forcedRouteId = policy?.forcedRouteId || '';
+      const current = routes.find(route => route.id === forcedRouteId && route.usable) || routes.find(route => route.usable);
+      const usable = routes.filter(route => route.usable).length;
+      return `<section class="route-group" data-image-route-group="${esc(model.id)}">
+        <header>
+          <div class="route-group-title"><h4>${esc(model.label)}</h4><div class="route-group-meta">${current ? `<span>当前使用 ${esc(current.displayName)}</span>` : '<span class="is-unavailable">暂无可用线路，用户端不会显示该模型</span>'}<span>${routes.length} 条线路 · ${usable} 条可用</span></div></div>
+          <div class="route-header-actions"><label class="route-policy">选路方式<select data-image-route-policy="${esc(model.id)}" data-version="${policy?.version || 1}"><option value="" ${!forcedRouteId ? 'selected' : ''}>自动（按优先级）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-image-route="${esc(model.id)}" type="button">新增线路</button></div>
+        </header>
+        ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(model.label)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => `<tr class="${current?.id === route.id ? 'is-selected' : ''}">
+          <td><span class="route-priority">${esc(route.priority)}</span></td>
+          <td><div class="cell-stack"><span><b>${esc(route.channelLabel || route.credentialId)}</b>${current?.id === route.id ? ' <span class="tag is-brand">当前使用</span>' : ''}</span>${imageRouteUpstreamCell(route, model)}</div></td>
+          <td>${imageRouteStatusCell(route)}</td>
+          <td class="is-actions"><div class="actions"><button class="btn btn-sm" data-edit-image-route="${esc(route.id)}" type="button">编辑</button><button class="btn btn-sm btn-danger-ghost" data-delete-image-route="${esc(route.id)}" type="button">删除</button></div></td>
+        </tr>`).join('')}</tbody></table></div>` : '<div class="route-empty"><span>该模型还没有线路，新增后用户才能使用。</span></div>'}
+      </section>`;
+    }).join('')}</div>`;
+    const routeById = id => items.find(item => item.id === id);
+    root.querySelectorAll('[data-add-image-route]').forEach(button => button.onclick = () => addImageRoute(models.find(model => model.id === button.dataset.addImageRoute), data));
+    root.querySelectorAll('[data-edit-image-route]').forEach(button => button.onclick = () => editImageRoute(routeById(button.dataset.editImageRoute), data));
+    root.querySelectorAll('[data-delete-image-route]').forEach(button => button.onclick = () => deleteImageRoute(routeById(button.dataset.deleteImageRoute)));
+    root.querySelectorAll('[data-image-route-policy]').forEach(select => select.onchange = () => changeImageRoutePolicy(select));
+  }
+
+  function imageRouteDialogFields({ route = null, model, channels = [], nextPriority = 1 }) {
+    const fitting = channels.filter(channel => (model?.adapters || []).includes(channel.adapterType));
+    const selected = route?.credentialId || fitting.find(channel => channel.configured && channel.enabled !== false)?.id || fitting[0]?.id || '';
+    return [
+      { name: 'credentialId', label: '渠道 / API Key', type: 'select', value: selected, options: channelDialogOptions(fitting), required: true, help: `只列出能调用 ${model?.label || '该模型'} 的渠道 Key（${(model?.adapters || []).map(type => adapterLabels[type] || type).join('、')}）。新渠道请先在“渠道与 Key”中添加。`, span: 'full' },
+      ...(model?.fixedUpstream ? [] : [{ name: 'upstreamModelId', label: '上游模型 ID', type: 'text', value: route?.upstreamModelId || '', placeholder: model?.defaultUpstream ? `留空使用默认：${model.defaultUpstream}` : '留空使用默认', maxLength: 300, help: '留空时使用该接口协议的默认模型；填写后，该线路的所有请求都改用这个模型 ID。', span: 'full' }]),
+      { name: 'priority', label: '优先级', type: 'number', value: String(route?.priority || nextPriority), min: 1, max: 1000, step: 1, inputmode: 'numeric', required: true, help: '数字越小越优先；与已有线路相同时，原线路依次后移。' },
+      { name: 'adminEnabled', type: 'checkbox', label: '启用线路', checked: route ? route.adminEnabled : true, help: '关闭后，自动和固定选路都会跳过该线路。' },
+    ];
+  }
+
+  function validateImageRouteDialog(input) {
+    if (!String(input.credentialId || '').trim()) return '请选择渠道 / API Key。';
+    if (/[,，、;；\r\n]/.test(String(input.upstreamModelId || ''))) return '上游模型 ID 只能填写一个，不能包含逗号或换行。';
+    const priority = Number(input.priority);
+    if (!Number.isSafeInteger(priority) || priority < 1 || priority > 1000) return '优先级需要是 1～1000 的整数。';
+    return null;
+  }
+
+  async function addImageRoute(model, data) {
+    if (!model) return;
+    const routes = (data.items || []).filter(item => item.modelId === model.id);
+    const nextPriority = Math.min(1000, Math.max(0, ...routes.map(item => Number(item.priority) || 0)) + 1);
+    await showAdminDialog({ kicker: '图像线路', title: `新增线路 · ${model.label}`, description: '选择渠道 Key；需要换用其他上游模型时再填写上游模型 ID。', submit: '新增线路', busyLabel: '保存中…', fields: imageRouteDialogFields({ model, channels: data.channels, nextPriority }), validate: validateImageRouteDialog, onSubmit: async values => { const result = await api('/api/admin/image-routes', { method: 'POST', body: JSON.stringify({ modelId: model.id, credentialId: values.credentialId, upstreamModelId: String(values.upstreamModelId || '').trim(), priority: Number(values.priority), adminEnabled: values.adminEnabled }) }); toast(`线路已新增：${result.route.displayName}`); state.modelsTab = 'imageRoutes'; await loadModels({ refreshPricing: false }); } });
+  }
+
+  async function editImageRoute(route, data) {
+    if (!route) return;
+    const model = (data.models || []).find(item => item.id === route.modelId);
+    await showAdminDialog({ kicker: '图像线路', title: `编辑线路 · ${route.displayName}`, description: '保存后，之后提交的任务按新设置调用；已提交的任务不受影响。', submit: '保存', fields: imageRouteDialogFields({ route, model, channels: data.channels }), validate: validateImageRouteDialog, onSubmit: async values => { await api(`/api/admin/image-routes/${encodeURIComponent(route.id)}`, { method: 'PATCH', body: JSON.stringify({ credentialId: values.credentialId, ...(model?.fixedUpstream ? {} : { upstreamModelId: String(values.upstreamModelId || '').trim() }), priority: Number(values.priority), adminEnabled: values.adminEnabled, expectedVersion: route.version }) }); toast('线路已更新'); state.modelsTab = 'imageRoutes'; await loadModels({ refreshPricing: false }); } });
+  }
+
+  async function deleteImageRoute(route) {
+    if (!route) return;
+    await showAdminDialog({
+      kicker: '图像线路', title: `删除线路“${route.displayName}”？`,
+      html: '<p class="admin-dialog-confirmation is-danger">该线路将不再用于新任务。若当前固定使用此线路，会恢复为自动选择。渠道 Key 和历史记录会保留。</p>',
+      submit: '确认删除', busyLabel: '删除中…', danger: true, size: 'narrow',
+      onSubmit: async () => {
+        await api(`/api/admin/image-routes/${encodeURIComponent(route.id)}`, { method: 'DELETE', body: JSON.stringify({ expectedVersion: route.version }) });
+        toast('线路已删除');
+        state.modelsTab = 'imageRoutes';
+        await loadModels({ refreshPricing: false });
+      },
+    });
+  }
+
+  async function changeImageRoutePolicy(select) {
+    const modelId = select.dataset.imageRoutePolicy;
+    const previous = [...select.options].find(option => option.defaultSelected)?.value || '';
+    select.disabled = true;
+    try {
+      const result = await api('/api/admin/image-route-policy', { method: 'PATCH', body: JSON.stringify({ modelId, forcedRouteId: select.value, expectedVersion: Number(select.dataset.version) }) });
+      if (state.imageRouteData) {
+        const policies = (state.imageRouteData.policies || []).filter(policy => policy.modelId !== modelId);
+        state.imageRouteData = { ...state.imageRouteData, policies: [...policies, result.policy] };
+        renderImageRoutePanel(state.imageRouteData);
+        renderModelPanel(state.modelItems, state.routeData);
+      }
+      toast(select.value ? '已改为固定使用所选线路' : '已恢复自动选路');
+    } catch (error) { toastError(error); select.value = previous; select.disabled = false; }
+  }
+
   async function editModel(model) {
     if (!model) return;
     await showAdminDialog({

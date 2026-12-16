@@ -92,6 +92,7 @@ import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/s
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
 import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
+import { ensureDefaultImageRoutes, selectImageRoute } from './lib/image-routes.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
@@ -361,6 +362,7 @@ if (runtimeBootstrapEnabled) {
     const fallback = route.logicalModelId === VIDEO_MODEL_IDS.MINIMAX_H3_15S ? MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY[route.quality]?.amount : undefined;
     return fallback === undefined ? null : modelPrice(currentPricing(), route.logicalModelId, route.quality, fallback) / 10;
   } });
+  ensureDefaultImageRoutes();
   configureLedger({ llmRates, llmProtocol: llmConfig.protocol, llmModel: llmConfig.model });
   // Signing key for opaque list cursors. Derived from the session secret material
   // so it survives restarts without adding another env var to manage.
@@ -776,7 +778,7 @@ function configState() {
   const pricing = currentPricing();
   const videoCapabilities = publicVideoCapabilitiesWithControls();
   return {
-    imageGeneration: Boolean(process.env.DUOMI_API_KEY || process.env.TUZI_DEFAULT_API_KEY),
+    imageGeneration: availableImageModels().length > 0,
     imageModels: availableImageModels().map(model => ({ ...model, availability:'available', enabled:true })),
     music:{enabled:Boolean(process.env.DUOMI_API_KEY),models:musicModels},
     speech:{enabled:Boolean(process.env.MINIMAX_API_KEY),designEnabled:false,models:speechModels},
@@ -984,6 +986,31 @@ const { fetchJson, trackProviderSubmission, waitForProviderSubmissions, upstream
 const pollDuomiImage = (...args) => duomiProvider.pollImage(...args);
 const createImage = (...args) => duomiProvider.createImage(...args);
 const routedVideoPayload = routedProvider.payload;
+
+// Image tasks placed through an image route keep that channel's address and
+// key ID, so submission, polling and recovery all reach the same channel even
+// after an administrator changes the route. Tasks from before image routes
+// fall back to the providers configured from environment variables.
+const legacyImageProviders = { tuzi:tuziProvider, wj:wjImageProvider, duomi:duomiProvider };
+const routedImageProviders = new Map();
+function imageProviderFor(task) {
+  if (!task.imageRouteId) return legacyImageProviders[task.provider] || duomiProvider;
+  const apiKey = routeCredential(task.imageRouteCredentialId);
+  if (!apiKey) throw Object.assign(new Error('当前调用线路的 API Key 尚未配置'), { provider:task.provider, upstreamTerminal:true });
+  const baseUrl = String(task.imageRouteBaseUrl || '').replace(/\/+$/, '');
+  const cacheKey = `${task.imageRouteAdapter}\n${baseUrl}\n${apiKey}`;
+  let provider = routedImageProviders.get(cacheKey);
+  if (provider) return provider;
+  const common = { baseUrl, apiKey, ...providerTransport, sleep };
+  if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
+  else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
+  else if (task.imageRouteAdapter === 'duomi-image') provider = createDuomiProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, videoMaxPollDurationMs, buildVideoPayload, errorMessage });
+  else throw Object.assign(new Error('当前调用线路的接口协议不支持图片生成'), { provider:task.provider, upstreamTerminal:true });
+  // Replaced keys leave stale entries behind; a small cap keeps that bounded.
+  if (routedImageProviders.size >= 32) routedImageProviders.clear();
+  routedImageProviders.set(cacheKey, provider);
+  return provider;
+}
 
 const oaiVideoUrl = oaiProvider.videoUrl;
 const oaiTaskId = oaiProvider.taskId;
@@ -2465,7 +2492,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
             : {};
       hooks.deferPolling = deferPolling;
       const result = task.type === 'image'
-        ? await (task.provider === 'tuzi' ? tuziProvider : task.provider === 'wj' ? wjImageProvider : duomiProvider).createImage(task, refs, hooks)
+        ? await imageProviderFor(task).createImage(task, refs, hooks)
         : await createVideo(task, refs, hooks);
       if (result?.pending) return;
       if (!result.url) throw new Error('模型任务完成，但没有返回结果地址');
@@ -2510,7 +2537,7 @@ function resumeDuomiImageGeneration(userId, task, options = {}) {
     startPhase: 'duomi-image-recovery-running',
     finalPhase: 'duomi-image-recovery-final',
     useRetryForStart: true,
-    poll: ({ pollOnce }) => duomiProvider.pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId }),
+    poll: ({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId }),
     missingUrlMessage: '图片任务完成，但没有返回结果地址',
     logScope: 'image',
     logContext: () => ({ providerTaskId:task.providerTaskId }),
@@ -2522,7 +2549,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     startPhase:'tuzi-image-recovery-running',
     finalPhase:'tuzi-image-recovery-final',
     useRetryForStart:true,
-    poll:({ pollOnce }) => tuziProvider.pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce }),
+    poll:({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce }),
     missingUrlMessage:'图片任务完成，但没有返回结果地址',
     logScope:'image',
     logContext:() => ({ providerTaskId:task.providerTaskId }),
@@ -3094,6 +3121,7 @@ const promptPrecheck = { mode:() => promptPrecheckMode, scan:(prompt, { modelId 
 const promptPrecheckRoute = createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUser, promptPrecheck });
 const speech=createSpeechService({sql,currentPricing});
 const generationRoute = createGenerationRouteHandler({
+  selectImageRoute,
   videoUpscale,
   speech,
   bodyJson,
@@ -3418,7 +3446,7 @@ const agentRoute = createAgentRouteHandler({
   findGeneration,publicGeneration,findAsset,publicAsset,walletOf,
 });
 
-export const __test = { ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
+export const __test = { imageProviderFor, ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
 const server = http.createServer(async (req, res) => {
   let finishRequest;
   const requestWork = runtimeLifecycle.track(new Promise(resolve => { finishRequest = resolve; }));

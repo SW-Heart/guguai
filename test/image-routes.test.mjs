@@ -1,0 +1,142 @@
+import test, { after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
+import { createModelRoute, createModelRouteCredential, ensureDefaultModelRoutes, updateModelRouteCredential } from '../lib/model-routes.mjs';
+import {
+  checkImageChannel, createImageRoute, deleteImageRoute, ensureDefaultImageRoutes, imageRouteTaskFields, listImageChannels,
+  listImageRoutes, selectImageRoute, updateImageRoute, updateImageRoutePolicy,
+} from '../lib/image-routes.mjs';
+import { isImageModelAvailable } from '../lib/model-controls.mjs';
+import { createWjImageProvider } from '../providers/wj-image.mjs';
+
+const saved = Object.fromEntries(['TUZI_DEFAULT_API_KEY', 'WJ_IMAGE_KEY', 'DUOMI_API_KEY', 'MODEL_ROUTE_CREDENTIAL_SECRET'].map(name => [name, process.env[name]]));
+after(() => {
+  for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  closeDatabase({ checkpoint: false });
+});
+
+beforeEach(() => {
+  resetForTests();
+  openDatabase({ file: ':memory:' });
+  process.env.TUZI_DEFAULT_API_KEY = 'tuzi-test';
+  process.env.WJ_IMAGE_KEY = 'wj-test';
+  process.env.DUOMI_API_KEY = 'duomi-test';
+  process.env.MODEL_ROUTE_CREDENTIAL_SECRET = 'image-route-test-secret';
+  ensureDefaultModelRoutes();
+  ensureDefaultImageRoutes();
+});
+
+test('seeded image routes keep every model on the channel it used before', () => {
+  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'duomi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  for (const [modelId, provider] of Object.entries(expected)) {
+    const route = selectImageRoute(modelId);
+    assert.equal(route.provider, provider, modelId);
+    assert.equal(route.upstreamModelId, '');
+    const fields = imageRouteTaskFields(route);
+    assert.equal(fields.provider, provider);
+    assert.equal(fields.imageUpstreamModelId, undefined);
+  }
+  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'tuzi-image', 'wj-image']);
+  // Seeding twice does not duplicate anything.
+  ensureDefaultImageRoutes();
+  assert.equal(listImageRoutes().length, Object.keys(expected).length);
+});
+
+test('a model without a configured key is hidden, and a new channel key brings it back', () => {
+  delete process.env.WJ_IMAGE_KEY;
+  assert.equal(selectImageRoute('gpt-image-2.6'), null);
+  assert.equal(isImageModelAvailable('gpt-image-2.6'), false);
+  const credential = createModelRouteCredential({ channelName: 'WJ2', label: '图像备用', provider: 'wj', adapterType: 'wj-image', baseUrl: 'https://wj2.example.com', apiKey: 'wj2-key' }, {});
+  const route = createImageRoute({ modelId: 'gpt-image-2.6', credentialId: credential.id, upstreamModelId: 'gpt-image-2.6-alt', priority: 1 }, {});
+  assert.equal(route.priority, 1);
+  assert.equal(listImageRoutes().find(item => item.id === 'img-gpt-image-2-6-default').priority, 2);
+  const selected = selectImageRoute('gpt-image-2.6');
+  assert.equal(selected.id, route.id);
+  assert.deepEqual(imageRouteTaskFields(selected), {
+    provider: 'wj', imageRouteId: route.id, imageRouteVersion: selected.version, imageRouteAdapter: 'wj-image',
+    imageRouteBaseUrl: 'https://wj2.example.com', imageRouteCredentialId: credential.id, imageUpstreamModelId: 'gpt-image-2.6-alt',
+  });
+  assert.equal(isImageModelAvailable('gpt-image-2.6'), true);
+  updateModelRouteCredential(credential.id, { enabled: false }, {});
+  assert.equal(selectImageRoute('gpt-image-2.6'), null);
+});
+
+test('routes only accept channels whose protocol can draw the model', () => {
+  assert.throws(() => createImageRoute({ modelId: 'gpt-image-2.6', credentialId: 'tuzi-image', priority: 2 }, {}), /不能调用 GPT Image 2.6/);
+  assert.throws(() => createImageRoute({ modelId: 'gpt-image-2.6', credentialId: 'wj-tjwd', priority: 2 }, {}), /不能调用/);
+  assert.throws(() => createImageRoute({ modelId: 'midjourney', credentialId: 'duomi-image', upstreamModelId: 'mj', priority: 2 }, {}), /不需要填写上游模型 ID/);
+  assert.throws(() => createImageRoute({ modelId: 'seedream-5.0', credentialId: 'tuzi-image', upstreamModelId: 'a,b', priority: 2 }, {}), /只能填写一个/);
+  assert.throws(() => createImageRoute({ modelId: 'seedream-5.0', credentialId: 'tuzi-image', priority: 2 }, {}), /相同的上游模型/);
+  assert.throws(() => createImageRoute({ modelId: 'unknown-model', credentialId: 'tuzi-image', priority: 1 }, {}), /不支持配置调用线路/);
+  // Video routes refuse image channel keys.
+  assert.throws(() => createModelRoute({ logicalModelId: 'seedance-2.0', quality: '720p', credentialId: 'tuzi-image', upstreamModelId: 'x', priority: 1, costYuan: 1, salePriceYuan: 1 }, {}), /只能用于图像模型/);
+});
+
+test('a fixed route wins while usable; disabling or deleting it falls back to priority order', () => {
+  const second = createImageRoute({ modelId: 'seedream-5.5', credentialId: 'tuzi-image', upstreamModelId: 'doubao-seedream-5-5-alt', priority: 2 }, {});
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-default');
+  const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get();
+  updateImageRoutePolicy('seedream-5.5', second.id, { expectedVersion: policy.version });
+  assert.equal(selectImageRoute('seedream-5.5').id, second.id);
+  assert.throws(() => updateImageRoutePolicy('seedream-5.0', second.id, {}), /不属于当前模型/);
+  const disabled = updateImageRoute(second.id, { adminEnabled: false }, { expectedVersion: second.version });
+  assert.equal(disabled.status, 'disabled');
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-default');
+  assert.throws(() => deleteImageRoute(second.id, { expectedVersion: second.version }), /已被其他管理员修改/);
+  deleteImageRoute(second.id, { expectedVersion: disabled.version });
+  assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);
+});
+
+test('a deleted default route is not re-created at startup', () => {
+  const route = listImageRoutes().find(item => item.id === 'img-midjourney-default');
+  deleteImageRoute(route.id, { expectedVersion: route.version });
+  ensureDefaultImageRoutes();
+  assert.equal(selectImageRoute('midjourney'), null);
+});
+
+test('an unseeded database serves images through the built-in defaults', () => {
+  resetForTests();
+  openDatabase({ file: ':memory:' });
+  assert.equal(selectImageRoute('gpt-image-2.5').provider, 'tuzi');
+  assert.equal(isImageModelAvailable('gpt-image-2.6', { WJ_IMAGE_KEY: 'x' }), true);
+  assert.equal(isImageModelAvailable('gpt-image-2.6', { TUZI_DEFAULT_API_KEY: 'x' }), false);
+});
+
+test('the WJ adapter sends the route upstream model instead of the built-in one', async () => {
+  const bodies = [];
+  const provider = createWjImageProvider({
+    baseUrl: 'https://wj.example.com', apiKey: 'k', sleep: async () => {}, upstreamRequestErrorDetail: String,
+    trackProviderSubmission: promise => promise,
+    fetchJson: async (url, options) => { bodies.push(JSON.parse(options.body)); return { data: [{ url: 'https://img.example.com/a.png' }] }; },
+  });
+  await provider.createImage({ prompt: 'cat', size: '1:1', quality: '1k', imageUpstreamModelId: 'custom-model' }, []);
+  await provider.createImage({ prompt: 'cat', size: '1:1', quality: '1k' }, []);
+  assert.equal(bodies[0].model, 'custom-model');
+  assert.equal(bodies[1].model, 'gpt-image-2.6-flare新');
+});
+
+test('channel check probes OpenAI-style image channels and reports a rejected key', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => { calls.push([url, options.headers.Authorization]); return { ok: false, status: 401 }; };
+  assert.deepEqual(await checkImageChannel('wj-image', { fetchImpl }), { ok: false, message: 'API Key 无效或没有权限' });
+  assert.match(calls[0][0], /\/v1\/models$/);
+  assert.equal(calls[0][1], 'Bearer wj-test');
+  assert.deepEqual(await checkImageChannel('duomi-image', { fetchImpl }), { ok: true, message: 'Key 已配置' });
+  assert.equal(calls.length, 1);
+});
+
+test('image tasks reach the provider of their own channel, and old tasks keep the fixed providers', async () => {
+  const { __test } = await import('../server.mjs');
+  const routed = { provider: 'wj', imageRouteId: 'r1', imageRouteAdapter: 'wj-image', imageRouteBaseUrl: 'https://a.example.com', imageRouteCredentialId: 'wj-image' };
+  const first = __test.imageProviderFor(routed);
+  assert.equal(typeof first.createImage, 'function');
+  assert.equal(__test.imageProviderFor({ ...routed }), first, 'same channel reuses one adapter');
+  assert.notEqual(__test.imageProviderFor({ ...routed, imageRouteBaseUrl: 'https://b.example.com' }), first);
+  assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'tuzi', imageRouteAdapter: 'tuzi-image', imageRouteCredentialId: 'tuzi-image' }).pollImage, 'function');
+  assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'duomi', imageRouteAdapter: 'duomi-image', imageRouteCredentialId: 'duomi-image' }).pollImage, 'function');
+  assert.throws(() => __test.imageProviderFor({ ...routed, imageRouteAdapter: 'wj-video' }), /不支持图片生成/);
+  delete process.env.WJ_IMAGE_KEY;
+  assert.throws(() => __test.imageProviderFor(routed), /API Key 尚未配置/);
+  assert.equal(typeof __test.imageProviderFor({ provider: 'tuzi' }).pollImage, 'function');
+});

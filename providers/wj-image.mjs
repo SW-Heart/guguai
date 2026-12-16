@@ -19,7 +19,7 @@ export function createWjImageProvider({
   async function createImage(task, refs = []) {
     const size = gptImage26RequestSize(task.size || '1:1', task.quality || '1k', refs.length > 0);
     if (!size) throw Object.assign(new Error('GPT Image 2.6 不支持该画面比例或清晰度'), { provider:'wj', upstreamTerminal:true });
-    const upstreamModel = gptImage26UpstreamModel(refs.length > 0);
+    const upstreamModel = task.imageUpstreamModelId || gptImage26UpstreamModel(refs.length > 0);
     const payload = {
       model:upstreamModel, prompt:task.prompt, size, n:1, response_format:'url',
       ...(refs.length ? { images:refs.slice(0, 16).map(url => ({ image_url:url })) } : {}),

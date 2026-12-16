@@ -82,7 +82,7 @@ export function createTuziProvider({
     if (isSeedream && !size) throw new Error(`不支持的 ${seedream.label} 图片尺寸`);
     const form = isSeedream ? null : new FormData();
     if (form) {
-      form.append('model', task.model || 'gpt-image-2.5');
+      form.append('model', task.imageUpstreamModelId || task.model || 'gpt-image-2.5');
       form.append('prompt', task.prompt);
       if (task.size) form.append('size', task.size);
       for (const reference of refs) form.append('input_reference', reference);
@@ -99,7 +99,7 @@ export function createTuziProvider({
           created = await fetchJson(`${baseUrl}${isSeedream ? '/v1/images/generations' : '/v1/videos'}`, {
             method:'POST',
             headers:{ Authorization:authorization(), ...(isSeedream ? { 'Content-Type':'application/json' } : {}) },
-            body:isSeedream ? JSON.stringify({ model:seedream.upstreamModelId, prompt:task.prompt, size, response_format:'url', watermark:false, ...(refs.length ? { image:refs.length === 1 ? refs[0] : refs } : {}) }) : form,
+            body:isSeedream ? JSON.stringify({ model:task.imageUpstreamModelId || seedream.upstreamModelId, prompt:task.prompt, size, response_format:'url', watermark:false, ...(refs.length ? { image:refs.length === 1 ? refs[0] : refs } : {}) }) : form,
             signal,
           });
           break;

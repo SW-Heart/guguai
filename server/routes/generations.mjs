@@ -3,6 +3,7 @@ import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gp
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
 import { modelRouteCharge } from '../../lib/model-routes.mjs';
+import { imageRouteTaskFields } from '../../lib/image-routes.mjs';
 import { modelPrice, videoBillingUnit } from '../../lib/pricing.mjs';
 import { nanoBananaModel } from '../../lib/nano-banana.mjs';
 import { discountedSnapshot, discountEntryFields, discountRate } from '../../lib/user-discounts.mjs';
@@ -35,6 +36,9 @@ export function createGenerationRouteHandler({
   assertReferenceCountsWithinLimits,
   selectModelRoute,
   selectAndClaimModelRoute = selectModelRoute,
+  // Picks the channel for a new image; without it each image model keeps its
+  // fixed provider, as before image routes existed.
+  selectImageRoute = null,
   publicRoutePriceVersion,
   currentPricing,
   pricingSnapshot,
@@ -474,9 +478,12 @@ export function createGenerationRouteHandler({
     // preview only looks.
     const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, referenceCounts }) : null;
     if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
-    const provider = type === 'image' ? (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi') : routeSelection?.provider || videoRequest.provider;
+    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId) : null;
+    if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
+    const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
+    const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;
     if (type === 'video' && stagedImages && !r2ReferencePublicBaseUrl) return sendJson(res, 503, { error:'图生视频参考图片暂时不可用，请稍后重试或联系支持' }), true;
-    if (!routeSelection && !providerReady(provider, type, videoRequest)) return sendJson(res, 503, { error:type === 'image' ? '图片生成服务尚未配置' : '视频生成服务尚未配置' }), true;
+    if (!routeSelection && !imageRoute && !providerReady(provider, type, videoRequest)) return sendJson(res, 503, { error:type === 'image' ? '图片生成服务尚未配置' : '视频生成服务尚未配置' }), true;
     const pricing = currentPricing();
     let pricingForTask = type === 'video' && videoRequest.pricing?.unit === 'second'
       ? { ...pricing, videoPerSecondMicro:creditsToMicro(videoRequest.pricing.amount) }
@@ -538,6 +545,7 @@ export function createGenerationRouteHandler({
           midjourneyPrimaryId:outputIds[0],
         } : {}),
         ...(type === 'video' ? { referenceImageCount:referenceCounts.image, videoModelId:videoRequest.modelId, generationType:videoRequest.generationType, videoProfile:videoRequest.profileKey, maxReferenceImages:videoRequest.maxImages, referenceLimits:routeSelection ? { image:routeSelection.capabilities.image, video:routeSelection.capabilities.video, audio:routeSelection.capabilities.audio, total:routeSelection.capabilities.image + routeSelection.capabilities.video + routeSelection.capabilities.audio } : videoRequest.referenceLimits, dramaProjectId, dramaShotId } : {}),
+        ...(imageRouteFields || {}),
         ...(routeSelection ? { routeId:routeSelection.id, routeVersion:routeSelection.version, routePriority:routeSelection.priority, routeDisplayName:routeSelection.displayName, routeAdapter:routeSelection.adapterType, routeBaseUrl:routeSelection.baseUrl, routeCredentialId:routeSelection.credentialId, routeTextPlaceholderImage:routeSelection.textPlaceholderImage } : {}),
         ...(generationRequestId ? { requestId:generationRequestId } : {}), ...(requestFingerprint ? { requestFingerprint } : {}), ...(quantity > 1 ? { batchId:generationRequestId || batchId, batchIndex:index + 1, batchSize:quantity } : {}),
         creditCost:isIncludedOutput ? 0 : pricingSnapshotValue.total,
