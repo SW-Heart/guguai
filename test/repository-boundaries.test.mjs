@@ -62,7 +62,7 @@ test('account repository exposes a direct factory while the legacy store keeps i
   for (const name of [
     'findUserById', 'findUserByUsername', 'findUserByLogin', 'findUserByPhoneNumber', 'loginNameTaken', 'usernameTaken',
     'insertUser', 'createSmsUser', 'updateUserProfile', 'inviteUsed', 'burnInviteCode', 'registerUser',
-    'createSessionRecord', 'userForSession', 'deleteSession', 'purgeExpiredSessions',
+    'createSessionRecord', 'userForSession', 'renewSession', 'deleteSession', 'purgeExpiredSessions',
   ]) assert.equal(typeof store[name], 'function', `${name} should remain exported from lib/store.mjs`);
 });
 

@@ -195,7 +195,13 @@ export function createAccountRepository({ sql, tx, parseUserRow } = {}) {
       return null;
     }
     touchLastActive(row, nowIso);
-    return { ...parseUserRow(row), sessionScope: row.scope, csrfTokenHash: row.csrfTokenHash };
+    return { ...parseUserRow(row), sessionScope: row.scope, csrfTokenHash: row.csrfTokenHash, sessionExpiresAt: row.expiresAt };
+  }
+
+  // Pushes a live login's expiry forward so people who keep using the app stay signed in.
+  function renewSession(tokenHash, expiresAt, nowIso) {
+    return sql("UPDATE sessions SET expires_at = :expiresAt WHERE token_hash = :tokenHash AND scope = 'user' AND expires_at > :now AND expires_at < :expiresAt")
+      .run({ tokenHash, expiresAt, now: nowIso }).changes > 0;
   }
 
   // A remembered login counts as activity; throttled so each request does not write.
@@ -225,6 +231,7 @@ export function createAccountRepository({ sql, tx, parseUserRow } = {}) {
     registerUser,
     createSessionRecord,
     userForSession,
+    renewSession,
     deleteSession,
     purgeExpiredSessions,
   };

@@ -188,7 +188,7 @@ export function createAuthRouteHandler({
       return true;
     }
     if (url.pathname === '/api/auth/me' && req.method === 'GET') {
-      const user = currentUser(req);
+      const user = currentUser(req, res);
       sendJson(res, user ? 200 : 401, user ? { user:publicUser(user) } : { error:'未登录' });
       return true;
     }
