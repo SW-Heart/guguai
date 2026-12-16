@@ -14,7 +14,7 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=674', '/styles.css?v=453']],
+    ['index.html', ['/app.js?v=675', '/styles.css?v=453']],
     ['app.js', ['./drama-studio.js?v=341', './features/agent/workspace.js?v=206']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=230']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=230']],
@@ -34,7 +34,7 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=674'],
+    ['index.html', '/app.js?v=675'],
     ['index.html', '/styles.css?v=453'],
     ['app.js', './drama-studio.js?v=341'],
     ['app.js', './features/agent/workspace.js?v=206'],
@@ -74,7 +74,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=674'],
+    ['index.html', '/app.js?v=675'],
     ['app.js', './drama-studio.js?v=341'],
     ['app.js', './features/agent/workspace.js?v=206'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=230'],
@@ -89,7 +89,7 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=674', '/styles.css?v=453'],
+    ['index.html', '/app.js?v=675', '/styles.css?v=453'],
     ['app.js', './features/credits/presentation.js?v=10', './features/agent/workspace.js?v=206', './drama-studio.js?v=341', './features/assistant/workspace.js?v=22'],
     ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=230', '../drama/director-actions.js?v=25'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],

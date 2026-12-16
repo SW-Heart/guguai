@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { officialPriceDiscount, requestPricePerSecond } from '../public/state/official-model-prices.js';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from '../public/state/official-model-prices.js';
 
 const row = (quality, yuan, unit = 'second') => ({ quality, yuan, unit, credits:yuan * 10, label:'Seedance' });
 test('discounts compare the selected resolution and map special offers to the same model', () => {
@@ -66,7 +66,7 @@ test('unknown, incomparable, invalid and non-discounted prices have no badge', (
 
 const app = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 test('cards initialize on the cheapest tier and carry independent discount values for each tier', () => {
-  const context = vm.createContext({ officialPriceDiscount, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
+  const context = vm.createContext({ officialPriceDiscount, priceComparisonRow, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
   vm.runInContext(app.slice(app.indexOf('const priceUnitLabels ='), app.indexOf('function renderModelPrices(')), context);
   const html = context.modelPriceCard('seedance-2.0', [row('720p', 0.5), row('480p', 0.4)], 'video');
   assert.match(html, /class="price-model-discount"[^>]*>8.7折/);
@@ -100,7 +100,7 @@ test('tier clicks update and hide the badge along with the displayed price', () 
 });
 
 test('Wan cards display their discount at the top right and include discounts for resolution changes', () => {
-  const context = vm.createContext({ officialPriceDiscount, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
+  const context = vm.createContext({ officialPriceDiscount, priceComparisonRow, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
   vm.runInContext(app.slice(app.indexOf('const priceUnitLabels ='), app.indexOf('function renderModelPrices(')), context);
   for (const modelId of ['wan-3.0', 'wan-3.0-value']) {
     const rows = [row('480p', .15), row('720p', .12), row('1080p', .36)].map(item => ({ ...item, label:'Wan 3.0' }));
@@ -123,9 +123,9 @@ test('Kling 4.0 compares 720p and 1080p against its converted official list pric
 
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /\/app\.js\?v=674/);
+  assert.match(html, /\/app\.js\?v=675/);
   assert.match(html, /\/styles\.css\?v=453/);
-  assert.match(app, /official-model-prices\.js\?v=14'/);
+  assert.match(app, /official-model-prices\.js\?v=15'/);
 });
 
 test('per-request video prices compare per second over the longest available length', () => {
@@ -139,7 +139,7 @@ test('per-request video prices compare per second over the longest available len
 });
 
 test('per-request video cards show the per-second equivalent and its discount', () => {
-  const context = vm.createContext({ officialPriceDiscount, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
+  const context = vm.createContext({ officialPriceDiscount, priceComparisonRow, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
   vm.runInContext(app.slice(app.indexOf('const priceUnitLabels ='), app.indexOf('function renderModelPrices(')), context);
   const fromRoute = context.modelPriceCard('minimax-h3-15s', [{ ...row('480p', 1.5, 'request'), maxDuration:15 }], 'video');
   assert.match(fromRoute, /class="price-model-discount"[^>]*>3.1折/);
@@ -165,4 +165,18 @@ test('price catalog places music after images and hides speech even when it is t
   assert.doesNotMatch(body.innerHTML, /语音模型|speech-2/);
   context.renderModelPrices([speech]);
   assert.match(body.innerHTML, /暂时没有可用的模型价格/);
+});
+
+test('HappyWan cards compare with Wan 3.0 list prices and HappyWan 特价 is compared over 45 seconds', () => {
+  assert.equal(officialPriceDiscount('happywan', row('720p', .30)).label, '5折');
+  assert.match(officialPriceDiscount('happywan', row('1080p', .60)).detail, /Wan 3.0（北京）.*¥1\.20\/秒/);
+  const value = officialPriceDiscount('happywan-value', { ...row('480p', 4.5, 'request'), maxDuration:15 });
+  assert.equal(value.label, '3.4折');
+  assert.match(value.detail, /每次 ¥4\.50，按最长 45 秒折算约 ¥0\.10\/秒。$/);
+  const context = vm.createContext({ officialPriceDiscount, priceComparisonRow, requestPricePerSecond, esc:String, creditText:String, modelIcon:() => '' });
+  vm.runInContext(app.slice(app.indexOf('const priceUnitLabels ='), app.indexOf('function renderModelPrices(')), context);
+  const html = context.modelPriceCard('happywan-value', [{ ...row('480p', 4.5, 'request'), maxDuration:15, label:'HappyWan 特价' }, { ...row('720p', 9, 'request'), maxDuration:15, label:'HappyWan 特价' }], 'video');
+  assert.match(html, /class="price-model-discount"[^>]*>3.4折<\/span><\/header>/);
+  assert.match(html, /≈¥0\.10\/s/);
+  assert.match(html, /data-discount="3.4折"/);
 });

@@ -40,6 +40,14 @@ const suppliedPrices = Object.freeze({
   'midjourney': { unit:'request', prices:{ '标准':0.32 }, label:'Midjourney' },
 });
 
+// HappyWan 特价 is sold per request and compared over 45 seconds, as agreed
+// with the user on 2026-12-15, whatever lengths its routes currently list.
+const requestComparisonSeconds = Object.freeze({ 'happywan-value':45 });
+export function priceComparisonRow(modelId, row) {
+  const seconds = requestComparisonSeconds[modelId];
+  return seconds && row?.unit === 'request' ? { ...row, maxDuration:seconds } : row;
+}
+
 // A video sold per request is compared per second over the longest length the
 // model currently offers, which is the best value a buyer can get from one request.
 export function requestPricePerSecond(row) {
@@ -49,10 +57,12 @@ export function requestPricePerSecond(row) {
   return yuan / seconds;
 }
 
-export function officialPriceDiscount(modelId, row) {
+export function officialPriceDiscount(modelId, sourceRow) {
+  const row = priceComparisonRow(modelId, sourceRow);
   const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
-  const reference = baseModel === 'wan-3.0' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : suppliedPrices[baseModel];
+  // HappyWan has no tariff of its own; it is compared with Wan 3.0's list price.
+  const reference = baseModel === 'wan-3.0' || baseModel === 'happywan' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : suppliedPrices[baseModel];
   const officialYuan = reference ? reference.prices[quality] : seedancePrices[baseModel]?.[quality];
   const unit = reference?.unit || 'second';
   const perSecond = unit === 'second' ? requestPricePerSecond(row) : null;

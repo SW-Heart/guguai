@@ -3,7 +3,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=20'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, requestPricePerSecond } from './state/official-model-prices.js?v=14';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=15';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -5317,7 +5317,7 @@ function priceUnitText(row) {
 }
 function modelPriceCard(modelId, rows, kind, maxSeconds = 0) {
   const label = rows[0]?.label || modelId;
-  const tiers = rows.map(row => kind === 'video' && row.unit === 'request' && !(Number(row.maxDuration) > 0) && maxSeconds > 0 ? { ...row, maxDuration:maxSeconds } : row).sort((a, b) => priceQualityWeight(a.quality) - priceQualityWeight(b.quality));
+  const tiers = rows.map(row => priceComparisonRow(modelId, kind === 'video' && row.unit === 'request' && !(Number(row.maxDuration) > 0) && maxSeconds > 0 ? { ...row, maxDuration:maxSeconds } : row)).sort((a, b) => priceQualityWeight(a.quality) - priceQualityWeight(b.quality));
   const active = tiers.reduce((cheapest, item) => (Number(item.yuan) < Number(cheapest.yuan) ? item : cheapest), tiers[0]);
   const discount = officialPriceDiscount(modelId, active);
   const meta = kind === 'music' ? '音乐生成 · 按首计费' : kind === 'image' ? '图像生成 · 按次计费' : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
