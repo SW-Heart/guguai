@@ -1,9 +1,9 @@
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=4';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=20';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=21';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=15';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=16';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -2328,8 +2328,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=206');
-const importDramaStudio = () => import('./drama-studio.js?v=341');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=207');
+const importDramaStudio = () => import('./drama-studio.js?v=342');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4051,6 +4051,11 @@ function referenceCapabilityText(limits=referenceLimits()) {
   const parts = [['image', '图片'], ['video', '视频'], ['audio', '音频']].filter(([kind]) => Number(limits[kind] || 0) > 0).map(([kind, label]) => `${label} ${limits[kind]} 个`);
   return parts.length ? `可选择 ${parts.join('、')}，共 ${limits.total} 项` : '暂时无法添加参考素材';
 }
+// Models that take frames but no reference elements show the frame slots even
+// before an image is chosen, so a first frame can be added from the start.
+function videoShowsFrameSlots(mode=videoGenerationParameters().mode) {
+  return mode === 'FIRST&LAST' || (supportsVideoFirstLast() && !supportsVideoMode('REFERENCE'));
+}
 function renderVideoGenerationMode() {
   const toggle = $('#videoModeToggle');
   const label = $('#videoReferenceLabel');
@@ -4060,9 +4065,10 @@ function renderVideoGenerationMode() {
   const dualModeModel = supportsVideoMode('REFERENCE') && supportsVideoFirstLast();
   const { mode } = videoGenerationParameters();
   const firstLast = mode === 'FIRST&LAST';
+  const frameSlots = videoShowsFrameSlots(mode);
   label.classList.remove('hidden');
-  label.textContent = firstLast ? '首尾帧' : '参考素材';
-  if (hint) hint.textContent = firstLast ? '上传两张图分别代表控制视频的首尾画面' : referenceCapabilityText(limits);
+  label.textContent = frameSlots ? '首尾帧' : '参考素材';
+  if (hint) hint.textContent = frameSlots ? '可只上传首帧，也可同时上传首帧和尾帧' : referenceCapabilityText(limits);
   toggle.classList.toggle('hidden', !dualModeModel);
   if (!dualModeModel) {
     toggle.onclick = null;
@@ -4110,7 +4116,7 @@ function renderReferences() {
   const videoReferences = $('#videoReferences');
   videoReferenceHead?.classList.remove('hidden');
   videoReferences?.classList.remove('hidden');
-  if (mode === 'FIRST&LAST') {
+  if (videoShowsFrameSlots(mode)) {
     if (videoReferences) renderVideoFrameSlots();
   } else if (videoReferences) {
     const selected = state.refs.video.map(id => referenceFileById(id)).filter(Boolean);
@@ -4886,7 +4892,7 @@ async function submitGeneration(type, form, payload, preparation) {
   // The click is the whole submission: the form is free again right away and
   // references, pricing and the request continue behind the progress card.
   preparation.release();
-  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
+  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
   let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
@@ -5256,7 +5262,7 @@ function updateVideoCost() {
   const sequence = ++videoQuoteSequence;
   const input = currentVideoQuoteInput();
   if (!input) { state.modelQuote = null; cost.textContent = '—'; return; }
-  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
+  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
   if (routed) {
     const signature = JSON.stringify(input);
     if (state.modelQuote?.signature === signature) { cost.textContent = creditText(state.modelQuote.credits); return; }

@@ -178,7 +178,7 @@ export function createGenerationRouteHandler({
     const quotedReferenceCounts = referenceAssetIds.length ? referenceAssetCounts(user.id, referenceAssetIds, scope) : suppliedReferenceCounts;
     assertReferenceCountsWithinLimits(quotedReferenceCounts, request.referenceLimits);
     const route = request.provider === 'route'
-      ? selectModelRoute({ logicalModelId:request.modelId, availableOnly:true, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, referenceCounts:quotedReferenceCounts })
+      ? selectModelRoute({ logicalModelId:request.modelId, availableOnly:true, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, generationType:request.generationType, referenceCounts:quotedReferenceCounts })
       : null;
     if (request.provider === 'route' && !route) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     if (route) {
@@ -476,7 +476,7 @@ export function createGenerationRouteHandler({
     }
     // A real submission may take a paused channel's single trial; a price
     // preview only looks.
-    const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, referenceCounts }) : null;
+    const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, generationType:videoRequest.generationType, referenceCounts }) : null;
     if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;

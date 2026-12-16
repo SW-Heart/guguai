@@ -1,6 +1,6 @@
 import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=4';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
-import { modelLogoUrl } from '../../components/model-logo.js?v=20';
+import { modelLogoUrl } from '../../components/model-logo.js?v=21';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=10';
 import { replaceAssetMentions } from '../../video-prompt.js?v=6';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];

@@ -59,7 +59,7 @@ export function requestPricePerSecond(row) {
 
 export function officialPriceDiscount(modelId, sourceRow) {
   const row = priceComparisonRow(modelId, sourceRow);
-  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
+  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'kling-4.5-value':'kling-4.5', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
   // HappyWan has no tariff of its own; it is compared with Wan 3.0's list price.
   const reference = baseModel === 'wan-3.0' || baseModel === 'happywan' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : suppliedPrices[baseModel];

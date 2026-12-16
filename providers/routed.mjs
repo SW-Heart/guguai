@@ -59,6 +59,21 @@ export function createRoutedProvider({
     const videos = groups.videos?.slice(0, limits.video || 0) || [];
     const audios = groups.audios?.slice(0, limits.audio || 0) || [];
     const model = minimaxH3SubmitModel(task, task.model, images.some(Boolean));
+    const firstLast = String(task.generationType || '').toUpperCase() === 'FIRST&LAST';
+    if (firstLast && task.routeAdapter !== 'yk-video') throw Object.assign(new Error('当前线路不支持首帧或首尾帧生成，请稍后重试'), { upstreamTerminal: true });
+    // YK takes one image as the first frame, or two as the first and the last
+    // frame in that order; these modes carry no videos or audio.
+    if (firstLast) {
+      const frames = images.slice(0, 2);
+      if (!frames.length) throw Object.assign(new Error('请添加首帧图片'), { upstreamTerminal: true });
+      return {
+        model, prompt: task.prompt, duration: Number(task.duration),
+        resolution: task.quality, ratio: task.aspectRatio,
+        sound: true,
+        generation_mode: frames.length === 2 ? 'first_last_frame' : 'first_frame',
+        media: frames.map((url, index) => ({ type: 'image', label: `图片${index + 1}`, url })),
+      };
+    }
     if (task.routeAdapter === 'yk-video') return {
       model, prompt: task.prompt, duration: Number(task.duration),
       resolution: task.quality, ratio: task.aspectRatio,

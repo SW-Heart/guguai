@@ -1,7 +1,7 @@
 const files = Object.freeze({
   'suno-v6.1': 'suno', 'suno-v6.1-wild': 'suno',
   'wan-3.0': 'qwen-color', 'wan-3.0-value': 'qwen-color', 'happywan': 'qwen-color', 'happywan-value': 'qwen-color',
-  'kling-4.0': 'kling-color',
+  'kling-4.0': 'kling-color', 'kling-4.5': 'kling-color', 'kling-4.5-value': 'kling-color',
   'magi-2': 'sandai', 'magi-2-value': 'sandai',
   'seedream-5.0': 'bytedance-color', 'seedream-5.5': 'bytedance-color',
   'nano-banana-2.1': 'gemini-color', 'nano-banana-3': 'gemini-color',

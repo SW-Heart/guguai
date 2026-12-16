@@ -29,6 +29,7 @@ export function createGenerationAdminControl(deps) {
       quality: task.quality,
       duration: task.duration,
       aspectRatio: task.aspectRatio,
+      generationType: task.generationType,
       referenceCounts: deps.referenceCounts(userId, task),
       excludeRouteId: task.routeId,
     };
