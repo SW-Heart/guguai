@@ -63,6 +63,8 @@ export async function advanceMusicJob(task, { provider, second, save, deliver, n
       output.providerTaskId = id;
       output.musicClipId = result.clipId;
       if (result.coverUrl) output.musicCoverUrl = result.coverUrl;
+      // Kept on the record for admin troubleshooting only; publicGeneration is allow-listed.
+      if (result.audioUrl) output.musicSourceUrl = result.audioUrl;
       output.title = result.title || task.title || '原创音乐';
       output.status = 'completed';
       output.finishedAt = new Date(now()).toISOString();

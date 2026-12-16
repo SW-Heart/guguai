@@ -82,7 +82,7 @@ export function createSunoProvider({
     if (!format) throw new Error('音乐文件无法播放');
     const clipId = row.clip_id || row.id;
     return { data:buffer, mimeType, format, title:String(row.title || '').slice(0, 80), clipId,
-      coverUrl:sunoCoverUrl(row.image_url || row.image_large_url, clipId) };
+      coverUrl:sunoCoverUrl(row.image_url || row.image_large_url, clipId), audioUrl:row.audio_url };
   }
   return { submit, poll };
 }

@@ -110,6 +110,7 @@ test('Duomi submits once with raw authentication and retrieves only finished aud
   const result = await provider.poll('c');
   assert.equal(result.format,'mp3');
   assert.equal(result.coverUrl,'https://cdn2.suno.ai/image_sample.jpeg');
+  assert.equal(result.audioUrl,'https://example.org/a');
   state='error';
   assert.deepEqual(await provider.poll('c'),{failed:true});
 });
@@ -157,14 +158,15 @@ test('Suno clips have individual charges, survive restart, deliver scoped audio,
     const read=id=>findGeneration(user.id,id,scope);
     const [leader,child]=data.tasks.map(t=>t.id);
     let count=0;
-    const provider={submit:async()=>{count++;return ['private-a','private-b'];},poll:async id=>({data:wave(),mimeType:'audio/wav',format:'wav',clipId:id,title:'归途',coverUrl:'https://cdn2.suno.ai/image_'+id.at(-1)+'.jpeg'})};
+    const provider={submit:async()=>{count++;return ['private-a','private-b'];},poll:async id=>({data:wave(),mimeType:'audio/wav',format:'wav',clipId:id,title:'归途',coverUrl:'https://cdn2.suno.ai/image_'+id.at(-1)+'.jpeg',audioUrl:'https://cdn1.suno.ai/'+id+'.mp3'})};
     await __test.runMusicGeneration(user.id,read(leader),provider);
     const restored=read(leader);
     await __test.runMusicGeneration(user.id,restored,provider);
     assert.equal(count,1);
     for(const task of [restored,read(child)]){
       assert.equal(task.status,'completed');
-      assert.doesNotMatch(JSON.stringify(__test.publicGeneration(task)),/private-|providerTaskId/);
+      assert.equal(task.musicSourceUrl,'https://cdn1.suno.ai/'+task.musicClipId+'.mp3');
+      assert.doesNotMatch(JSON.stringify(__test.publicGeneration(task)),/private-|providerTaskId|musicSourceUrl|cdn1\.suno/);
       const view=__test.publicGeneration(task);
       assert.equal(view.musicVersion,task.id===child?2:1);
       assert.equal(view.musicCoverUrl,'https://cdn2.suno.ai/image_'+task.musicClipId.at(-1)+'.jpeg');
