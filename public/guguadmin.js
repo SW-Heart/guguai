@@ -72,7 +72,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     client: { userLabel: '用户 ID' },
   };
   const taskFilterCategories = new Set(Object.entries(logFilterSpec).filter(([, spec]) => spec.taskId).map(([key]) => key));
-  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议', 'tuzi-image': 'Tuzi 图像协议', 'wj-image': 'WJ 图像协议', 'duomi-image': 'Duomi 图像协议' };
+  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议', 'tuzi-image': 'Tuzi 图像协议', 'wj-image': 'WJ 图像协议', 'duomi-image': 'Duomi 图像协议', 'yk-image': 'YK 图像协议' };
   const kindLabels = { image: '图片', video: '视频', text: '文本', llm: '文本', audio: '音频' };
 
   const ICONS = {
@@ -2360,7 +2360,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   }
   function routeDialogFields({ route = null, channels: allChannels = [], nextPriority = 1, logicalModelId = '', preferredChannelId = '' }) {
     // 图像协议的渠道 Key 只用于图像线路。
-    const channels = allChannels.filter(channel => !['tuzi-image', 'wj-image', 'duomi-image'].includes(channel.adapterType));
+    const channels = allChannels.filter(channel => !['tuzi-image', 'wj-image', 'duomi-image', 'yk-image'].includes(channel.adapterType));
     const preferredChannel = channels.some(channel => channel.id === preferredChannelId) ? preferredChannelId : '';
     const selectedChannel = route?.credentialId || preferredChannel || channels.find(channel => channel.configured)?.id || channels[0]?.id || '';
     const selectedModelId = route?.logicalModelId || logicalModelId;

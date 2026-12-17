@@ -47,6 +47,8 @@ import { createDirectorService } from './services/director.mjs';
 import { createDuomiProvider } from './providers/duomi.mjs';
 import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
+import { createYkImageProvider } from './providers/yk-image.mjs';
+import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
 import { createCntcnProvider } from './providers/cntcn.mjs';
@@ -1005,6 +1007,7 @@ function imageProviderFor(task) {
   const common = { baseUrl, apiKey, ...providerTransport, sleep };
   if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
+  else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'duomi-image') provider = createDuomiProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, videoMaxPollDurationMs, buildVideoPayload, errorMessage });
   else throw Object.assign(new Error('当前调用线路的接口协议不支持图片生成'), { provider:task.provider, upstreamTerminal:true });
   // Replaced keys leave stale entries behind; a small cap keeps that bounded.
@@ -1623,7 +1626,11 @@ async function stagePlaceholderReference(userId, task, targetDir) {
     throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
   }
 }
-async function stageImageReference(userId, task, asset, targetDir) {
+const referenceImageFitter = createReferenceImageFitter();
+// Reference size caps of image channels that enforce them; other channels
+// receive the original file.
+const imageReferenceByteCaps = Object.freeze({ 'yk-image':Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 }) });
+async function stageImageReference(userId, task, asset, targetDir, { maxBytes = 0 } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
@@ -1636,11 +1643,26 @@ async function stageImageReference(userId, task, asset, targetDir) {
     console.error('[image-reference] 参考图读取失败', { generationId:task.id, assetId:asset.id, message:error.message });
     throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
   }
-  const key = r2ReferenceImageKey(userId, task.id, asset);
+  let mimeType = asset.mimeType;
+  if (maxBytes > 0) {
+    try {
+      task.referencePreparationStage = 'fit';
+      const fitted = await referenceImageFitter.fitToBytes(sourceFile, maxBytes, targetDir);
+      if (fitted.resized) {
+        console.info('[image-reference] 参考图已按渠道限制压缩', { generationId:task.id, assetId:asset.id, maxBytes, size:fitted.size });
+        sourceFile = fitted.file;
+        mimeType = fitted.mimeType;
+      }
+    } catch (error) {
+      console.error('[image-reference] 参考图压缩失败', { generationId:task.id, assetId:asset.id, maxBytes, message:error.message });
+      throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
+    }
+  }
+  const key = r2ReferenceImageKey(userId, task.id, { ...asset, mimeType });
   let uploaded = false;
   try {
     task.referencePreparationStage = 'upload';
-    const upload = await putR2ReferenceObject(key, sourceFile, asset.mimeType, ({ attempt, error }) => {
+    const upload = await putR2ReferenceObject(key, sourceFile, mimeType, ({ attempt, error }) => {
       console.warn('[image-reference] 临时参考图上传重试', { generationId:task.id, assetId:asset.id, attempt, message:error.message });
     });
     task.referenceUploadAttempts = upload.attempts;
@@ -1664,13 +1686,15 @@ async function resolveImageRefs(userId, ids, task = {}) {
   if (!referenceIds.length) return [];
   // Image providers may fetch the reference after submission. Always stage a
   // short-lived copy in the dedicated reference bucket.
+  const caps = imageReferenceByteCaps[task.imageRouteAdapter];
+  const maxBytes = caps ? referenceImageByteBudget({ count:new Set(referenceIds).size, ...caps }) : 0;
   return withMediaTempDir(`image-reference-${task.id}`, async jobDir => {
     const refs = [];
     const staged = new Map();
     for (const id of referenceIds) {
       const asset = findAsset(userId, id, scope);
       if (!asset || asset.kind !== 'image') continue;
-      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir));
+      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes }));
       refs.push(staged.get(id));
     }
     return refs;
@@ -2477,7 +2501,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       const refs = task.type === 'image'
         ? await resolveImageRefs(userId, task.referenceAssetIds, task)
         : await resolveRefs(userId, task.referenceAssetIds, task);
-      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj'].includes(task.provider)
+      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk'].includes(task.provider)
         ? imagePersistenceHooks(userId, task)
         : task.provider === 'oai'
         ? oaiPersistenceHooks(userId, task)
@@ -2546,8 +2570,8 @@ function resumeDuomiImageGeneration(userId, task, options = {}) {
 function resumeTuziImageGeneration(userId, task, options = {}) {
   return generationRecovery.resume(userId, task, {
     ...options,
-    startPhase:'tuzi-image-recovery-running',
-    finalPhase:'tuzi-image-recovery-final',
+    startPhase:`${task.provider}-image-recovery-running`,
+    finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
     poll:({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce }),
     missingUrlMessage:'图片任务完成，但没有返回结果地址',
@@ -2670,6 +2694,8 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (task.status === 'queued' && !task.awaitingReferences) return startGeneration(userId, task, { deferPolling:true });
   if (task.type === 'image' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiImageGeneration(userId, task, { pollOnce });
   if (task.type === 'image' && task.provider === 'tuzi' && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
+  // YK image jobs are polled the same way, through the task's own channel.
+  if (task.type === 'image' && task.provider === 'yk' && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
   if (task.type === 'video' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiVideoGeneration(userId, task, { pollOnce });
   if (task.provider === 'oai' && task.providerTaskId) return resumeOaiGeneration(userId, task, { pollOnce });
   if (task.routeId && task.providerTaskId) return resumeRoutedGeneration(userId, task, { pollOnce });
