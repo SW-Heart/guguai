@@ -60,7 +60,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     'magi-2-value': 'MAGI 2 特价',
     'minimax-h3-15s': 'Minimax H3',
   };
-  const routeModelQualities = { 'seedance-2.5': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-slow': ['480p', '720p', '1080p', '4k'], 'seedance-2.0-fast': ['480p', '720p'], 'seedance-2.0-fast-value': ['480p', '720p'], 'kling-4.5': ['480p', '1080p'], 'kling-4.5-value': ['480p', '1080p'], 'minimax-h3-15s': ['480p', '768p', '1088p', '1440p'] };
+  const routeModelQualities = { 'seedance-2.5': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-slow': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-value': ['480p', '720p', '1080p', '4k'], 'seedance-2.0-fast': ['480p', '720p'], 'seedance-2.0-fast-value': ['480p', '720p'], 'kling-4.5': ['480p', '1080p'], 'kling-4.5-value': ['480p', '1080p'], 'minimax-h3-15s': ['480p', '768p', '1088p', '1440p'] };
   const logLabels = { generations: '生成任务', credits: '积分流水', llm: 'LLM 用量', audit: '管理员审计', system: '系统异常', client: '客户端日志' };
   // 每类日志后端实际支持的筛选项；不支持的字段不展示，避免“填了却不生效”。
   const logFilterSpec = {

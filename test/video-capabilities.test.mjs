@@ -184,9 +184,8 @@ test('Seedance Mini validates text and reference requests through the shared rou
   assert.throws(() => validateVideoRequest({ modelId:VIDEO_MODEL_IDS.SEEDANCE_2_MINI, generationType:'FIRST&LAST' }, 2), /不支持首尾帧/);
 });
 
-test('Seedance 2.5 accepts 4k while its value edition does not', () => {
-  const accepted = validateVideoRequest({ modelId:'seedance-2.5', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' });
-  assert.equal(accepted.quality, '4k');
-  assert.throws(() => validateVideoRequest({ modelId:'seedance-2.5-value', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }), /不支持所选清晰度/);
+test('Seedance 2.5 and its value edition accept 4k', () => {
+  for (const modelId of ['seedance-2.5', 'seedance-2.5-value']) assert.equal(validateVideoRequest({ modelId, generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }).quality, '4k');
+  assert.throws(() => validateVideoRequest({ modelId:'seedance-2.5-flash-value', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }), /不支持所选清晰度/);
   assert.throws(() => validateVideoRequest({ modelId:'seedance-2.0', generationType:'TEXT', aspectRatio:'16:9', duration:10, quality:'4k' }), /不支持所选清晰度/);
 });

@@ -19,9 +19,11 @@ test('admin offers empty 1080p groups for unified Seedance routes', () => {
     assert.ok(root.innerHTML.includes(`data-add-route="${modelId}:1080p"`));
     assert.ok(root.innerHTML.includes(`data-route-policy="${modelId}:1080p"`));
   }
-  assert.ok(root.innerHTML.includes('data-add-route="seedance-2.5:4k"'));
-  assert.ok(root.innerHTML.includes('data-route-policy="seedance-2.5:4k"'));
-  for (const modelId of ['seedance-2.0', 'seedance-2.5-value']) assert.ok(!root.innerHTML.includes(`data-add-route="${modelId}:4k"`));
+  for (const modelId of ['seedance-2.5', 'seedance-2.5-value']) {
+    assert.ok(root.innerHTML.includes(`data-add-route="${modelId}:4k"`));
+    assert.ok(root.innerHTML.includes(`data-route-policy="${modelId}:4k"`));
+  }
+  for (const modelId of ['seedance-2.0', 'seedance-2.0-value']) assert.ok(!root.innerHTML.includes(`data-add-route="${modelId}:4k"`));
   for (const modelId of ['seedance-2.0-fast', 'seedance-2.0-fast-value']) {
     for (const quality of ['480p', '720p']) {
       assert.ok(root.innerHTML.includes(`data-add-route="${modelId}:${quality}"`));
@@ -72,6 +74,6 @@ test('Seedance route forms no longer require a creation type', () => {
 
 test('admin HTML loads the updated model configuration script cache key', () => {
   const html = readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.match(html, /\/guguadmin\.js\?v=104\b/);
+  assert.match(html, /\/guguadmin\.js\?v=105\b/);
   assert.doesNotMatch(html, /\/guguadmin\.js\?v=26\b/);
 });
