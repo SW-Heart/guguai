@@ -11,7 +11,7 @@ const rejection = new Error('输入的提示词包含违禁词');
 
 test('any Chinese prompt mention triggers repair alongside existing explicit rejections', () => {
   for (const message of ['上游拒绝生成,请修改提示词后重试', '提示词过长', '参考图审核拒绝，请调整提示词', '输入的提示词包含违禁词', '包含违禁词', 'banned keywords detected', 'prompt rejected by safety filter', 'sensitive prompt blocked']) assert.equal(isPromptRejection(new Error(message)), true, message);
-  for (const message of ['content_policy_violation', 'content review failed', 'The generated images appear to be unsafe', '视频内容审核未通过', 'prompt too long', '503 service unavailable']) assert.equal(isPromptRejection(new Error(message)), false, message);
+  for (const message of ['content_policy_violation', 'content review failed', 'The generated images appear to be unsafe', '视频内容审核未通过', 'prompt too long', '503 service unavailable', '400 请检查参考图片、编辑提示词和尺寸 (request id: 2026)']) assert.equal(isPromptRejection(new Error(message)), false, message);
 });
 
 test('only a refused description counts as a content rejection that ends the job without retry', () => {

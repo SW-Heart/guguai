@@ -8,6 +8,8 @@ const skills = createAgentSkills();
 // Mentioning 提示词 is an optimization trigger, not proof of a policy violation.
 export function isPromptRejection(error) {
   const text = String(error?.message || '');
+  // A generic request check (images, prompt and size together) is not a verdict on the prompt.
+  if (/请检查参考图片[、，,]\s*编辑提示词和尺寸/.test(text)) return false;
   if (text.includes('提示词')) return true;
   if (/reference|参考|generated (?:images?|videos?)|output|生成结果|成品|视频内容|图像内容/i.test(text)) return false;
   if (/违禁词|禁用词|banned (?:words?|keywords?)|prohibited (?:words?|keywords?)/i.test(text)) return true;
