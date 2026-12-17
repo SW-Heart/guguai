@@ -88,3 +88,15 @@ test('Windows CI requires scanning before artifact upload and includes checksums
     'release/latest.yml',
   ]);
 });
+
+test('macOS package is ad-hoc signed as a whole bundle and verified in CI before upload', async () => {
+  const builder = load(await readFile(new URL('../desktop/electron-builder.yml', import.meta.url), 'utf8'));
+  assert.equal(builder.mac.identity, '-');
+  assert.equal(builder.mac.hardenedRuntime, false);
+  const workflow = load(await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const steps = workflow.jobs['build-macos'].steps;
+  const build = steps.findIndex(step => step.run?.includes('desktop:release'));
+  const verify = steps.findIndex(step => step.run?.includes('codesign --verify --deep --strict'));
+  const upload = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.ok(build >= 0 && build < verify && verify < upload);
+});

@@ -27,6 +27,11 @@ asarUnpack:
   - node_modules/ffmpeg-static/**/*
 mac:
   category: public.app-category.video
+  # No Apple Developer ID yet: ad-hoc sign the whole bundle so a browser-downloaded
+  # copy is not reported as damaged on Apple Silicon. Hardened runtime stays off
+  # because library validation rejects ad-hoc signed frameworks at launch.
+  identity: "-"
+  hardenedRuntime: false
   target:
     - dmg
     - zip

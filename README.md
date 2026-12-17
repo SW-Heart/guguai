@@ -378,7 +378,7 @@ DESKTOP_API_BASE=https://api.example.com \
   npm run desktop:release -- --mac --arm64
 ```
 
-CI 构建使用 `macos-15` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 当前默认关闭签名发现，因此没有 Apple Developer ID 证书时会生成未签名包；用于公开分发前应补充签名和公证配置。
+CI 构建使用 `macos-15` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 暂无 Apple Developer ID 证书，`desktop/electron-builder.yml` 以 `identity: "-"` 对整个应用包做临时签名（关闭 hardenedRuntime），CI 上传前用 `codesign --verify --deep --strict` 校验；浏览器下载的用户首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。取得证书后应改为 Developer ID 签名并公证。
 
 当 `DESKTOP_API_BASE` 或 `DESKTOP_UPDATE_PUBLIC_URL` 已配置时，脚本会在构建过程中把线上 API 地址和更新地址临时写入安装包元数据，构建结束后恢复源码。因此用户从 Finder 双击安装包即可连接线上服务并自动检查更新，不需要在用户电脑上设置环境变量。
 
