@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=4';
+import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=5';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
@@ -319,8 +319,8 @@ export async function renderDocs() {
   const videoSeconds = String(videoMode?.default_seconds || videoMode?.seconds?.[0] || 5);
   const music = catalog.find(model => model.type === 'music');
   const sections = [
-    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['images', '图片生成'], ['videos', '视频生成'], ...(music ? [['music', '音乐生成']] : []), ['references', '参考素材'],
-    ['tasks', '任务状态'], ['download', '下载结果'], ['errors', '错误处理'], ['billing', '计费'], ['limits', '频率限制与重试'], ['models', '模型参数'],
+    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['request', '请求格式'], ['models-api', '查询模型'], ['images', '图片生成'], ['videos', '视频生成'], ...(music ? [['music', '音乐生成']] : []), ['references', '参考素材'],
+    ['tasks', '任务状态与字段'], ['list', '任务列表与删除'], ['download', '下载结果'], ['errors', '错误处理'], ['billing', '计费'], ['limits', '频率限制与重试'], ['models', '模型参数'],
   ];
   toc.innerHTML = `<b>目录</b>${sections.map(([id, title]) => `<a href="#${id}">${title}</a>`).join('')}<div class="toc-models">${catalog.map(model => `<a href="#doc-${escapeHtml(model.id)}">${escapeHtml(model.name)}</a>`).join('')}</div>`;
   body.innerHTML = `
@@ -354,8 +354,44 @@ export async function renderDocs() {
       <tr><td><code>DELETE /v1/music/{id}</code></td><td>删除已结束的音乐任务及其结果</td></tr>` : ''}
     </tbody></table></div>
 
+    <h2 id="request">请求格式</h2>
+    <ul>
+      <li>创建任务的请求体用 JSON（<code>Content-Type: application/json</code>）；需要上传本地文件时改用 <code>multipart/form-data</code>，其他参数作为普通表单字段一起提交。</li>
+      <li>数组参数（如多张参考图）在 JSON 中写成数组；在表单中重复同一个字段名即可，字段名也可以写成 <code>image[]</code> 这类带 <code>[]</code> 的形式。</li>
+      <li>表单字段都是文本：数字直接写数字，布尔值写 <code>true</code> 或 <code>false</code>。</li>
+      <li><code>model</code> 必填，取值为 <a href="#models">模型参数</a> 中各模型标题后的 ID；图片模型只能用于图片接口，视频${music ? '、音乐' : ''}同理。</li>
+      <li>各参数的可选值以 <a href="#models">模型参数</a> 为准，请按文档原样填写。</li>
+      <li>所有时间字段（<code>created_at</code>、<code>completed_at</code>、<code>expires_at</code>）都是 Unix 时间戳，单位为秒。</li>
+    </ul>
+
+    <h2 id="models-api">查询模型</h2>
+    <p><code>GET /v1/models</code> 返回当前可调用的模型列表，与 OpenAI 格式一致，额外的 <code>type</code> 标明模型类别（<code>image</code>、<code>video</code>${music ? '、<code>music</code>' : ''}）：</p>
+    ${codeBlock(`{
+  "object": "list",
+  "data": [
+    { "id": "${image?.id || 'gpt-image-2'}", "object": "model", "created": 1767225600, "owned_by": "gugu-ai", "type": "image", "name": "${image?.name || 'GPT-Image-2'}" }${video ? `,
+    { "id": "${video.id}", "object": "model", "created": 1767225600, "owned_by": "gugu-ai", "type": "video", "name": "${video.name}" }` : ''}
+  ]
+}`)}
+    <p><code>GET /v1/models/{model}</code> 返回单个模型的完整说明，内容与本页 <a href="#models">模型参数</a> 一致，适合在程序中读取可选值：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">字段</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>parameters</code></td><td>每个参数的 <code>name</code>、<code>type</code>、<code>required</code>、<code>default</code>、<code>values</code>（可选值）或 <code>min</code> / <code>max</code>（取值范围）、<code>description</code></td></tr>
+      <tr><td><code>size_table</code></td><td>图片模型的全部尺寸：每行一个画幅 <code>aspect_ratio</code>，<code>sizes</code> 按清晰度给出对应尺寸；只接受画幅比例的模型没有此字段</td></tr>
+      <tr><td><code>modes</code></td><td>视频模型每种生成方式的时长 <code>seconds</code>、按清晰度区分的时长 <code>seconds_by_resolution</code>、画幅、清晰度、<code>sizes</code> 对照和参考素材上限 <code>references</code>${music ? '；音乐模型为各创作方式的说明' : ''}</td></tr>
+      <tr><td><code>pricing</code></td><td>价格：<code>quality</code> 规格、<code>credits</code> 积分、<code>yuan</code> 人民币、<code>unit</code> 计费方式（<code>request</code> 按张或按次，<code>second</code> 按秒${music ? '，<code>song</code> 按首' : ''}）</td></tr>
+      <tr><td><code>limits</code></td><td>数量上限，如图片模型的参考图张数 <code>reference_images</code></td></tr>
+    </tbody></table></div>
+
     <h2 id="images">图片生成</h2>
-    <p>请求体为 JSON。<code>/v1/images/edits</code> 同时支持 multipart/form-data 上传文件，字段名为 <code>image</code> 或 <code>image[]</code>；JSON 请求中 <code>image</code> 可以是图片的 https 链接、data URL 或它们组成的数组。</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>model</code></td><td>必填，图片模型 ID</td></tr>
+      <tr><td><code>prompt</code></td><td>必填，画面描述，最多 5000 个字符</td></tr>
+      <tr><td><code>n</code></td><td>生成张数，默认 1，最多 10，每张单独计费；Midjourney 为 4 或 8</td></tr>
+      <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型参数</a> 中的参数表和尺寸表</td></tr>
+      <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code></td></tr>
+      <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
+    </tbody></table></div>
+    <p><code>/v1/images/edits</code> 同时支持 multipart/form-data 上传文件，字段名为 <code>image</code> 或 <code>image[]</code>；JSON 请求中 <code>image</code> 可以是图片的 https 链接、data URL 或它们组成的数组。</p>
     ${codeBlock(`curl ${base}/images/generations \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -393,7 +429,16 @@ export async function renderDocs() {
 }`)}
 
     <h2 id="videos">视频生成</h2>
-    <p>与 OpenAI Videos 接口一致。<code>size</code> 决定画幅和清晰度，也可以分别传 <code>aspect_ratio</code> 和 <code>resolution</code>；可选值见下方各模型参数。</p>
+    <p>与 OpenAI Videos 接口一致，一次请求生成一个视频。</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>model</code></td><td>必填，视频模型 ID</td></tr>
+      <tr><td><code>prompt</code></td><td>必填，视频画面描述，最多 10000 个字符</td></tr>
+      <tr><td><code>seconds</code></td><td>时长（秒），字符串或整数均可。可选范围因模型、生成方式和清晰度而异；不传时使用各模型的默认时长</td></tr>
+      <tr><td><code>size</code></td><td>画幅和清晰度的组合写法，如 <code>1280x720</code> 表示 16:9、720p。模型按画幅和清晰度生成，输出视频的实际像素以生成结果为准；每个模型的对照表见 <a href="#models">模型参数</a></td></tr>
+      <tr><td><code>aspect_ratio</code> · <code>resolution</code></td><td>不传 <code>size</code> 时可分别指定画幅（如 <code>16:9</code>）和清晰度（如 <code>720p</code>）；都不传时优先 16:9、720p，模型不支持时使用它的第一项</td></tr>
+      <tr><td><code>mode</code></td><td>生成方式：<code>text</code> 文生视频，<code>reference</code> 参考素材生成${catalog.some(model => model.modes?.some(mode => mode.mode === 'first_last')) ? '，<code>first_last</code> 首尾帧' : ''}。不传时自动判断：有参考素材为 <code>reference</code>，否则为 <code>text</code></td></tr>
+      <tr><td><code>input_reference</code> · <code>reference_videos</code> · <code>reference_audios</code></td><td>参考图片、视频、音频，见 <a href="#references">参考素材</a>；各模型的数量上限见模型参数中的生成方式表</td></tr>
+    </tbody></table></div>
     ${codeBlock(`curl ${base}/videos \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -477,8 +522,8 @@ ${music ? `
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">用于</th><th scope="col">说明</th></tr></thead><tbody>
       <tr><td><code>image</code></td><td><code>POST /v1/images/edits</code></td><td>参考图，单张或数组，数量上限见各模型参数</td></tr>
       <tr><td><code>input_reference</code></td><td><code>POST /v1/videos</code></td><td>参考图片，单张或数组；首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧</td></tr>
-      <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频数组，仅部分模型支持</td></tr>
-      <tr><td><code>reference_audios</code></td><td><code>POST /v1/videos</code></td><td>参考音频数组，仅部分模型支持</td></tr>
+      <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频，单个或数组，仅部分模型支持</td></tr>
+      <tr><td><code>reference_audios</code></td><td><code>POST /v1/videos</code></td><td>参考音频，单个或数组，仅部分模型支持</td></tr>
     </tbody></table></div>
     <ul>
       <li>链接只支持 https，需要能被公网直接访问（不能要求登录或带特殊请求头），并直接返回文件本身。带有效期的签名链接请保证在任务完成前不过期。</li>
@@ -500,11 +545,47 @@ ${music ? `
       <tr><td><code>failed</code></td><td>生成失败，<code>error</code> 中有原因，本次扣除的积分会自动退回</td></tr>
     </tbody></table></div>
     <p>建议图片每 5 秒、视频${music ? '和音乐' : ''}每 10 秒查询一次。多张图片${music ? '或多首歌曲' : ''}中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
+    <p>任务对象的字段：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">字段</th><th scope="col">适用</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>id</code></td><td>全部</td><td>任务 ID，图片以 <code>img_</code>、视频以 <code>video_</code>${music ? '、音乐以 <code>music_</code>' : ''} 开头</td></tr>
+      <tr><td><code>object</code></td><td>全部</td><td><code>image</code>、<code>video</code>${music ? ' 或 <code>music</code>' : ''}</td></tr>
+      <tr><td><code>model</code></td><td>全部</td><td>使用的模型 ID</td></tr>
+      <tr><td><code>status</code> · <code>progress</code></td><td>全部</td><td>任务状态和大致进度（0–100）</td></tr>
+      <tr><td><code>created_at</code></td><td>全部</td><td>创建时间</td></tr>
+      <tr><td><code>completed_at</code></td><td>全部</td><td>完成时间，未完成时为 <code>null</code></td></tr>
+      <tr><td><code>expires_at</code></td><td>全部</td><td>结果到期时间（完成后 24 小时），到期后无法下载</td></tr>
+      <tr><td><code>credits</code></td><td>全部</td><td>本次实际扣除的积分，失败退回的部分不计入</td></tr>
+      <tr><td><code>error</code></td><td>全部</td><td>失败或部分失败时为 <code>{ "code", "message" }</code>，否则为 <code>null</code></td></tr>
+      <tr><td><code>n</code></td><td>图片${music ? '、音乐' : ''}</td><td>本次生成的数量</td></tr>
+      <tr><td><code>size</code> · <code>quality</code></td><td>图片</td><td>实际使用的尺寸（或画幅）和清晰度</td></tr>
+      <tr><td><code>data</code></td><td>图片${music ? '、音乐' : ''}</td><td>已生成的结果，每项含 <code>index</code>（第几项，从 0 开始）和 <code>url</code>${music ? '；音乐另有 <code>title</code>、<code>duration</code>（秒）和 <code>cover_url</code>' : ''}。失败的项不会出现</td></tr>
+      <tr><td><code>seconds</code> · <code>size</code> · <code>aspect_ratio</code> · <code>resolution</code> · <code>mode</code></td><td>视频</td><td>本次使用的时长、size 写法、画幅、清晰度和生成方式</td></tr>
+      <tr><td><code>url</code></td><td>视频</td><td>视频链接，完成前为 <code>null</code></td></tr>
+      ${music ? '<tr><td><code>mode</code> · <code>instrumental</code></td><td>音乐</td><td>创作方式，是否为纯音乐</td></tr>' : ''}
+    </tbody></table></div>
+
+    <h2 id="list">任务列表与删除</h2>
+    <p><code>GET /v1/images</code>、<code>GET /v1/videos</code>${music ? '、<code>GET /v1/music</code>' : ''} 按创建时间列出当前账号的任务（包括其他密钥创建的任务），支持以下查询参数：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>limit</code></td><td>每页数量，1–100，默认 20</td></tr>
+      <tr><td><code>order</code></td><td><code>desc</code>（默认，最新在前）或 <code>asc</code></td></tr>
+      <tr><td><code>after</code></td><td>上一页最后一个任务的 ID（即 <code>last_id</code>），从它之后继续列出</td></tr>
+    </tbody></table></div>
+    ${codeBlock(`{
+  "object": "list",
+  "data": [ { "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d", "object": "video", "status": "completed", ... } ],
+  "first_id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  "last_id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
+  "has_more": false
+}`)}
+    <p><code>has_more</code> 为 <code>true</code> 时，把 <code>last_id</code> 作为 <code>after</code> 再次请求即可取下一页。</p>
+    <p><code>DELETE /v1/images/{id}</code>、<code>DELETE /v1/videos/{id}</code>${music ? '、<code>DELETE /v1/music/{id}</code>' : ''} 删除已结束（完成或失败）的任务及其结果，删除后无法恢复；生成中的任务不能删除，会返回 409 <code>task_in_progress</code>。</p>
+    ${codeBlock(`{ "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d", "object": "video.deleted", "deleted": true }`)}
 
     <h2 id="download">下载结果</h2>
     <p>任务完成后，查询结果中的链接可以直接打开或下载，不需要携带密钥。生成结果保存 24 小时，到期时间见 <code>expires_at</code>，到期后文件和链接都会失效，请及时下载保存。</p>
     ${codeBlock(`curl -L "<查询结果中的 url>" -o output.mp4`)}
-    <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。</p>
+    <p>链接可能会跳转到文件存储地址，请让客户端跟随跳转（curl 使用 <code>-L</code>）。链接失效时返回 403 <code>invalid_link</code>，重新查询任务即可拿到新链接；结果超过保存期限时返回 410 <code>content_expired</code>。</p>
     <p>使用 OpenAI SDK 时，也可以携带密钥调用 <code>GET /v1/videos/{id}/content</code>、<code>GET /v1/images/{id}/content?index=0</code>${music ? ' 或 <code>GET /v1/music/{id}/content?index=0</code>' : ''} 下载，例如 Python 的 <code>client.videos.download_content(id)</code>。</p>
 
     <h2 id="errors">错误处理</h2>
@@ -518,31 +599,54 @@ ${music ? `
   }
 }`)}
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">状态码</th><th scope="col">code</th><th scope="col">说明</th></tr></thead><tbody>
-      <tr><td>400</td><td><code>invalid_parameter</code> · <code>invalid_reference</code></td><td>参数不正确或参考素材无法读取，<code>param</code> 指出具体参数</td></tr>
+      <tr><td>400</td><td><code>invalid_parameter</code> · <code>invalid_reference</code></td><td>参数不正确或参考素材无法读取，<code>param</code> 指出具体参数，<code>message</code> 会列出可选值</td></tr>
+      <tr><td>400</td><td><code>invalid_body</code></td><td>请求体不是合法的 JSON 对象或 multipart 表单</td></tr>
+      <tr><td>400</td><td><code>invalid_model_for_endpoint</code></td><td>模型与接口不匹配，例如用视频模型调用图片接口</td></tr>
       <tr><td>401</td><td><code>missing_api_key</code> · <code>invalid_api_key</code> · <code>api_key_disabled</code> · <code>api_key_expired</code></td><td>密钥缺失、无效、已停用或已过期</td></tr>
       <tr><td>403</td><td><code>account_disabled</code></td><td>账号已停用</td></tr>
-      <tr><td>404</td><td><code>model_not_found</code> · <code>not_found</code></td><td>模型或任务不存在</td></tr>
-      <tr><td>409</td><td><code>task_in_progress</code> · <code>task_not_completed</code> · <code>idempotency_key_reused</code></td><td>任务状态不允许当前操作，或幂等键被用于不同请求</td></tr>
+      <tr><td>403</td><td><code>invalid_link</code></td><td>下载链接无效或已过期，请重新查询任务获取新链接</td></tr>
+      <tr><td>404</td><td><code>model_not_found</code> · <code>not_found</code> · <code>unknown_endpoint</code></td><td>模型、任务或接口路径不存在</td></tr>
+      <tr><td>405</td><td><code>method_not_allowed</code></td><td>接口不支持该请求方法</td></tr>
+      <tr><td>409</td><td><code>task_in_progress</code></td><td>任务仍在生成中，完成后才能删除</td></tr>
+      <tr><td>409</td><td><code>task_not_completed</code></td><td>任务尚未完成或已失败，没有可下载的内容</td></tr>
+      <tr><td>409</td><td><code>idempotency_key_reused</code></td><td>同一个 <code>Idempotency-Key</code> 被用于内容不同的请求</td></tr>
       <tr><td>410</td><td><code>content_expired</code></td><td>结果已超过保存期限</td></tr>
+      <tr><td>413</td><td><code>request_too_large</code></td><td>请求体超过 50 MB，较大的素材请改用链接</td></tr>
       <tr><td>429</td><td><code>insufficient_quota</code></td><td>积分不足，请 <a href="/billing" data-route="/billing">充值</a></td></tr>
       <tr><td>429</td><td><code>key_quota_exceeded</code></td><td>已达到该密钥的额度上限</td></tr>
       <tr><td>429</td><td><code>rate_limit_exceeded</code></td><td>请求过于频繁，按响应头 <code>Retry-After</code> 等待后重试</td></tr>
       <tr><td>503</td><td><code>model_unavailable</code></td><td>模型暂时不可用，请稍后重试或换用其他模型</td></tr>
       <tr><td>500</td><td><code>server_error</code></td><td>服务暂时异常，请稍后重试</td></tr>
     </tbody></table></div>
+    <p><code>type</code> 与 OpenAI 一致：参数和请求问题为 <code>invalid_request_error</code>，403 为 <code>permission_error</code>，积分或额度不足为 <code>insufficient_quota</code>，频率限制为 <code>rate_limit_error</code>，服务问题为 <code>server_error</code>。建议按 <code>code</code> 判断错误，<code>message</code> 可直接展示给用户。</p>
+    <p>任务创建成功后在生成过程中失败的，不会以 HTTP 错误返回，而是任务 <code>status</code> 变为 <code>failed</code>，<code>error</code> 中给出原因，常见的有：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">error.code</th><th scope="col">说明</th><th scope="col">建议</th></tr></thead><tbody>
+      <tr><td><code>CONTENT_REJECTED</code></td><td>画面描述或参考素材未通过内容安全检查</td><td>修改描述或更换素材后重试</td></tr>
+      <tr><td><code>PORTRAIT_RESTRICTED</code></td><td>该模型不接受这张真人参考图</td><td>更换素材或模型</td></tr>
+      <tr><td><code>INVALID_REFERENCE</code> · <code>REFERENCE_UNAVAILABLE</code></td><td>参考素材格式不支持或无法读取</td><td>检查链接是否仍有效、格式和大小是否符合要求</td></tr>
+      <tr><td><code>PROMPT_TOO_LONG</code></td><td>画面描述超出模型限制</td><td>缩短描述后重试</td></tr>
+      <tr><td><code>TIMEOUT</code> · <code>RATE_LIMITED</code> · <code>SERVICE_UNAVAILABLE</code></td><td>生成超时或模型暂时繁忙</td><td>稍后重试，或换用其他模型</td></tr>
+      <tr><td><code>partial_failure</code></td><td>多张图片${music ? '或多首歌曲' : ''}中有部分失败，任务仍为 <code>completed</code></td><td>失败部分已退回积分，可按需再生成</td></tr>
+    </tbody></table></div>
+    <p><code>message</code> 中始终包含具体原因和建议，失败部分的积分会自动退回。</p>
     <p>每个响应都带有 <code>X-Request-Id</code> 响应头，联系客服时提供它可以更快定位问题。</p>
 
     <h2 id="billing">计费</h2>
     <ul>
       <li>价格与 GuGu AI 官网、客户端一致，1 积分 = ¥0.1。各模型价格见 <a href="#models">模型参数</a>，也可以在 <a href="/models" data-route="/models">模型</a> 页面查看。</li>
       <li>创建任务时按所选参数扣除积分，任务对象的 <code>credits</code> 为本次实际扣除的积分；生成失败会自动退回。</li>
+      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张。${music ? '音乐按首计费。' : ''}</li>
+      <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
+      <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>
     </ul>
 
     <h2 id="limits">频率限制与重试</h2>
     <ul>
       <li>每个密钥每分钟最多 300 次请求，其中创建任务最多 60 次。</li>
-      <li>创建任务时可以带上请求头 <code>Idempotency-Key</code>（1–200 个字符）。网络超时后用同一个值重试，不会重复创建任务、也不会重复扣费。</li>
+      <li>超过限制时返回 429 <code>rate_limit_exceeded</code>，响应头 <code>Retry-After</code> 为需要等待的秒数。</li>
+      <li>创建任务时可以带上请求头 <code>Idempotency-Key</code>（1–200 个字符）。网络超时后用同一个值和相同的参数重试，会直接返回第一次创建的任务，不会重复创建、也不会重复扣费；同一个值换了参数会返回 409 <code>idempotency_key_reused</code>。</li>
+      <li>遇到 429 <code>rate_limit_exceeded</code>、500 或 503 时可以稍后重试；400 类错误需要先按 <code>message</code> 修改请求。</li>
     </ul>
 
     <h2 id="models">模型参数</h2>

@@ -354,7 +354,7 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .doc-model h3 { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .doc-model:target { animation: target-flash 1.6s var(--ease); }
 @keyframes target-flash { 0%, 40% { background: #5655da0d; } }
-.size-list { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); color: var(--muted); font-size: 12.5px; }
+.size-table td, .size-table th { white-space: nowrap; }
 
 /* ------------------------------------------------------------ billing */
 .billing-layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: var(--space-6); align-items: stretch; margin-bottom: var(--space-6); }

@@ -108,9 +108,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=15'));
+  assert.ok(html.includes('/js/app.js?v=16'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=12'));
+  assert.ok(html.includes('/styles/console.css?v=13'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -128,9 +128,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '4');
+  assert.equal(keys.get('core.js'), '5');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '9');
+  assert.equal(keys.get('docs.js'), '10');
   assert.equal(keys.get('insights.js'), '7');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
@@ -258,4 +258,33 @@ test('API task table accepts music tasks after upgrading an older database', asy
     resetForTests();
     rmSync(dir, { recursive:true, force:true });
   }
+});
+
+test('image models publish every accepted size so the docs never truncate the list', () => {
+  const full = buildApiModelCatalog({
+    imageModels:[{ id:'gpt-image-2.6', label:'GPT Image 2.6' }, { id:'gpt-image-2.5', label:'GPT Image 2.5' }, { id:'seedream-5.5', label:'Seedream 5.5' }, { id:'gpt-image-2', label:'GPT-Image-2' }],
+    imageAspectRatios:['1:1', '16:9'],
+  });
+  for (const id of ['gpt-image-2.6', 'gpt-image-2.5', 'seedream-5.5']) {
+    const entry = full.find(item => item.id === id);
+    const sizes = entry.parameters.find(item => item.name === 'size').values.filter(value => /^\d+x\d+$/.test(value));
+    const tableSizes = entry.size_table.flatMap(row => Object.values(row.sizes));
+    assert.deepEqual([...new Set(tableSizes)].sort(), [...new Set(sizes)].sort(), `${id} lists every exact size in its size table`);
+    for (const row of entry.size_table) for (const [quality, size] of Object.entries(row.sizes)) {
+      assert.doesNotThrow(() => normalizeImageRequest(entry, { prompt:'猫', size, quality }), `${id} accepts ${size} at ${quality}`);
+      assert.doesNotThrow(() => normalizeImageRequest(entry, { prompt:'猫', size:row.aspect_ratio, quality }), `${id} accepts ${row.aspect_ratio} at ${quality}`);
+    }
+  }
+  assert.deepEqual(full.find(item => item.id === 'seedream-5.5').size_table[0].sizes, { '1k':'1024x1024', '1.5k':'1536x1536', '2k':'2048x2048' });
+  assert.equal(full.find(item => item.id === 'gpt-image-2').size_table, undefined, 'ratio-only models need no size table');
+});
+
+test('API docs show complete option lists instead of a count', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const core = await readFile(new URL('../api-site/js/core.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(core, /等 \$\{values\.length\} 项/, 'option lists are never cut off');
+  const { numberRangesText } = await import('../api-site/js/core.js');
+  assert.equal(numberRangesText(Array.from({ length:27 }, (_, index) => index + 4)), '4–30');
+  assert.equal(numberRangesText([10, 15, 20, 30]), '10、15、20、30');
+  assert.equal(numberRangesText([2, 3, 5, 6, 7, 9]), '2、3、5–7、9');
 });
