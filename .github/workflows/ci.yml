@@ -109,7 +109,6 @@ jobs:
     env:
       DESKTOP_API_BASE: ${{ vars.DESKTOP_API_BASE }}
       DESKTOP_UPDATE_PUBLIC_URL: ${{ vars.DESKTOP_UPDATE_PUBLIC_URL }}
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
     steps:
       - name: Checkout
@@ -141,13 +140,37 @@ jobs:
           }
 
       - name: Build macOS arm64 installer
-        run: npm run desktop:release -- --mac --arm64
-
-      - name: Verify macOS app signature
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
         run: |
+          set -euo pipefail
+          for key in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            test -n "${!key:-}" || { echo "::error::Missing $key"; exit 1; }
+          done
+          npm run desktop:release -- --mac --arm64
+          unset CSC_LINK CSC_KEY_PASSWORD
+          node scripts/notarize-mac-dmg.mjs
+
+      - name: Verify Developer ID signatures and notarization
+        shell: bash
+        run: |
+          set -euo pipefail
           app="release/mac-arm64/GuGu AI.app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
+          dmg="release/GuGu-AI-$(node -p "require('./package.json').version")-mac-arm64.dmg"
+          for item in "$app" "$app/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg" "$dmg"; do
+            codesign --verify --strict --verbose=2 "$item"
+            codesign -dv --verbose=4 "$item" 2>&1 | grep '^Authority=Developer ID Application:'
+          done
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type execute --verbose=4 "$app"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
           test -f "$app/Contents/_CodeSignature/CodeResources"
 
       - name: Upload macOS installer

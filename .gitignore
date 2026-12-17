@@ -12,3 +12,6 @@ docs/*
 release/
 /.alipay-sandbox.json
 .env.desktop-release
+*.p12
+*.pfx
+*.certSigningRequest

@@ -238,7 +238,7 @@ http://127.0.0.1:4317
 
 ## 桌面客户端（内测）
 
-桌面客户端适合素材量较大、需要快速查阅本地成品的场景。内测阶段暂不做 macOS Developer ID 签名和公证，macOS 首次打开可能需要在系统安全设置中允许应用。
+桌面客户端适合素材量较大、需要快速查阅本地成品的场景。macOS 正式构建使用 Developer ID 签名和 Apple 公证。
 
 ### 启动与打包
 
@@ -378,7 +378,9 @@ DESKTOP_API_BASE=https://api.example.com \
   npm run desktop:release -- --mac --arm64
 ```
 
-CI 构建使用 `macos-15` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 暂无 Apple Developer ID 证书，`desktop/electron-builder.yml` 以 `identity: "-"` 对整个应用包做临时签名（关闭 hardenedRuntime），CI 上传前用 `codesign --verify --deep --strict` 校验；浏览器下载的用户首次打开需在“系统设置 → 隐私与安全性”中点“仍要打开”。取得证书后应改为 Developer ID 签名并公证。
+CI 构建使用 `macos-15` Apple Silicon runner 生成 macOS arm64 包，使用 Windows runner 生成 Windows x64 包。macOS 构建步骤需要五项 GitHub Actions Repository Secrets。签名使用 `CSC_LINK`（含私钥的加密 P12 的 Base64）与 `CSC_KEY_PASSWORD`，公证使用 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`（App 专用密码）和 `APPLE_TEAM_ID`。只在 macOS 构建步骤注入，禁止将证书、密码写入仓库或安装包。
+
+electron-builder 为应用签名并完成公证，随后生成 ZIP 和签名 DMG。CI 单独公证 DMG，附加票据后重建 DMG 的 blockmap 并更新 `latest-mac.yml` 的大小和 SHA-512。上传 Artifact 前必须通过应用、FFmpeg、DMG 签名检查及应用和 DMG 的票据与 Gatekeeper 检查。本地预览需要 Developer ID 签名身份，公开分发使用通过上述检查的 CI 产物。
 
 当 `DESKTOP_API_BASE` 或 `DESKTOP_UPDATE_PUBLIC_URL` 已配置时，脚本会在构建过程中把线上 API 地址和更新地址临时写入安装包元数据，构建结束后恢复源码。因此用户从 Finder 双击安装包即可连接线上服务并自动检查更新，不需要在用户电脑上设置环境变量。
 
@@ -432,9 +434,7 @@ npm run desktop:release -- --mandatory --publish
 
 OSS 上传仍然是人工步骤，不属于 GitHub Actions。`$gugu-desktop-oss-publish` Skill 会读取本地 `.env.desktop-release` 或当前 shell 中的 OSS 配置，执行 `npm run desktop:release -- --publish --skip-build`。它会先上传当前版本的安装包、feed 和 blockmap，最后同步 `latest-mac.dmg`、`latest-windows.exe` 两个官网稳定别名和 `latest-windows.exe.sha256`；不会构建新包、不会删除旧版本，且不会把 OSS 密钥写入仓库或 CI。当前 Codex 环境同时提供 `gugu-desktop-release` skill；下次说明“更新版本”即可按本项目流程完成版本修改、校验、远端写入确认、CI 构建和 Artifact 验收。
 
-未签名 macOS 客户端不使用 ShipIt 替换应用。客户端仅借助 Generic feed 检查版本，并从同源 HTTPS 地址下载 DMG；下载完成后会按 `latest-mac.yml` 中的文件大小和 SHA-512 校验安装包。用户确认“退出并安装”后，会启动独立安装引导进程，GuGu AI 完全退出后才挂载并打开 DMG，避免 Finder 因旧版本仍在运行而无法覆盖。随后用户在 Finder 中将新版本拖入「应用程序」并选择覆盖即可。
-
-取得 `Developer ID Application` 证书后，可再切回签名应用的原生自动替换流程并配置 Apple 公证。证书应通过钥匙串或 `CSC_LINK`、`CSC_KEY_PASSWORD` 注入，不要提交到仓库。
+macOS 客户端沿用 DMG 覆盖安装流程，兼容旧版未签名客户端。客户端仅借助 Generic feed 检查版本，并从同源 HTTPS 地址下载 DMG；下载完成后会按 `latest-mac.yml` 中的文件大小和 SHA-512 校验安装包。用户确认“退出并安装”后，会启动独立安装引导进程，GuGu AI 完全退出后才挂载并打开 DMG，避免 Finder 因旧版本仍在运行而无法覆盖。随后用户在 Finder 中将新版本拖入「应用程序」并选择覆盖即可。
 
 ## 生产部署与域名
 

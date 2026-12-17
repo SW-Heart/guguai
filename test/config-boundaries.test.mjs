@@ -42,7 +42,15 @@ test('runtime, documentation, and CI preserve the R2-only boundary', async () =>
   absent(release, ['ALIYUN_ACCESS_KEY_ID', 'ALIYUN_OSS_ENDPOINT'], 'desktop-release.mjs');
   absent(readme, ['MEDIA_STORAGE_PROVIDER', 'DIRECT_OSS_UPLOAD_ENABLED', 'npm run migrate', 'ossKey'], 'README.md');
   if (existsSync(archivedSpecUrl)) absent(spec, ['Migration_Tool SHALL', 'ossKey'], 'archived SQLite spec');
-  absent(ci, ['${{ secrets.', 'DESKTOP_UPDATE_OSS_', 'ALIYUN_OSS_'], 'CI workflow');
+  absent(ci, ['DESKTOP_UPDATE_OSS_', 'ALIYUN_OSS_'], 'CI workflow');
+  const signingKeys = ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID'];
+  const { load } = await import('js-yaml');
+  const workflow = load(ci);
+  const steps = workflow.jobs['build-macos'].steps;
+  const build = steps.find(step => step.run?.includes('desktop:release'));
+  assert.deepEqual(build.env, Object.fromEntries(signingKeys.map(key => [key, '${{ secrets.' + key + ' }}'])));
+  delete build.env;
+  absentPattern(JSON.stringify(workflow), /\bsecrets\b/i, 'Secrets outside macOS signing step');
   present(backup, ["'upload_intents'"], 'db-backup.mjs');
 });
 
