@@ -331,7 +331,7 @@ const imageModelCatalog = Object.freeze([
   { id:imageModelIds.seedream50, label:'Seedream 5.0', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.seedream50], qualityOptions:['2K', '3K', '4K'] },
   { id:imageModelIds.gptImage25, label:'GPT Image 2.5', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage25], qualityOptions:['1K', '2K', '4K'] },
   { id:imageModelIds.gptImage2, label:'GPT-Image-2', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage2] },
-  { id:imageModelIds.midjourney, label:'Midjourney', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.midjourney] },
+  { id:imageModelIds.midjourney, label:'Midjourney V9', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.midjourney] },
   ...Object.values(NANO_BANANA_MODELS).map(model => ({ id:model.id, label:model.label, description:IMAGE_MODEL_DESCRIPTIONS[model.id], qualityOptions:model.qualities.map(quality => quality.toUpperCase()) })),
 ]);
 // Available image models with the descriptions written in the admin console.

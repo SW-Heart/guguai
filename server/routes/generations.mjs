@@ -102,14 +102,14 @@ export function createGenerationRouteHandler({
   const midjourneyOutputCount = 4;
   const midjourneyImageCredits = 4;
   const imageQualities = new Set(['low', 'medium', 'high']);
-  const midjourneyVersions = new Set(['6', '6.1', '7', '8', '8.1', '8.2']);
+  // Midjourney 对外固定为 V9；旧客户端或缓存页面仍可能带旧版本号，统一按 V9 生成，不报错。
+  const midjourneyVersion = '9';
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
   function normalizeMidjourneyOptions(value) {
     const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const aspectRatio = String(input.aspectRatio || '1:1').trim();
     if (!imageSizes.has(aspectRatio)) throw Object.assign(new Error('不支持的 Midjourney 画幅'), { statusCode:400 });
-    const version = String(input.version || '8.2').trim();
-    if (!midjourneyVersions.has(version)) throw Object.assign(new Error('不支持的 Midjourney 版本'), { statusCode:400 });
+    const version = midjourneyVersion;
     const quality = String(input.quality || '1').trim();
     if (!midjourneyQualities.has(quality)) throw Object.assign(new Error('不支持的 Midjourney 质量参数'), { statusCode:400 });
     const integerOption = (name, fallback, min, max) => {

@@ -30,7 +30,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   let id = 0;
   const input = {
     type:'image', modelId:'midjourney', prompt:'a red door', quantity:4, size:'1:1', quality:'1', referenceAssetIds:[],
-    midjourneyOptions:{ aspectRatio:'1:1', version:'8.2', quality:'1', stylize:100, chaos:0, weird:0 },
+    midjourneyOptions:{ aspectRatio:'1:1', version:'8.2', quality:'1', stylize:100, chaos:0, weird:0 }, // 旧客户端仍会带 8.2
   };
   const handler = createGenerationRouteHandler({
     bodyJson:async () => input,
@@ -79,6 +79,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   assert.deepEqual(response.body.tasks.map(task => task.creditCost), [4, 0, 0, 0]);
   assert.deepEqual(response.body.tasks.map(task => task.creditStatus), ['charged', 'included', 'included', 'included']);
   assert.deepEqual(response.body.tasks.map(task => task.midjourneyOutputIndex), [0, 1, 2, 3]);
+  assert.ok(response.body.tasks.every(task => task.midjourneyOptions.version === '9'), 'Midjourney always generates with V9');
   assert.equal(new Set(queued.map(job => job.generationId)).size, 1);
   assert.equal(queued[0].generationId, response.body.tasks[0].id);
   input.quantity = 2;

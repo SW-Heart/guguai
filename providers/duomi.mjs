@@ -1,6 +1,15 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { nanoBananaModel } from '../lib/nano-banana.mjs';
 
+// 提交前从用户提示词里去掉两类参数（连同其后的值，直到下一个参数为止）：
+// --sref：当前 Midjourney 线路收到风格参考会一直排队直到超时；
+// --v / --version：模型固定为 V9，版本由系统追加，避免与用户手写版本冲突。
+// 兼容输入法把 -- 变成破折号。
+const UNSUPPORTED_MIDJOURNEY_PARAMS = /(^|\s)(?:--|[—–])(?:sref|v|version)(?=\s|$)(?:\s+(?!(?:--|[—–])[a-z])\S+)*/gi;
+export function stripUnsupportedMidjourneyParams(prompt) {
+  return String(prompt || '').replace(UNSUPPORTED_MIDJOURNEY_PARAMS, '$1');
+}
+
 export function createDuomiProvider({
   baseUrl,
   apiKey,
@@ -37,7 +46,7 @@ export function createDuomiProvider({
     const options = task.midjourneyOptions || {};
     // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
     // staged image URLs at the beginning of the prompt instead.
-    const prompt = String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    const prompt = stripUnsupportedMidjourneyParams(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' ')).replace(/\s+/g, ' ').trim();
     const flags = [];
     if (options.aspectRatio) flags.push(`--ar ${options.aspectRatio}`);
     if (options.chaos !== undefined && options.chaos !== '') flags.push(`--c ${options.chaos}`);

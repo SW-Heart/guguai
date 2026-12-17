@@ -206,3 +206,17 @@ test('Nano Banana 3 submits the gemini-nano-banana-3 model at every resolution u
   });
   assert.equal((await provider.pollImage('banana3-task', {}, Date.now(), { modelId:'nano-banana-3', immediate:true, pollOnce:true })).url, 'https://cdn.example/banana3.png');
 });
+
+test('Midjourney drops user style references and hand-written versions, then submits V9', async () => {
+  const provider = isolatedDuomi(async (url, options) => {
+    assert.equal(url, 'https://duomi.example/api/midjourney/imagine/fast');
+    assert.equal(JSON.parse(options.body).prompt, 'neon rooftop --profile sdn4668 --s 200 --ar 16:9 --v 9');
+    return { code:200, data:{ task_id:'mj-task' } };
+  });
+  const task = {
+    modelId:'midjourney',
+    prompt:'neon rooftop --sref https://s.mj.run/A https://s.mj.run/B --profile sdn4668 —sref 123 --v 7 --s 200',
+    midjourneyOptions:{ aspectRatio:'16:9', version:'9' },
+  };
+  assert.deepEqual(await provider.createImage(task, [], { deferPolling:true }), { pending:true, provider:'duomi', taskId:'mj-task' });
+});

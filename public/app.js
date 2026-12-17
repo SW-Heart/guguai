@@ -3,7 +3,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=21'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=16';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=17';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -3283,7 +3283,7 @@ function generationModelName(task) {
   if (modelId === 'seedream-5.5') return 'Seedream 5.5';
   if (modelId === 'nano-banana-2.1') return 'Nano Banana 2.1';
   if (modelId === 'nano-banana-3') return 'Nano Banana 3';
-  if (modelId === 'midjourney') return 'Midjourney';
+  if (modelId === 'midjourney') return 'Midjourney V9';
   if (modelId === 'video-upscale') return '高清放大';
   const configuredModels = Array.isArray(state.config?.videoCapabilities?.models) ? state.config.videoCapabilities.models : [];
   const model = [...configuredModels, ...fallbackVideoModels].find(item => item.id === modelId);
@@ -3474,7 +3474,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
     if (taskModelId === 'midjourney') {
       const options = task.midjourneyOptions || {};
       if (options.aspectRatio) $('#imageMjAspect').value = options.aspectRatio;
-      $('#imageMjVersion').value = '8.2';
+      $('#imageMjVersion').value = '9';
       if (options.quality) $('#imageMjQuality').value = options.quality;
       if (options.stylize !== undefined) $('#imageMjStylize').value = options.stylize;
       if (options.chaos !== undefined) $('#imageMjChaos').value = options.chaos;

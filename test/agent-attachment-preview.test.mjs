@@ -130,7 +130,7 @@ test('both composers put previews above text and all changed entry cache keys ar
   assert.match(read('features/agent/workspace.js'),/class="agent-entry-attachments attachment-strip"[^>]*><\/div><textarea id="agentEntryMessage"/);
   assert.match(read('features/drama/director-workspace.js'),/data-agent-attachments[^>]*><\/div><textarea id="directorMessage"/);
   for(const [path,urls] of [
-    ['index.html',['/app.js?v=678','/styles.css?v=453']],
+    ['index.html',['/app.js?v=679','/styles.css?v=453']],
     ['app.js',['./features/agent/workspace.js?v=207','./drama-studio.js?v=342']],
     ['drama-studio.js',['./features/drama/director-workspace.js?v=231']],
     ['features/agent/workspace.js',['../drama/director-workspace.js?v=231','./attachment-preview.js?v=5']],
