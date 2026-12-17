@@ -4051,11 +4051,6 @@ function referenceCapabilityText(limits=referenceLimits()) {
   const parts = [['image', '图片'], ['video', '视频'], ['audio', '音频']].filter(([kind]) => Number(limits[kind] || 0) > 0).map(([kind, label]) => `${label} ${limits[kind]} 个`);
   return parts.length ? `可选择 ${parts.join('、')}，共 ${limits.total} 项` : '暂时无法添加参考素材';
 }
-// Models that take frames but no reference elements show the frame slots even
-// before an image is chosen, so a first frame can be added from the start.
-function videoShowsFrameSlots(mode=videoGenerationParameters().mode) {
-  return mode === 'FIRST&LAST' || (supportsVideoFirstLast() && !supportsVideoMode('REFERENCE'));
-}
 function renderVideoGenerationMode() {
   const toggle = $('#videoModeToggle');
   const label = $('#videoReferenceLabel');
@@ -4065,10 +4060,9 @@ function renderVideoGenerationMode() {
   const dualModeModel = supportsVideoMode('REFERENCE') && supportsVideoFirstLast();
   const { mode } = videoGenerationParameters();
   const firstLast = mode === 'FIRST&LAST';
-  const frameSlots = videoShowsFrameSlots(mode);
   label.classList.remove('hidden');
-  label.textContent = frameSlots ? '首尾帧' : '参考素材';
-  if (hint) hint.textContent = frameSlots ? '可只上传首帧，也可同时上传首帧和尾帧' : referenceCapabilityText(limits);
+  label.textContent = firstLast ? '首尾帧' : '参考素材';
+  if (hint) hint.textContent = firstLast ? '上传两张图分别代表控制视频的首尾画面' : referenceCapabilityText(limits);
   toggle.classList.toggle('hidden', !dualModeModel);
   if (!dualModeModel) {
     toggle.onclick = null;
@@ -4116,7 +4110,7 @@ function renderReferences() {
   const videoReferences = $('#videoReferences');
   videoReferenceHead?.classList.remove('hidden');
   videoReferences?.classList.remove('hidden');
-  if (videoShowsFrameSlots(mode)) {
+  if (mode === 'FIRST&LAST') {
     if (videoReferences) renderVideoFrameSlots();
   } else if (videoReferences) {
     const selected = state.refs.video.map(id => referenceFileById(id)).filter(Boolean);

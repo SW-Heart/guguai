@@ -9,7 +9,7 @@ import { modelLogoUrl } from '../public/components/model-logo.js';
 import { createRoutedProvider } from '../providers/routed.mjs';
 
 for (const [modelId, label] of [['kling-4.5', 'Kling 4.5'], ['kling-4.5-value', 'Kling 4.5 特价']]) {
-  test(`${label} offers text and first/last frame at 480p and 1080p, with frames only on YK lines`, async () => {
+  test(`${label} offers text and up to 6 reference images at 480p and 1080p on any channel`, async () => {
     resetForTests();
     openDatabase({ file: ':memory:' });
     const originalSecret = process.env.MODEL_ROUTE_CREDENTIAL_SECRET;
@@ -19,42 +19,31 @@ for (const [modelId, label] of [['kling-4.5', 'Kling 4.5'], ['kling-4.5-value', 
       assert.deepEqual(modelRouteQualities(modelId), ['480p', '1080p']);
       assert.ok(modelControl(modelId).enabled);
       assert.ok(!publicVideoCapabilitiesWithControls().models.some(model => model.id === modelId));
-      const diw = createModelRouteCredential({ channelName: 'DIW', label, provider: 'diw', adapterType: 'diw-video', baseUrl: 'https://diw.example.com', apiKey: 'kling-45-diw-key' });
-      assert.throws(() => createModelRoute({ logicalModelId: modelId, quality: '720p', credentialId: diw.id, upstreamModelId: `${modelId}-720p`, durations: [5, 10, 15], priority: 1, costYuan: 0.1, salePriceYuan: 0.2 }), /分辨率无效/);
-      const diwRoutes = ['480p', '1080p'].map(quality => createModelRoute({ logicalModelId: modelId, quality, credentialId: diw.id, upstreamModelId: `${modelId}-${quality}`, durations: [5, 10, 15], priority: 1, costYuan: 0.1, salePriceYuan: 0.2 }));
-      const probe = routes => checkModelRoutes({ routeIds: routes.map(route => route.id), fetchImpl: async () => ({ ok: true, text: async () => JSON.stringify({ data: routes.map(route => ({ id: route.upstreamModelId })) }) }) });
-      await probe(diwRoutes);
+      const credential = createModelRouteCredential({ channelName: 'DIW', label, provider: 'diw', adapterType: 'diw-video', baseUrl: 'https://diw.example.com', apiKey: 'kling-45-diw-key' });
+      assert.throws(() => createModelRoute({ logicalModelId: modelId, quality: '720p', credentialId: credential.id, upstreamModelId: `${modelId}-720p`, durations: [5, 10, 15], priority: 1, costYuan: 0.1, salePriceYuan: 0.2 }), /分辨率无效/);
+      const routes = ['480p', '1080p'].map(quality => createModelRoute({ logicalModelId: modelId, quality, credentialId: credential.id, upstreamModelId: `${modelId}-${quality}`, durations: [5, 10, 15], priority: 1, costYuan: 0.1, salePriceYuan: 0.2 }));
+      await checkModelRoutes({ routeIds: routes.map(route => route.id), fetchImpl: async () => ({ ok: true, text: async () => JSON.stringify({ data: routes.map(route => ({ id: route.upstreamModelId })) }) }) });
 
-      // A line that cannot take frames offers text only.
-      let model = publicVideoCapabilitiesWithControls().models.find(item => item.id === modelId);
+      const model = publicVideoCapabilitiesWithControls().models.find(item => item.id === modelId);
       assert.equal(model.label, label);
       assert.equal(model.iconKey, 'kling');
-      assert.deepEqual(model.modes.map(mode => mode.generationType), ['TEXT']);
-      assert.equal(selectModelRoute({ logicalModelId: modelId, quality: '1080p', duration: 10, aspectRatio: '16:9', generationType: 'FIRST&LAST', referenceCounts: { image: 1 } }), null);
-
-      const yk = createModelRouteCredential({ channelName: 'YK', label, provider: 'yk', adapterType: 'yk-video', baseUrl: 'https://yk.example.com', apiKey: 'kling-45-yk-key' });
-      const ykRoutes = ['480p', '1080p'].map(quality => createModelRoute({ logicalModelId: modelId, quality, credentialId: yk.id, upstreamModelId: `yk-${modelId}-${quality}`, durations: [5, 10, 15], priority: 2, costYuan: 0.1, salePriceYuan: 0.2 }));
-      await probe(ykRoutes);
-      model = publicVideoCapabilitiesWithControls().models.find(item => item.id === modelId);
-      assert.deepEqual(model.modes.map(mode => mode.generationType), ['TEXT', 'FIRST&LAST']);
+      assert.deepEqual(model.modes.map(mode => mode.generationType), ['TEXT', 'REFERENCE']);
       for (const mode of model.modes) assert.deepEqual(mode.qualityOptions, ['480p', '1080p']);
-      const frames = model.modes.find(mode => mode.generationType === 'FIRST&LAST');
-      assert.deepEqual([frames.minImages, frames.maxImages], [1, 2]);
-      assert.deepEqual(frames.referenceLimits, { image: 2, video: 0, audio: 0, total: 2 });
-
+      const reference = model.modes.find(mode => mode.generationType === 'REFERENCE');
+      assert.equal(reference.maxImages, 6);
+      assert.deepEqual(reference.referenceLimits, { image: 6, video: 0, audio: 0, total: 6 });
       for (const [index, quality] of ['480p', '1080p'].entries()) {
         assert.equal(validateControlledVideoRequest({ modelId, quality, duration: 10 }).provider, 'route');
-        assert.equal(selectModelRoute({ logicalModelId: modelId, quality, duration: 10, aspectRatio: '16:9', generationType: 'TEXT' }).id, diwRoutes[index].id);
-        for (const image of [1, 2]) {
-          assert.equal(selectModelRoute({ logicalModelId: modelId, quality, duration: 10, aspectRatio: '16:9', generationType: 'FIRST&LAST', referenceCounts: { image } }).id, ykRoutes[index].id);
-          assert.equal(validateControlledVideoRequest({ modelId, generationType: 'FIRST&LAST', quality, duration: 10 }, image).generationType, 'FIRST&LAST');
-        }
+        assert.equal(validateControlledVideoRequest({ modelId, generationType: 'REFERENCE', quality, duration: 10 }, 6).provider, 'route');
+        assert.equal(selectModelRoute({ logicalModelId: modelId, quality, duration: 10, aspectRatio: '16:9', referenceCounts: { image: 2 } }).id, routes[index].id);
+        assert.equal(selectModelRoute({ logicalModelId: modelId, quality, duration: 10, aspectRatio: '16:9', referenceCounts: { image: 7 } }), null);
+        assert.equal(selectModelRoute({ logicalModelId: modelId, quality, duration: 10, aspectRatio: '16:9', referenceCounts: { image: 1, video: 1 } }), null);
         assert.equal(publicModelPrices().find(price => price.modelId === modelId && price.quality === quality).label, label);
       }
       assert.ok(!publicModelPrices().some(price => price.modelId === modelId && price.quality === '720p'));
       assert.throws(() => validateControlledVideoRequest({ modelId, quality: '720p', duration: 10 }));
-      assert.throws(() => validateControlledVideoRequest({ modelId, generationType: 'REFERENCE', quality: '1080p', duration: 10 }, 1), /不支持参考元素模式/);
-      assert.throws(() => validateControlledVideoRequest({ modelId, generationType: 'FIRST&LAST', quality: '1080p', duration: 10 }, 3));
+      assert.throws(() => validateControlledVideoRequest({ modelId, generationType: 'REFERENCE', quality: '1080p', duration: 10 }, 7));
+      assert.throws(() => validateControlledVideoRequest({ modelId, generationType: 'FIRST&LAST', quality: '1080p', duration: 10 }, 2), /不支持首尾帧模式/);
     } finally {
       closeDatabase({ checkpoint: false });
       resetForTests();
@@ -64,15 +53,15 @@ for (const [modelId, label] of [['kling-4.5', 'Kling 4.5'], ['kling-4.5-value', 
   });
 }
 
-test('YK sends one image as first_frame and two as first_last_frame, without videos or audio', () => {
+test('Kling 4.5 images go out as the usual image list of each channel', () => {
   const fn = () => {};
   const provider = createRoutedProvider({ fetchJson: fn, sleep: fn, routeCredential: () => 'key', videoPollRemainingMs: fn, videoPollRequestSignal: fn, videoPollTimeoutError: fn, videoPollStartedAt: fn, videoMaxPollDurationMs: 1000, notifyVideoProgress: fn, upstreamRequestErrorDetail: fn, isDefinitiveSubmitRejection: fn, errorMessage: fn });
-  const task = { routeAdapter: 'yk-video', model: 'kling-v4.5', prompt: '镜头缓慢推进', duration: '10', quality: '1080p', aspectRatio: '16:9', generationType: 'FIRST&LAST', referenceLimits: { image: 9, video: 3, audio: 3 } };
-  const refs = images => ({ images, videos: ['https://cdn.test/v.mp4'], audios: ['https://cdn.test/a.wav'] });
-  assert.deepEqual(provider.payload(task, refs(['https://cdn.test/first.png'])), { model: 'kling-v4.5', prompt: '镜头缓慢推进', duration: 10, resolution: '1080p', ratio: '16:9', sound: true, generation_mode: 'first_frame', media: [{ type: 'image', label: '图片1', url: 'https://cdn.test/first.png' }] });
-  assert.deepEqual(provider.payload(task, refs(['https://cdn.test/first.png', 'https://cdn.test/last.png'])), { model: 'kling-v4.5', prompt: '镜头缓慢推进', duration: 10, resolution: '1080p', ratio: '16:9', sound: true, generation_mode: 'first_last_frame', media: [{ type: 'image', label: '图片1', url: 'https://cdn.test/first.png' }, { type: 'image', label: '图片2', url: 'https://cdn.test/last.png' }] });
-  assert.throws(() => provider.payload({ ...task, routeAdapter: 'diw-video' }, refs(['https://cdn.test/first.png'])), /不支持首帧或首尾帧/);
-  assert.equal(provider.payload({ ...task, generationType: 'TEXT' }, { images: [], videos: [], audios: [] }).generation_mode, undefined);
+  const images = ['https://cdn.test/1.png', 'https://cdn.test/2.png'];
+  const task = { videoModelId: 'kling-4.5', model: 'kling-v4.5', prompt: '镜头缓慢推进', duration: 10, quality: '1080p', aspectRatio: '16:9', generationType: 'REFERENCE', referenceLimits: { image: 6, video: 0, audio: 0 } };
+  assert.deepEqual(provider.payload({ ...task, routeAdapter: 'diw-video' }, { images, videos: [], audios: [] }).images, images);
+  const yk = provider.payload({ ...task, routeAdapter: 'yk-video' }, { images, videos: [], audios: [] });
+  assert.equal(yk.generation_mode, 'reference');
+  assert.deepEqual(yk.media, [{ type: 'image', label: '图片1', url: images[0] }, { type: 'image', label: '图片2', url: images[1] }]);
 });
 
 test('Kling 4.5 and its special offer are routed in the clients, listed in admin and share the Kling logo', () => {
@@ -85,7 +74,7 @@ test('Kling 4.5 and its special offer are routed in the clients, listed in admin
   assert.match(admin, /const families = \[[^\]]*'kling-4\.0', 'kling-4\.5', 'kling-4\.5-value'/);
   assert.match(admin, /'kling-4\.5': \['480p', '1080p'\], 'kling-4\.5-value': \['480p', '1080p'\]/);
   for (const path of ['app.js', 'drama-studio.js']) assert.match(read(path), /'kling-4\.5','kling-4\.5-value'/);
-  assert.match(read('app.js'), /function videoShowsFrameSlots\(mode=videoGenerationParameters\(\)\.mode\) \{\n  return mode === 'FIRST&LAST' \|\| \(supportsVideoFirstLast\(\) && !supportsVideoMode\('REFERENCE'\)\);/);
+  assert.match(admin, /\['kling-4\.5', 'kling-4\.5-value'\]\.includes\(selectedModelId\) \? \(kind === 'image' \? 6 : 0\)/);
   assert.match(read('state/official-model-prices.js'), /'kling-4\.5-value':'kling-4\.5'/);
   assert.equal(modelLogoUrl('kling-4.5'), modelLogoUrl('kling-4.0'));
   assert.equal(modelLogoUrl('kling-4.5-value'), modelLogoUrl('kling-4.0'));

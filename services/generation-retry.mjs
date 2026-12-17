@@ -70,7 +70,6 @@ export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsabl
     quality: task.quality,
     duration: task.duration,
     aspectRatio: task.aspectRatio,
-    generationType: task.generationType,
     referenceCounts,
     excludeRouteIds: [...new Set([task.routeId, ...(task.generationAttempts || []).map(attempt => attempt.routeId).filter(Boolean)])],
     afterPriority: task.routePriority,
