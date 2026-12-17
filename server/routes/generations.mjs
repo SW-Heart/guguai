@@ -478,7 +478,7 @@ export function createGenerationRouteHandler({
     // preview only looks.
     const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, generationType:videoRequest.generationType, referenceCounts }) : null;
     if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
-    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId, { promptLength:charLength(prompt) }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;

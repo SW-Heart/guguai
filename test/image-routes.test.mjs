@@ -56,6 +56,18 @@ test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
   assert.equal(selectImageRoute('gpt-image-2.6').provider, 'yk');
 });
 
+test('a GPT Image 2.6 prompt longer than YK reads goes to the WJ route, even past a fixed YK route', () => {
+  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3000 }).provider, 'yk');
+  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3001 }).provider, 'wj');
+  const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'gpt-image-2.6'").get();
+  updateImageRoutePolicy('gpt-image-2.6', 'img-gpt-image-2-6-yk', { expectedVersion: policy.version });
+  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3674 }).provider, 'wj');
+  delete process.env.WJ_IMAGE_KEY;
+  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3674 }), null);
+  // Other models have no such limit.
+  assert.equal(selectImageRoute('seedream-5.0', { promptLength: 5000 }).provider, 'tuzi');
+});
+
 test('an existing database gets the YK route once, in front of the WJ route, without touching a fixed route', () => {
   // A database seeded before YK existed: only the WJ route, and an admin-fixed policy.
   sql("DELETE FROM image_model_routes WHERE id = 'img-gpt-image-2-6-yk'").run();
