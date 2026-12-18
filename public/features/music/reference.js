@@ -47,7 +47,7 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
   if (root.hidden) return;
   const get = key => root.querySelector('[data-mr="'+key+'"]');
   if (!file) {
-    root.innerHTML = '<button type="button" class="mr-add" data-mr="add"><span class="gugu-lucide gugu-lucide-plus" aria-hidden="true"></span>添加参考音频</button>';
+    root.innerHTML = '<button type="button" class="mr-add" data-mr="add"><span class="gugu-lucide gugu-lucide-plus" aria-hidden="true"></span>添加参考音频</button><p>请使用原创音乐，已发行歌曲及演唱其歌词的录音无法使用</p>';
     get('add').onclick = choose;
     return;
   }

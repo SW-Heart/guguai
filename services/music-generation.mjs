@@ -63,7 +63,7 @@ export async function advanceMusicJob(task, { provider, second, save, deliver, n
         return;
       }
       if (uploaded.pending) return;
-      if (!uploaded.clipId) throw new Error('参考音频不可用，请换一段音频');
+      if (!uploaded.clipId) throw new Error('这段音频可能包含已发行的歌曲或歌词，请换一段原创音乐');
       task.musicReferenceClipId = uploaded.clipId;
     }
     task.musicStartedAt = new Date(now()).toISOString();

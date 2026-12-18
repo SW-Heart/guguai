@@ -518,7 +518,8 @@ function videoUpscaleFailure(task) {
 }
 function generationFailure(task) {
   if(task.type==='lyrics'&&task.creditStatus!=='refund_failed')return {code:'LYRICS_FAILED',message:'写词失败',suggestion:'请调整写词要求后重试。',action:'edit_input'};
-  if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',suggestion:'请检查参考音频，或换一段音乐重试。',action:'edit_input'};
+  if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',
+    suggestion:/已发行的歌曲或歌词|参考音频不可用/.test(String(task.error||''))?'这段音频可能包含已发行的歌曲或歌词，请换一段原创音乐。':'请检查参考音频，或换一段音乐重试。',action:'edit_input'};
   if(task.musicMode&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:'音乐生成失败',suggestion:'请调整音乐描述或歌词后重试。',action:'edit_input'};
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
   if (task.modelId === VIDEO_UPSCALE_MODEL_ID) return videoUpscaleFailure(task);

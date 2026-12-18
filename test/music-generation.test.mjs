@@ -420,11 +420,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=686'],
-    ['app.js', './drama-studio.js?v=349'],
-    ['app.js', './features/agent/workspace.js?v=214'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=238'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=238'],
+    ['index.html', '/app.js?v=687'],
+    ['app.js', './drama-studio.js?v=350'],
+    ['app.js', './features/agent/workspace.js?v=215'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=239'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=239'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
@@ -492,6 +492,19 @@ test('music reference upload resumes with the saved task and only submits a read
   assert.equal(calls[3].body.continue_at,9.5);
   assert.equal(calls[3].body.metadata.control_sliders.audio_weight,.75);
   assert.equal(calls[3].body.cover_clip_id,undefined);
+});
+
+test('a rejected reference upload says it may contain a released song or lyrics, and the picker says so up front',async()=>{
+  const provider={pollUpload:async()=>({failed:true})};
+  const task={...custom,musicAction:'cover',musicUploadId:'upload-1',musicUploadAt:new Date().toISOString()};
+  await assert.rejects(advanceMusicJob(task,{provider,second:{},save:async()=>{}}),/已发行的歌曲或歌词/);
+  const source=readFileSync(new URL('../public/features/music/reference.js',import.meta.url),'utf8');
+  assert.match(source,/添加参考音频<\/button><p>请使用原创音乐，已发行歌曲及演唱其歌词的录音无法使用<\/p>/);
+  const {__test}=await import('../server.mjs');
+  for(const error of ['这段音频可能包含已发行的歌曲或歌词，请换一段原创音乐','参考音频不可用，请换一段音频']){
+    assert.match(__test.generationFailure({type:'audio',musicAction:'cover',status:'failed',creditStatus:'refunded',error}).suggestion,/可能包含已发行的歌曲或歌词，请换一段原创音乐/);
+  }
+  assert.equal(__test.generationFailure({type:'audio',musicAction:'cover',status:'failed',creditStatus:'refunded',error:'参考音频处理超时'}).suggestion,'请检查参考音频，或换一段音乐重试。');
 });
 
 test('Suno lyrics submits once, polls pending to drafts, and marks terminal failures for refund', async () => {
