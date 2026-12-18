@@ -6,6 +6,10 @@ import { musicModels, musicPayload, musicSettings } from '../public/features/mus
 // One AI lyrics request costs a fixed price, in the app and through the API.
 export const LYRICS_CREDITS = 1;
 
+// The music service silently drops a song whose excluded styles run past 255
+// characters (counted as characters, not bytes), so refuse it before charging.
+export const MUSIC_EXCLUDE_MAX = 255;
+
 // Songs of one request get stable IDs from the request's idempotency key, so a
 // retried request finds the same records. The API reads its tasks back by them.
 export function musicGenerationIds(userId, generationRequestId, quantity, fingerprint = generationRequestFingerprint) {
@@ -31,6 +35,7 @@ export function musicQuote(input, pricing, enabled) {
     if (!ids.length && (settings.musicAction || settings.audioWeight != null || settings.continueAt != null)) throw new Error('请先选择参考音频');
     const attachments = ids.map(id => ({id, kind:'audio'}));
     request = musicPayload({ ...settings, attachments, modelId:model.id, prompt:typeof input.prompt === 'string' ? input.prompt : '' });
+    if ((request.exclude?.length || 0) > MUSIC_EXCLUDE_MAX) throw new Error(`排除风格最多 ${MUSIC_EXCLUDE_MAX} 字，请精简后重试`);
   } catch (error) {
     throw Object.assign(error, { statusCode:400 });
   }

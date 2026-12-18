@@ -9,7 +9,7 @@ import { insertUser, findGeneration, findAsset, listGenerations, saveGenerationR
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 import { modelPriceFields } from '../lib/pricing.mjs';
 import { createSunoProvider, sunoPayload, sunoCoverUrl } from '../providers/duomi-suno.mjs';
-import { musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
+import { MUSIC_EXCLUDE_MAX, musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
 import { changeMusicMode, musicPayload, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
 import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
 import { openLyricsWriter } from '../public/features/music/lyrics.js';
@@ -41,6 +41,11 @@ test('Suno uses allowlisted modes, distinct description and lyric fields, and op
   const styleless = sunoPayload(quote({...custom, style:''}).request);
   assert.equal(styleless.tags,'');
   assert.equal(styleless.prompt,custom.prompt);
+  // The music service silently drops songs whose excluded styles exceed 255 characters.
+  assert.equal(MUSIC_EXCLUDE_MAX,255);
+  assert.equal(sunoPayload(quote({...custom, exclude:'鼓'.repeat(255)}).request).negative_tags.length,255);
+  assert.throws(() => quote({...custom, exclude:'x'.repeat(256)}), e => e.statusCode === 400 && e.message.includes('255'));
+  assert.match(readFileSync(new URL('../public/index.html', import.meta.url), 'utf8'), /id="musicExclude" maxlength="255"/);
   assert.throws(() => musicQuote(simple, {}, false), e => e.statusCode === 503);
   assert.equal(quote(simple).credits,5);
   for(const quantity of [2,4,6,8,10])assert.equal(quote({...simple,quantity}).credits,quantity*2.5);

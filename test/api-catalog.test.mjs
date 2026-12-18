@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildApiModelCatalog, normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
-import { musicQuote } from '../services/music-generation.mjs';
+import { MUSIC_EXCLUDE_MAX, musicQuote } from '../services/music-generation.mjs';
 import { decodeDataUrl, fetchRemoteMedia, isPublicAddress, sniffMediaType } from '../lib/remote-media.mjs';
 import { generateApiKey, hashApiKey } from '../repositories/api-platform.mjs';
 
@@ -224,6 +224,10 @@ test('music models join the API catalog with per-song pricing and validated requ
   rejects({ mode:'custom', prompt:'歌词', style:'流行', vocal_gender:'other' }, 'vocal_gender');
   rejects({ mode:'custom', prompt:'歌词', style:'流行', weirdness:101 }, 'weirdness');
   rejects({ mode:'remix', prompt:'x' }, 'mode');
+  // Longer excluded styles are silently dropped by the music service.
+  rejects({ mode:'custom', prompt:'歌词', exclude_style:'x'.repeat(MUSIC_EXCLUDE_MAX + 1) }, 'exclude_style');
+  const longest = normalizeMusicRequest(suno, { mode:'custom', prompt:'歌词', exclude_style:'鼓'.repeat(MUSIC_EXCLUDE_MAX) });
+  assert.equal(musicQuote(longest.input, pricing, true).request.exclude.length, MUSIC_EXCLUDE_MAX);
 
   // Lyrics with no style are left to the model, as in the app.
   const noStyle = normalizeMusicRequest(suno, { mode:'custom', prompt:'歌词' });
