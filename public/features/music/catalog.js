@@ -46,8 +46,9 @@ export function musicPayload(draft) {
     if (!prompt || prompt.length > 500) throw new Error('请填写音乐描述，最多 500 字');
     return basic;
   }
+  // Lyrics carry a song; its style is optional and the model picks one when left empty.
   const style = instrumental ? prompt : draft.style.trim();
-  if (!style || style.length > 1000) throw new Error('请填写音乐风格，最多 1000 字');
+  if ((instrumental && !style) || style.length > 1000) throw new Error('请描述想要的曲风，最多 1000 字');
   if (!instrumental && (!prompt || prompt.length > 5000)) throw new Error('请填写歌词，最多 5000 字');
   return { ...basic, title:draft.title.trim(), style, exclude:draft.exclude.trim(),
     vocalGender:instrumental ? '' : draft.vocalGender, styleWeight:draft.styleWeight, weirdness:draft.weirdness };

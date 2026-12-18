@@ -7299,28 +7299,16 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.drama-proj
   grid-template-columns: minmax(0,1fr);
   gap: 14px;
 }
-#musicForm .two-cols {
-  grid-template-columns: minmax(0,1fr) auto;
-  align-items: center;
-  gap: 16px;
-  padding: 0;
-}
 #musicForm .segmented, #musicForm .prompt-box { margin: 0; }
 #musicForm .segmented button { min-height: 32px; padding: 4px; font-size: 12px; }
-#musicForm .settings-switch-row {
-  min-height: 36px;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  color: var(--ink-soft);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 550;
-}
-#musicForm .settings-switch { width: 34px; height: 20px; }
-#musicForm .settings-switch::after { width: 14px; height: 14px; }
-#musicForm .settings-switch-row input:checked + .settings-switch::after { transform: translateX(14px); }
+#musicForm .music-mode-switch button { min-height: 36px; font-size: 13px; font-weight: 600; }
+#musicForm .music-voice-switch.is-compact { grid-template-columns: repeat(2,1fr); }
+#musicForm .field-optional { margin-left: 6px; color: var(--faint); font-size: 11px; font-weight: 400; }
+#musicForm .prompt-box.is-invalid { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+#musicForm .music-field-error { margin: 6px 2px 0; font-size: 12px; }
+#musicForm .music-advanced > summary { min-height: 38px; font-size: 12px; }
+#musicForm .music-advanced > summary small { font: 400 11px var(--sans); }
+#musicForm .music-advanced .mj-advanced-content { padding: 2px 12px 12px; }
 #musicForm .image-model-control { padding: 0; border: 0; }
 #musicForm .field-label { margin-bottom: 7px; }
 #musicForm .mj-input-field input {

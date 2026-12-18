@@ -1,4 +1,4 @@
-import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=4';
+import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=5';
 import { normalizeProjectAssets } from './project-assets.js?v=4';
 import { normalizeLinks, entityKinds } from './canvas-links.js?v=4';
 // Persist only inert canvas attributes, never executable HTML or application state.

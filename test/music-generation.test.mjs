@@ -32,9 +32,12 @@ test('Suno uses allowlisted modes, distinct description and lyric fields, and op
   assert.equal(instrumental.tags,'弦乐');
   assert.equal(instrumental.prompt,'');
   assert.equal(instrumental.metadata.vocal_gender,undefined);
-  for (const patch of [{ modelId:'other' },{ musicMode:'stems' },{ instrumental:'false' },{ styleWeight:-1 },{ weirdness:101 },{ prompt:'' },{ style:'' },{ referenceAssetIds:['recording'] }]) {
+  for (const patch of [{ modelId:'other' },{ musicMode:'stems' },{ instrumental:'false' },{ styleWeight:-1 },{ weirdness:101 },{ prompt:'' },{ instrumental:true, prompt:'' },{ referenceAssetIds:['recording'] }]) {
     assert.throws(() => quote({...custom,...patch}), e => e.statusCode === 400);
   }
+  const styleless = sunoPayload(quote({...custom, style:''}).request);
+  assert.equal(styleless.tags,'');
+  assert.equal(styleless.prompt,custom.prompt);
   assert.throws(() => musicQuote(simple, {}, false), e => e.statusCode === 503);
   assert.equal(quote(simple).credits,5);
   for(const quantity of [2,4,6,8,10])assert.equal(quote({...simple,quantity}).credits,quantity*2.5);
@@ -257,9 +260,13 @@ test('quick music uses the same form, selector and actions as image and video',a
     assert.ok(order.every((token,i)=>form.indexOf(token)>(i?form.indexOf(order[i-1]):-1)));
     assert.match(form,/class="product-select-menu hidden"/);
   }
-  assert.match(html,/class="segmented" data-select="musicGender"/);
+  assert.match(html,/class="segmented music-voice-switch" data-select="musicGender"/);
+  assert.match(html,/data-value="none"[^>]*>纯音乐</);
   assert.ok(html.indexOf('data-select="musicMode"') < html.indexOf('id="musicPrompt"'));
-  assert.match(html,/id="musicInstrumental" type="checkbox" role="switch"/);
+  assert.match(html,/data-value="custom"[^>]*>自定义创作<\/button>\s*<button[^>]*data-value="simple"[^>]*>灵感创作</);
+  assert.doesNotMatch(html,/id="musicInstrumental"|描述创作/);
+  assert.match(html,/音乐风格<small class="field-optional">选填<\/small>/);
+  assert.match(html,/<details class="mj-collapsible mj-advanced-details music-advanced" data-music-custom>/);
   assert.doesNotMatch(html+app+read('features/drama/director-workspace.js'),/每次最多生成两首|恢复自动|id="musicReset"/);
   for (const name of ['musicStyleWeight','musicWeirdness']) {
     assert.ok(html.includes(`id="${name}Reset"`));
@@ -284,7 +291,7 @@ test('music controls move genre choices with their target and reset only the edi
   const state={route:'music',config:{music:{enabled:true},modelPrices:[{modelId:'suno-v6.1',unit:'song',credits:2.5}]}};
   const context=vm.createContext({
     state,$,$$:()=>[],Option:class {},newMusicDraft,musicModels,musicQuantityMax,musicPromptField,changeMusicMode,musicTags,
-    syncSegmentedControl(){},refreshProductSelect(){},autoResizePrompt(){},
+    syncSegmentedControl(){},refreshProductSelect(){},autoResizePrompt(){},toggleClass(){},
   });
   const start=app.indexOf('let musicDraft = newMusicDraft();');
   vm.runInContext(app.slice(start,app.indexOf("$('#musicForm').onkeydown",start)),context);
@@ -304,7 +311,11 @@ test('music controls move genre choices with their target and reset only the edi
     target.value=value;
     $('#musicForm').input({target});
   };
+  assert.equal($('#musicForm .generate').disabled,false);
+  assert.match(context.musicMissingPrompt(vm.runInContext('musicDraft',context)),/写下歌词/);
   edit('musicPrompt','夏日的微风');
+  assert.equal(context.musicMissingPrompt(vm.runInContext('musicDraft',context)),'');
+  assert.equal($('#musicForm .generate').disabled,false);
   edit('musicStyle','古风');
   edit('musicStyleWeight','0');
   edit('musicWeirdness','75');
@@ -314,16 +325,27 @@ test('music controls move genre choices with their target and reset only the edi
   assert.equal($('#musicStyleWeightValue').textContent,'自动');
   assert.equal($('#musicWeirdnessValue').textContent,'75%');
   assert.equal($('#musicWeirdnessReset').hidden,false);
-  $('#musicInstrumental').checked=true;
-  $('#musicInstrumental').change();
+  $('#musicGender').value='f';
+  $('#musicGender').change();
+  $('#musicGender').value='none';
+  $('#musicGender').change();
   assert.equal($('#musicTags').parentElement,$('#musicWriting'));
   assert.equal($('#musicPrompt').value,'古风');
-  $('#musicInstrumental').checked=false;
-  $('#musicInstrumental').change();
+  assert.equal($('#musicGender').value,'none');
+  $('#musicGender').value='';
+  $('#musicGender').change();
   assert.equal($('#musicPrompt').value,'夏日的微风');
+  assert.equal(vm.runInContext('musicDraft',context).vocalGender,'');
+  $('#musicGender').value='m';
+  $('#musicGender').change();
+  assert.equal(vm.runInContext('musicDraft',context).vocalGender,'m');
   $('#musicMode').value='simple';
   $('#musicMode').change();
   assert.equal($('#musicTags').parentElement,$('#musicWriting'));
+  assert.equal($('#musicGender').value,'');
+  $('#musicMode').value='custom';
+  $('#musicMode').change();
+  assert.equal($('#musicGender').value,'m');
   state.config.music.enabled=false;
   context.updateMusicCost();
   assert.match($('#musicHelp').textContent,/暂不可用/);
@@ -364,11 +386,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=679'],
-    ['app.js', './drama-studio.js?v=342'],
-    ['app.js', './features/agent/workspace.js?v=207'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=231'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=231'],
+    ['index.html', '/app.js?v=680'],
+    ['app.js', './drama-studio.js?v=343'],
+    ['app.js', './features/agent/workspace.js?v=208'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=232'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=232'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];

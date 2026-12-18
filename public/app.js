@@ -1,4 +1,4 @@
-import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=4';
+import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=5';
 import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=21';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
@@ -2328,8 +2328,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=207');
-const importDramaStudio = () => import('./drama-studio.js?v=342');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=208');
+const importDramaStudio = () => import('./drama-studio.js?v=343');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4616,13 +4616,14 @@ function syncMusicForm() {
   $('#musicExclude').value = draft.exclude;
   $('#musicModel').value = draft.modelId;
   refreshProductSelect('musicModel');
-  $('#musicInstrumental').checked = draft.instrumental;
   const tagGroup = $(vocals ? '#musicGenre' : '#musicWriting');
   if ($('#musicTags').parentElement !== tagGroup) tagGroup.append($('#musicTags'));
   $('#musicMode').value = draft.musicMode;
-  $('#musicGender').value = draft.vocalGender;
+  $('#musicGender').value = draft.instrumental ? 'none' : custom ? draft.vocalGender : '';
   for (const id of ['musicMode','musicGender']) syncSegmentedControl(id);
   $$('[data-music-custom]').forEach(el => toggleClass(el,'hidden',!custom));
+  toggleClass($('.music-voice-switch'),'is-compact',!custom);
+  showMusicPromptError('');
   $$('[data-music-vocals]').forEach(el => toggleClass(el,'hidden',!vocals));
   for (const [id,key] of Object.entries(musicSliders)) $('#' + id).value = draft[key] ?? 50;
   updateMusicCost();
@@ -4649,9 +4650,20 @@ function updateMusicCost() {
     $('#' + id + 'Reset').hidden = draft[key] == null;
     $('#' + id).setAttribute('aria-valuetext', value);
   }
-  const needsStyle = draft.musicMode === 'custom' && !draft.instrumental && !draft.style.trim();
   $('#musicHelp').textContent = available ? '' : '音乐服务暂不可用，请稍后重试。';
-  $('#musicForm .generate').disabled = !available || !draft.prompt.trim() || needsStyle;
+  $('#musicForm .generate').disabled = !available;
+}
+function showMusicPromptError(message) {
+  const error = $('#musicPromptError');
+  if (error.textContent !== message) error.textContent = message;
+  toggleClass(error,'hidden',!message);
+  toggleClass($('#musicWriting .prompt-box'),'is-invalid',Boolean(message));
+  $('#musicPrompt').setAttribute('aria-invalid', String(Boolean(message)));
+}
+function musicMissingPrompt(draft) {
+  if (draft.prompt.trim()) return '';
+  if (draft.musicMode === 'simple') return '写下想要的音乐描述后即可生成';
+  return draft.instrumental ? '描述想要的曲风、乐器或节奏后即可生成' : '写下歌词后即可生成，也可以切换到灵感创作';
 }
 for (const [name,delta] of [['Decrease',-2],['Increase',2]]) {
   $('#musicQuantity'+name).onclick = () => {
@@ -4664,10 +4676,12 @@ $('#musicModel').addEventListener('change', event => {
   musicDraft.modelId = event.target.value;
   updateMusicCost();
 });
-for (const id of ['musicMode','musicInstrumental','musicGender']) {
+for (const id of ['musicMode','musicGender']) {
   $('#' + id).addEventListener('change', () => {
-    if (id === 'musicGender') musicDraft.vocalGender = $('#musicGender').value;
-    else changeMusicMode(musicDraft, $('#musicMode').value, $('#musicInstrumental').checked);
+    const voice = $('#musicGender').value;
+    const instrumental = voice === 'none';
+    if (id === 'musicGender' && !instrumental) musicDraft.vocalGender = voice;
+    changeMusicMode(musicDraft, $('#musicMode').value, id === 'musicMode' ? musicDraft.instrumental : instrumental);
     syncMusicForm();
   });
 }
@@ -4684,6 +4698,7 @@ $('#musicForm').addEventListener('input', ({target}) => {
   const key = slider || { musicPrompt:'prompt', musicStyle:'style', musicTitle:'title', musicExclude:'exclude' }[target.id];
   if (!key) return;
   musicDraft[key] = slider ? Number(target.value) : target.value;
+  if (key === 'prompt' && target.value.trim()) showMusicPromptError('');
   updateMusicCost();
 });
 for (const [id,key] of Object.entries(musicSliders)) {
@@ -4704,6 +4719,14 @@ $('#musicForm').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
   if (generationSubmissionForms.has(form) || form.querySelector('.generate').disabled) return;
+  const missing = musicMissingPrompt(musicDraft);
+  if (missing) {
+    showMusicPromptError(missing);
+    const prompt = $('#musicPrompt');
+    prompt.scrollIntoView({ block:'nearest', behavior:'smooth' });
+    prompt.focus({ preventScroll:true });
+    return;
+  }
   let payload;
   try { payload = musicPayload(musicDraft); } catch (error) { toast(error.message); return; }
   // Reuse the request ID if an unacknowledged submission is restored and retried.

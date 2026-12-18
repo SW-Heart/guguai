@@ -1,4 +1,4 @@
-import { changeMusicMode, musicQuantityMax, musicPromptField, musicTags, toggleMusicTag } from '../music/catalog.js?v=4';
+import { changeMusicMode, musicQuantityMax, musicPromptField, musicTags, toggleMusicTag } from '../music/catalog.js?v=5';
 import { textModelLogoMarkup } from '../assistant/text-models.js?v=2';
 import { createVoiceFilterState,voiceFilterOptions,toggleVoiceFilter,voiceMatchesFilters } from '../speech/voice-filters.js?v=2';
 import { speechComposerMarkup,speechParameterOptions,speechVoiceMenuMarkup,speechLanguageFilterMarkup } from '../speech/composer.js?v=6';
@@ -28,19 +28,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=15';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=43';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=25';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=37';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=26';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=38';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=29';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=30';
 import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=4';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=24';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=28';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=25';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=29';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=37';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=38';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -1857,7 +1857,7 @@ export function createDirectorWorkspace(host, bridge) {
     }
     if(draft.musicMode){
       const group=(label,key,items)=>section(label,`<div class="dw-gen-segmented" role="radiogroup" aria-label="${label}">${items.map(([value,text])=>choice(key,value,text,draft[key])).join('')}</div>`,' is-inline');
-      const mode=group('创作方式','musicMode',[['custom','自定义'],['simple','描述创作']]);
+      const mode=group('创作方式','musicMode',[['custom','自定义创作'],['simple','灵感创作']]);
       const type=group('音乐类型','instrumental',[[false,'歌曲'],[true,'纯音乐']]);
       const vocals=draft.musicMode==='custom'&&!draft.instrumental;
       const tags=musicTags(vocals?draft.style:draft.prompt);
@@ -2055,7 +2055,7 @@ export function createDirectorWorkspace(host, bridge) {
     const modelChip=chip('model',genModelIcon(currentModel||{id:draft.modelId}),modelLabel,`模型：${modelLabel}`,' is-model');
     const modeLabel=canvasGenerationModeLabels[draft.mode]||draft.mode;
     const modeChip=video&&options.modes.length?chip('mode',`<span class="dw-gen-mode-icon" aria-hidden="true">${genIcons[draft.mode]||genIcons.video}</span>`,modeLabel,`生成方式：${modeLabel}`):'';
-    const summary=music?[draft.musicMode==='custom'?'自定义':'描述创作',draft.instrumental?'纯音乐':'歌曲',draft.quantity+' 首'].join(' · '):[draft.aspect,draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
+    const summary=music?[draft.musicMode==='custom'?'自定义创作':'灵感创作',draft.instrumental?'纯音乐':'歌曲',draft.quantity+' 首'].join(' · '):[draft.aspect,draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
     const paramsChip=chip('params',music?canvasIcon('music'):genRatioIcon(draft.aspect),summary||'参数设置',`生成参数：${summary}`,' is-params');
     const empty=!String(draft.prompt||'').trim()&&!linked.some(item=>item.kind==='text'&&String(item.text||'').trim());
     panel.dataset.genType=draft.type;
@@ -2069,7 +2069,7 @@ export function createDirectorWorkspace(host, bridge) {
     const promptLabel=promptInfo?.label||'画面描述';
     const musicFields=music&&draft.musicMode==='custom'?`
       <label class="dw-gen-name"><span>曲名</span><input data-music-field="title" maxlength="80" value="${escape(draft.title)}" placeholder="选填"></label>
-      ${draft.instrumental?'':`<label class="dw-gen-name"><span>音乐风格</span><input data-music-field="style" maxlength="1000" value="${escape(draft.style)}" placeholder="曲风、乐器、情绪、速度…"></label>`}`:'';
+      ${draft.instrumental?'':`<label class="dw-gen-name"><span>音乐风格</span><input data-music-field="style" maxlength="1000" value="${escape(draft.style)}" placeholder="选填，留空则自动匹配曲风"></label>`}`:'';
     const promptField=music
       ?`<textarea id="canvasGenerationPrompt" data-music-field="prompt" maxlength="${promptInfo.limit}" aria-label="${promptLabel}" placeholder="${promptInfo.placeholder}">${escape(draft.prompt)}</textarea>`
       :`<label class="dw-sr-only" for="canvasGenerationPrompt">画面描述</label><div id="canvasGenerationPrompt" class="dw-gen-rich-prompt" data-gen-prompt contenteditable="true" role="textbox" aria-multiline="true" aria-label="画面描述">${generationPromptMarkup(generationPromptView(draft,linked))}</div>`;

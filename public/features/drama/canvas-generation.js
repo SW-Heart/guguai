@@ -1,4 +1,4 @@
-import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=4';
+import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=5';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
 import { modelLogoUrl } from '../../components/model-logo.js?v=21';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=10';

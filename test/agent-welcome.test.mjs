@@ -50,10 +50,10 @@ test('shortcuts cannot change a locked, disabled, unrelated or disposed composer
 test('the welcome changes reach every versioned entry and both workspaces share the same module', () => {
   const read = file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
   const entries = [
-    ['index.html', ['/app.js?v=679', '/styles.css?v=453']],
-    ['app.js', ['./features/agent/workspace.js?v=207', './drama-studio.js?v=342']],
-    ['drama-studio.js', ['./features/drama/director-workspace.js?v=231']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=231', './welcome.js?v=2']],
+    ['index.html', ['/app.js?v=680', '/styles.css?v=454']],
+    ['app.js', ['./features/agent/workspace.js?v=208', './drama-studio.js?v=343']],
+    ['drama-studio.js', ['./features/drama/director-workspace.js?v=232']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=232', './welcome.js?v=2']],
     ['features/drama/director-workspace.js', ['../agent/welcome.js?v=2']],
     ['features/agent/welcome.js', ['../drama/canvas-icons.js?v=2']],
   ];

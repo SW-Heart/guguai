@@ -8,7 +8,7 @@
   <title>GuGu AI</title>
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=6">
-  <link rel="stylesheet" href="/styles.css?v=453">
+  <link rel="stylesheet" href="/styles.css?v=454">
   <link rel="stylesheet" href="/payment.css?v=7">
   <link rel="stylesheet" href="/styles/theme.css?v=3">
   <link rel="stylesheet" href="/styles/promotion.css?v=1">
@@ -230,20 +230,18 @@
         <button class="gradient-button generate" type="submit"><span>生成视频</span><span class="button-cost"><b id="videoCost">20</b> 积分</span></button>
       </form>
       <form id="musicForm" class="generator-form hidden" data-panel="music">
-        <div class="two-cols">
-          <div class="segmented" data-select="musicMode" role="group" aria-label="创作方式">
-            <button type="button" data-value="custom" class="selected" aria-pressed="true">自定义</button>
-            <button type="button" data-value="simple" aria-pressed="false">描述创作</button>
-          </div>
-          <select id="musicMode" class="native-hidden" tabindex="-1" aria-hidden="true"><option value="custom">自定义</option><option value="simple">描述创作</option></select>
-          <label class="settings-switch-row">纯音乐<input id="musicInstrumental" type="checkbox" role="switch"><span class="settings-switch" aria-hidden="true"></span></label>
+        <div class="segmented music-mode-switch" data-select="musicMode" role="group" aria-label="创作方式">
+          <button type="button" data-value="custom" class="selected" aria-pressed="true">自定义创作</button>
+          <button type="button" data-value="simple" aria-pressed="false">灵感创作</button>
         </div>
+        <select id="musicMode" class="native-hidden" tabindex="-1" aria-hidden="true"><option value="custom">自定义创作</option><option value="simple">灵感创作</option></select>
         <div id="musicWriting">
           <label id="musicPromptLabel" class="field-label" for="musicPrompt">歌词</label>
           <div class="prompt-box">
             <textarea id="musicPrompt" maxlength="5000" placeholder="写下歌词，用空行分隔主歌和副歌…"></textarea>
             <div class="prompt-box-meta"><span class="prompt-count"><b id="musicPromptCount">0</b> / <span id="musicPromptLimit">5000</span></span></div>
           </div>
+          <p id="musicPromptError" class="field-error music-field-error hidden" role="alert"></p>
         </div>
         <div class="image-model-control">
           <span class="field-label">模型</span>
@@ -254,8 +252,8 @@
           </div>
         </div>
         <div id="musicGenre" data-music-vocals>
-          <label class="field-label" for="musicStyle">音乐风格</label>
-          <div class="mj-input-field"><input id="musicStyle" maxlength="1000" placeholder="选择下方曲风，或输入风格、乐器和节奏"></div>
+          <label class="field-label" for="musicStyle">音乐风格<small class="field-optional">选填</small></label>
+          <div class="mj-input-field"><input id="musicStyle" maxlength="1000" placeholder="留空则自动匹配曲风，也可选择下方曲风"></div>
           <div class="mj-toggle-row" id="musicTags" role="group" aria-label="常用曲风">
             <label><input type="checkbox" name="musicTag" value="流行">流行</label>
             <label><input type="checkbox" name="musicTag" value="民谣">民谣</label>
@@ -265,16 +263,17 @@
             <label><input type="checkbox" name="musicTag" value="古风">古风</label>
           </div>
         </div>
-        <div class="control-section" data-music-vocals>
+        <div class="control-section">
           <span class="field-label">人声</span>
-          <div class="segmented" data-select="musicGender" role="group" aria-label="人声">
+          <div class="segmented music-voice-switch" data-select="musicGender" role="group" aria-label="人声">
             <button type="button" class="selected" data-value="" aria-pressed="true">自动</button>
-            <button type="button" data-value="f" aria-pressed="false">女声</button>
-            <button type="button" data-value="m" aria-pressed="false">男声</button>
+            <button type="button" data-value="f" aria-pressed="false" data-music-custom>女声</button>
+            <button type="button" data-value="m" aria-pressed="false" data-music-custom>男声</button>
+            <button type="button" data-value="none" aria-pressed="false">纯音乐</button>
           </div>
-          <select id="musicGender" class="native-hidden" tabindex="-1" aria-hidden="true"><option value="">自动</option><option value="f">女声</option><option value="m">男声</option></select>
+          <select id="musicGender" class="native-hidden" tabindex="-1" aria-hidden="true"><option value="">自动</option><option value="f">女声</option><option value="m">男声</option><option value="none">纯音乐</option></select>
         </div>
-        <div class="mj-advanced-content" data-music-custom>
+        <details class="mj-collapsible mj-advanced-details music-advanced" data-music-custom><summary><span>更多参数</span><small>可选</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div class="mj-advanced-content">
           <label class="mj-input-field"><span>曲名</span><input id="musicTitle" maxlength="80" placeholder="选填"></label>
           <label class="mj-input-field"><span>排除风格</span><input id="musicExclude" maxlength="1000" placeholder="不想听到的曲风或乐器（选填）"></label>
           <div class="mj-range-grid">
@@ -291,7 +290,7 @@
               <input id="musicWeirdness" type="range" min="0" max="100" value="50" aria-valuetext="自动">
             </div>
           </div>
-        </div>
+        </div></details>
         <div class="image-quantity-control">
           <label class="field-label" for="musicQuantity">生成数量 <small id="musicUnitPrice"></small></label>
           <div class="image-quantity-stepper" role="group" aria-label="生成数量">
@@ -450,6 +449,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <script type="module" src="/app.js?v=679"></script>
+  <script type="module" src="/app.js?v=680"></script>
 </body>
 </html>
