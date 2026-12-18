@@ -3265,6 +3265,24 @@ function apiSiteUrl(req) {
   }
   return `https://${[...apiSiteHosts][0] || 'api.guguai.xyz'}`;
 }
+// Where the API site's "访问官网" links point in the current environment.
+function websiteUrl(req) {
+  const configured = String(process.env.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (apiSitePort) {
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'http';
+    const hostname = String(req.headers.host || '127.0.0.1').replace(/:\d+$/, '');
+    return `${proto}://${hostname}:${port}`;
+  }
+  return 'https://guguai.xyz';
+}
+// Client installers: the website and the API site both link to /downloads/<platform>.
+function sendClientDownload(res, platform) {
+  const target = publicDownloadUrls[platform];
+  if (!target) return sendJson(res, 404, { error: '该平台客户端尚未发布' });
+  res.writeHead(302, { Location: target, 'Cache-Control': 'no-store' });
+  return res.end();
+}
 function apiSiteApiAllowed(pathname) {
   return pathname.startsWith('/api/auth/')
     || pathname.startsWith('/api/console/')
@@ -3500,7 +3518,9 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname.startsWith('/api/')) return sendJson(res, 503, { error:apiPausedMessage });
       return sendText(res, 503, apiPausedMessage);
     }
+    const downloadMatch = req.method === 'GET' ? url.pathname.match(/^\/downloads\/(mac|windows)$/) : null;
     if (isApiSiteRequest(req)) {
+      if (downloadMatch) return sendClientDownload(res, downloadMatch[1]);
       if (!url.pathname.startsWith('/api/')) return await serveApiSite(req, res, url);
       if (!apiSiteApiAllowed(url.pathname)) return sendJson(res, 404, { error: '接口不存在' });
       if (await apiConsoleRoute(req, res, url)) return;
@@ -3515,7 +3535,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/public/model-prices' && req.method === 'GET') return sendJson(res, 200, publicModelPriceState());
     if (url.pathname === '/api/public/credit-packages' && req.method === 'GET') return sendJson(res, 200, publicCreditPackages());
     if (apiPlatformEnabled && url.pathname === '/api/public/api-models' && req.method === 'GET') return await apiConsoleRoute(req, res, url);
-    if (apiPlatformEnabled && url.pathname === '/api/public/site-links' && req.method === 'GET') return sendJson(res, 200, { apiSiteUrl:apiSiteUrl(req) });
+    if (apiPlatformEnabled && url.pathname === '/api/public/site-links' && req.method === 'GET') return sendJson(res, 200, { apiSiteUrl:apiSiteUrl(req), websiteUrl:websiteUrl(req) });
     // API-site requests reaching this point already passed apiSiteApiAllowed.
     if (desktopAppOnly && url.pathname.startsWith('/api/') && !isDesktopRequest(req) && !websiteApiAllowed(url.pathname) && !isApiSiteRequest(req)) return sendJson(res, 404, { error: '请使用 GuGu AI 客户端' });
     if (await authRoute(req, res, url)) return;
@@ -3545,13 +3565,7 @@ const server = http.createServer(async (req, res) => {
 
 
     if ((req.method === 'GET' || req.method === 'HEAD') && await serveSeoRoute(res, req, url.pathname, { publicDir, priceState:publicModelPriceState })) return;
-    const downloadMatch = url.pathname.match(/^\/downloads\/(mac|windows)$/);
-    if (downloadMatch && req.method === 'GET') {
-      const target = publicDownloadUrls[downloadMatch[1]];
-      if (!target) return sendJson(res, 404, { error: '该平台客户端尚未发布' });
-      res.writeHead(302, { Location: target, 'Cache-Control': 'no-store' });
-      return res.end();
-    }
+    if (downloadMatch) return sendClientDownload(res, downloadMatch[1]);
     return await serveStatic(res, url.pathname, req, { publicDir, appOnly:desktopAppOnly, sendJson });
   } catch (error) { if ((!error.statusCode || error.statusCode >= 500) && !isClientAbort(error)) reportServerError(error, { category:'server.http', requestId, details:{ method:req.method, url:String(req.url || '').slice(0, 500) } }); if (res.headersSent) return res.end(); const isAdminRequest = String(req.url || '').split('?')[0].startsWith('/api/admin/'); const message = isAdminRequest ? (error.message || '服务错误') : publicHttpErrorMessage(error); return sendJson(res, error.statusCode || (error.code === 'ENOENT' ? 404 : 500), publicHttpErrorBody(error, message)); }
 });

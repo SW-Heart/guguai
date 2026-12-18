@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=13">
+  <link rel="stylesheet" href="/styles/console.css?v=14">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -69,6 +69,7 @@
         <p class="form-error" id="loginError" role="alert" hidden></p>
         <button class="primary-button wide" type="submit">登录</button>
         <p class="login-note">未注册的手机号验证后自动创建账号</p>
+        <div class="login-creator" id="loginCreator"></div>
       </form>
     </section>
   </div>
@@ -78,6 +79,10 @@
     <button class="icon-button menu-toggle" type="button" aria-label="展开导航" aria-expanded="false" aria-controls="side-navigation"><i data-icon="menu"></i></button>
     <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台概览"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
     <div class="top-actions">
+      <div class="client-menu">
+        <button class="client-button" type="button" id="clientButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="clientPopover"><i data-icon="download"></i><span>下载客户端</span></button>
+        <section class="client-popover" id="clientPopover" aria-label="下载 GuGu AI 客户端" hidden></section>
+      </div>
       <a class="balance-pill" href="/billing" data-route="/billing" title="充值"><i data-icon="wallet"></i><b id="headerBalance">—</b><span>积分</span></a>
       <div class="notice-center">
         <button class="notice-button" type="button" id="noticeButton" aria-label="消息通知" aria-haspopup="dialog" aria-expanded="false" aria-controls="noticePanel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><b class="notice-badge" id="noticeBadge" aria-hidden="true" hidden>0</b></button>
@@ -119,8 +124,9 @@
     <section class="view" data-view="/" aria-labelledby="overview-title" hidden>
       <div class="view-head">
         <h1 id="overview-title"><span id="greeting">你好</span></h1>
-        <p>与 GuGu AI 客户端共用账号和积分，价格与官网一致。</p>
+        <p class="overview-note">与 GuGu AI 客户端共用账号和积分，价格与官网一致。想直接创作图片和视频，请<button class="text-button inline" type="button" data-action="open-client-menu">下载客户端</button>。</p>
       </div>
+      <section class="panel creator-card" id="creatorCard" aria-label="下载 GuGu AI 客户端" hidden></section>
       <div class="stat-strip" id="overviewStats" aria-live="polite"></div>
       <div class="overview-grid">
         <div class="panel quickstart">
@@ -431,6 +437,6 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=17"></script>
+  <script type="module" src="/js/app.js?v=18"></script>
 </body>
 </html>

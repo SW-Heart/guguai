@@ -151,7 +151,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   };
 
   const links = await rawRequest(base, '/api/public/site-links', { host:`localhost:${port}` });
-  assert.deepEqual(JSON.parse(links.body), { apiSiteUrl:`http://localhost:${apiSitePort}` }, 'the website links to this environment\'s API site');
+  assert.deepEqual(JSON.parse(links.body), { apiSiteUrl:`http://localhost:${apiSitePort}`, websiteUrl:`http://localhost:${port}` }, 'the website and the API site link to each other in this environment');
   let localSite = null;
   for (let attempt = 0; attempt < 20 && !localSite; attempt++) {
     localSite = await rawRequest(`http://127.0.0.1:${apiSitePort}`, '/keys', { host:`localhost:${apiSitePort}` }).catch(() => null);
@@ -165,6 +165,9 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.equal(page.status, 200);
   assert.match(page.body, /<title>GuGu AI 开放平台<\/title>/);
   assert.equal((await call('GET', '/api/generations')).status, 404, 'creator workspace APIs stay off the API site');
+  const clientDownload = await call('GET', '/downloads/windows');
+  assert.equal(clientDownload.status, 302, 'creators can download the client straight from the API site');
+  assert.match(clientDownload.headers.get('location'), /\.exe$/);
   // The platform is its own front end: website pages and files never show
   // up on the API host, and platform files never show up on the website.
   for (const pathname of ['/tasks', '/usage', '/pricing', '/help']) {

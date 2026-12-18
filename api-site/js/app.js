@@ -6,6 +6,7 @@ import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsag
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
 import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=3';
+import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
@@ -33,6 +34,7 @@ function showGuest() {
   stopPayPolling();
   stopTaskPolling();
   closeAccountMenu();
+  closeClientMenu();
   $$('dialog[open]').forEach(dialog => dialog.close());
   showScreen('guest');
   startLoginDemo();
@@ -135,6 +137,7 @@ function route() {
   document.title = `${view ? view.title : '页面不存在'} · GuGu AI 开放平台`;
   setMenu(false);
   closeAccountMenu();
+  closeClientMenu();
   if (path !== '/tasks') stopTaskPolling();
   view?.render();
   noticePageChanged();
@@ -174,6 +177,7 @@ async function renderOverview() {
       <div class="stat"><span>可用密钥</span><b>${formatNumber(data.keys.active, 0)}</b><small>共 ${data.keys.total} 个 · <a href="/keys" data-route="/keys">管理</a></small></div>`;
     const step = $('#stepKey');
     step.classList.toggle('is-done', data.keys.active > 0);
+    updateCreatorCard({ apiInUse:data.keys.total > 0 || data.last30Days.requests > 0 });
     $('#stepKeyText').textContent = data.keys.active > 0 ? `已有 ${data.keys.active} 个可用密钥。密钥只在创建时显示一次。` : '密钥只在创建时显示一次，请妥善保存。';
   } catch (error) {
     stats.innerHTML = `<p class="empty-state">概览读取失败：${escapeHtml(error.message)}</p>`;
@@ -867,6 +871,7 @@ $$('dialog').forEach(dialog => {
 window.addEventListener('popstate', () => { if (state.user) route(); });
 
 hydrateIcons();
+initClientDownload();
 enhanceSelects();
 initNotices();
 showScreen('boot');
