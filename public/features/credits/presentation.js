@@ -39,6 +39,7 @@ export function createCreditPresentation({ getState, escapeHtml, formatFullDate 
     const modelId = entry?.modelId || task?.modelId || entry?.model || entry?.modelName;
     if (!modelId) return '—';
     if (modelId === 'gpt-image-2') return 'GPT-Image-2';
+    if (modelId === 'suno-lyrics') return 'Suno';
     if (modelId === 'video-upscale') return '高清放大';
     const music = readState().config?.music?.models?.find(model => model.id === modelId);
     if (music) return music.label;
@@ -49,6 +50,7 @@ export function createCreditPresentation({ getState, escapeHtml, formatFullDate 
   function creditGenerationType(entry) {
     const task = entry?.generationId ? readState().tasks?.find(item => item.id === entry.generationId) : null;
     if (entry?.modelId === 'video-upscale' || task?.modelId === 'video-upscale') return '视频高清放大';
+    if (entry?.modelId === 'suno-lyrics') return 'AI 写词';
     if (String(entry?.modelId || task?.modelId).startsWith('suno-')) return '音乐生成';
     if (entry?.contentType === 'audio' || task?.type === 'audio') return '语音生成';
     if (entry?.contentType === 'image' || task?.type === 'image' || entry?.modelId === 'gpt-image-2') return '图像生成';

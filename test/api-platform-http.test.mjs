@@ -38,16 +38,16 @@ async function waitForServer(child, base) {
   });
 }
 
-function rawRequest(base, pathname, { host, headers = {} } = {}) {
+function rawRequest(base, pathname, { host, headers = {}, method = 'GET', payload } = {}) {
   const url = new URL(pathname, base);
   return new Promise((resolve, reject) => {
-    const request = http.request({ hostname:url.hostname, port:url.port, path:url.pathname + url.search, method:'GET', headers:{ ...headers, Host:host } }, response => {
+    const request = http.request({ hostname:url.hostname, port:url.port, path:url.pathname + url.search, method, headers:{ ...headers, Host:host } }, response => {
       let body = '';
       response.on('data', chunk => { body += chunk; });
       response.on('end', () => resolve({ status:response.statusCode, body }));
     });
     request.on('error', reject);
-    request.end();
+    request.end(payload);
   });
 }
 
@@ -56,7 +56,12 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   let upstreamSubmissions = 0;
   const upstreamBodies = [];
   const sunoSubmissions = [];
+  let lyricsSubmissions = 0;
   const upstream = createServer((req, res) => {
+    if (req.method === 'POST' && req.url === '/api/suno/submit/lyrics') {
+      req.resume();
+      return res.end(JSON.stringify({code:200,data:'lyrics-'+(++lyricsSubmissions)}));
+    }
     if (req.method === 'POST' && req.url === '/api/suno/generate') {
       const chunks = [];
       req.on('data', chunk => chunks.push(chunk));
@@ -70,6 +75,13 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
     if (req.method === 'GET' && req.url.startsWith('/api/suno/feed')) {
       const id = new URL(req.url, 'http://local').searchParams.get('task_id');
       res.writeHead(200, { 'Content-Type':'application/json' });
+      if (id.startsWith('lyrics-')) {
+        const success = id === 'lyrics-1';
+        return res.end(JSON.stringify({code:200,data:{
+          task_id:id, action:'lyrics', state:success?'succeeded':'error',
+          data:success?{ret_a:{status:'complete',title:'雨夜',text:'路灯照着晚归的人'},ret_b:{status:'complete',title:'微光',text:'一行灯火等我回家'}}:null,
+        }}));
+      }
       return res.end(JSON.stringify({ code:200, data:[{ task_id:id, state:'error' }] }));
     }
     if (req.method === 'POST' && /^\/v1\/images\/(generations|edits)/.test(req.url)) {
@@ -115,6 +127,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
       DUOMI_API_KEY:'test-duomi-key',
       DUOMI_API_BASE:upstreamBase,
       DUOMI_SUNO_API_BASE:upstreamBase,
+      DUOMI_SUNO_LYRICS_API_BASE:upstreamBase,
       API_PLATFORM_ENABLED:'true',
       API_SITE_HOSTS:'127.0.0.1',
       API_PUBLIC_BASE_URL:'',
@@ -425,6 +438,62 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.equal((await call('GET', `/v1/music/${song.body.id}/content?index=0`, { bearer:secret })).body.error.code, 'task_not_completed');
   assert.deepEqual((await call('DELETE', `/v1/music/${song.body.id}`, { bearer:secret })).body, { id:song.body.id, object:'music.deleted', deleted:true });
   assert.equal((await call('GET', `/v1/music/${song.body.id}`, { bearer:secret })).status, 404);
+  const desktop = {Host:`localhost:${port}`, 'X-GuGu-Desktop':'1','X-GuGu-Device-Id':'desktop-device-1','X-GuGu-Workspace-Id':'desktop-workspace-1'};
+  const lyricsUrl = '/api/music/lyrics';
+  const lyricsRequest = {requestId:'write-lyrics-1',prompt:'写一首雨夜的歌'};
+  async function desktopLyrics(method, pathname, {body, headers=desktop}={}) {
+    const {Host:host,...scope} = headers;
+    const payload = body && JSON.stringify(body);
+    const result = await rawRequest(base,pathname,{method,host,payload,headers:{
+      ...scope, Cookie:cookie,
+      ...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{}),
+    }});
+    return {...result,body:JSON.parse(result.body)};
+  }
+  const start = () => desktopLyrics('POST',lyricsUrl,{body:lyricsRequest});
+  const [first, repeated] = await Promise.all([start(),start()]);
+  assert.equal(first.status,202,JSON.stringify(first.body));
+  assert.equal(repeated.status,202,JSON.stringify(repeated.body));
+  assert.equal(first.body.balance,balanceBeforeMusic-1);
+  assert.equal(repeated.body.balance,first.body.balance);
+  const changedPrompt = await desktopLyrics('POST',lyricsUrl,{body:{...lyricsRequest,prompt:'换成另一首晴天的歌'}});
+  assert.equal(changedPrompt.status,409);
+  async function lyricsResult(requestId) {
+    const url = lyricsUrl+'?requestId='+requestId;
+    for (let i=0;i<104;i++) {
+      const result = await desktopLyrics('GET',url);
+      assert.equal(result.status,200);
+      if (['completed','failed'].includes(result.body.status)) return result.body;
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    assert.fail('lyrics did not finish');
+  }
+  assert.equal((await desktopLyrics('GET',lyricsUrl+'?requestId='+lyricsRequest.requestId,{headers:{...desktop,'X-GuGu-Workspace-Id':'desktop-workspace-2'}})).status,404);
+  const lyrics = await lyricsResult(lyricsRequest.requestId);
+  assert.equal(lyrics.lyrics.length,2);
+  assert.equal(lyrics.lyrics[1].title,'微光');
+  assert.equal(lyrics.balance,balanceBeforeMusic-1);
+  assert.equal(lyricsSubmissions,1);
+  const desktopGenerations = await desktopLyrics('GET','/api/generations');
+  assert.equal(desktopGenerations.status,200);
+  assert.ok(!desktopGenerations.body.some(item=>item.type==='lyrics'||item.modelId==='suno-lyrics'));
+  const failedRequest = {...lyricsRequest,requestId:'write-lyrics-2'};
+  assert.equal((await desktopLyrics('POST',lyricsUrl,{body:failedRequest})).status,202);
+  const failure = await lyricsResult(failedRequest.requestId);
+  assert.equal(failure.status,'failed');
+  assert.equal(failure.refunded,true);
+  assert.equal(failure.balance,balanceBeforeMusic-1);
+  const history = await desktopLyrics('GET',lyricsUrl);
+  assert.equal(history.status,200);
+  assert.equal(history.body.items.length,1);
+  assert.equal(history.body.items[0].prompt,lyricsRequest.prompt);
+  assert.equal(history.body.items[0].lyrics.length,2);
+  assert.equal(history.body.items[0].lyrics[1].title,'微光');
+  assert.equal(history.body.items[0].ownerId,undefined);
+  assert.equal(history.body.items[0].providerTaskId,undefined);
+  const otherWorkspaceHistory = await desktopLyrics('GET',lyricsUrl,{headers:{...desktop,'X-GuGu-Workspace-Id':'desktop-workspace-2'}});
+  assert.equal(otherWorkspaceHistory.status,200);
+  assert.deepEqual(otherWorkspaceHistory.body.items,[]);
 });
 
 test('API platform stays paused unless explicitly enabled', { timeout:30_000 }, async t => {

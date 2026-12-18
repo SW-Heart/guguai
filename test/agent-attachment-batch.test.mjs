@@ -11,7 +11,7 @@ const images = count => Array.from({length:count}, (_,i) => ({id:`image-${i}`,ki
 function dialogFixture(options = {chat:true,multiple:true,maxFiles:30}) {
   const nodes = new Map(), notices = [], files = images(31), buttons = files.map(file => ({dataset:{id:file.id}}));
   const node = selector => {
-    if (!nodes.has(selector)) nodes.set(selector, {dataset:{},close(){},showModal(){}});
+    if (!nodes.has(selector)) nodes.set(selector, {dataset:{},classList:{toggle(){}},pause(){},getAttribute(key){return this[key]},close(){},showModal(){}});
     return nodes.get(selector);
   };
   const state = {files,uploadJobs:[],referenceTarget:'canvas',referenceKind:'all',dialogSelection:[]};
@@ -33,6 +33,23 @@ function dialogFixture(options = {chat:true,multiple:true,maxFiles:30}) {
   const result = context.pickAndImportDramaCanvasAsset(options);
   return {context,state,notices,buttons,node,result};
 }
+
+test('music picker filters non-audio, previews the selection and replaces it on a single click', async () => {
+  const f=dialogFixture({music:true,generation:true});
+  f.state.files[0].kind=f.state.files[1].kind='audio';
+  f.state.files[0].url='gugu-media://asset/a';
+  f.state.files[1].url='gugu-media://asset/b';
+  f.context.renderReferenceDialog();
+  assert.equal(f.node('#confirmReference').disabled,true);
+  assert.doesNotMatch(f.node('#referenceGrid').innerHTML,/image-2/);
+  f.buttons[0].onclick();
+  assert.equal(f.node('#musicChoicePlayer').src,'gugu-media://asset/a');
+  f.buttons[1].onclick();
+  assert.equal(f.node('#musicChoicePlayer').src,'gugu-media://asset/b');
+  assert.equal(f.node('#confirmReference').disabled,false);
+  f.node('#confirmReference').onclick();
+  assert.equal((await f.result).id,'image-1');
+});
 
 test('chat picker selects 30 images and confirms every file in selection order', async () => {
   const f = dialogFixture();

@@ -24,6 +24,54 @@
 .route-message.is-auto-disabled { max-width: 260px; color: var(--danger); line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
 .route-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; color: var(--muted); font-size: 13px; }
 .route-group-hidden { display: none; }
+
+/* 入场动画结束后释放 transform，让浮动按钮始终以视口为基准。 */
+#view-models { animation-fill-mode: backwards; }
+.route-issue-jump {
+  position: fixed;
+  z-index: 6;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 1px solid var(--danger-line);
+  border-radius: 50%;
+  color: var(--danger);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgba(153, 27, 27, .12), var(--shadow-xs);
+  transition: background var(--ease), border-color var(--ease);
+}
+.route-issue-jump::before {
+  content: "";
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  -webkit-mask: url('/icons/lucide/arrow-down.svg?v=1') center / contain no-repeat;
+  mask: url('/icons/lucide/arrow-down.svg?v=1') center / contain no-repeat;
+}
+.route-issue-jump:hover { border-color: var(--danger); background: var(--danger-soft); }
+.route-issue-jump:active { color: var(--danger-hover); }
+.route-issue-jump:focus-visible { outline-color: var(--danger); }
+.route-issue-jump > span {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 22px;
+  padding: 0 5px;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  color: #fff;
+  background: var(--danger);
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+.route-table tr.is-issue-target > td { background: var(--danger-soft); }
+.route-table tr.is-issue-target > td:first-child { box-shadow: inset 3px 0 var(--danger); }
 @media (max-width: 760px) {
   .route-group > header { align-items: stretch; flex-direction: column; }
   .route-header-actions { flex-direction: column; align-items: stretch; }
@@ -33,6 +81,8 @@
   .route-empty { align-items: stretch; flex-direction: column; }
 }
 @media (max-width: 640px) {
+  .route-issue-jump { right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .route-groups:has(+ .route-issue-jump) { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
   .route-toolbar { padding: 12px; }
   .route-groups { padding: 12px; }
   .route-group > header { padding: 12px; }

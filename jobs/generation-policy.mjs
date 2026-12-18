@@ -46,7 +46,7 @@ export function createGenerationJobPolicy({
   function recoveryKind(task) {
     if (task?.archivePending) return 'archive';
     if (task?.submissionUncertain && !task?.providerTaskId) return 'reconcile_submission';
-    if (task?.providerTaskId) return 'poll';
+    if (task?.providerTaskId || task?.musicUploadId) return 'poll';
     return 'generation';
   }
   return { pollInterval, nextRunAt, recoveryKind };

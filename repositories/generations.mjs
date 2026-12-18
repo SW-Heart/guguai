@@ -50,6 +50,7 @@ export function createGenerationRepository({ sql, keysetPage, scopeWhere, parseD
     const viewWhere = view === 'works'
       ? ["status != 'failed'", "(status != 'completed' OR asset_id IS NOT NULL)"]
       : [];
+    viewWhere.push("type != 'lyrics'");
     if (type === 'music') {
       type = 'audio';
       viewWhere.push("json_extract(doc_json, '$.musicMode') IN ('simple', 'custom')");
@@ -58,6 +59,19 @@ export function createGenerationRepository({ sql, keysetPage, scopeWhere, parseD
       table: 'generations', timeColumn: 'created_at', scope: 'gen',
       userId, filters: { type, model_id: modelId }, extraWhere: [...scoped.where, "COALESCE(json_extract(doc_json, '$.userDeleted'), 0) != 1", ...viewWhere], extraParams: scoped.params, limit, cursor, includeTotal,
     });
+  }
+
+  function listLyricsGenerations(userId, { deviceId = '', workspaceId = '', limit = 20 } = {}) {
+    const bounded = Math.max(1, Math.min(50, Math.trunc(Number(limit) || 20)));
+    const scoped = scopeWhere({ deviceId, workspaceId });
+    const where = ['user_id = :userId', "type = 'lyrics'", "status = 'completed'", ...scoped.where];
+    return sql(`
+      SELECT doc_json FROM generations
+      WHERE ${where.join(' AND ')}
+      ORDER BY created_at DESC, id ASC
+      LIMIT :limit`).all({ userId, ...scoped.params, limit: bounded })
+      .map(parseDoc)
+      .filter(task => Array.isArray(task?.lyrics) && task.lyrics.length > 0);
   }
 
   function listPendingGenerations() {
@@ -79,5 +93,5 @@ export function createGenerationRepository({ sql, keysetPage, scopeWhere, parseD
       });
   }
 
-  return Object.freeze({ saveGenerationRecord, findGeneration, listGenerations, listPendingGenerations });
+  return Object.freeze({ saveGenerationRecord, findGeneration, listGenerations, listLyricsGenerations, listPendingGenerations });
 }

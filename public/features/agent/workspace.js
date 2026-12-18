@@ -1,12 +1,12 @@
 import { mountCreateProjectCard } from '../../vendor/ui/create-project.js?v=5';
 import { isRemoteReferenceReady } from '../../desktop-media-sync.js?v=16';
 import { attachmentKind, mountAttachmentPreviews } from './attachment-preview.js?v=5';
-import { normalizeDirectorWorkspace } from '../drama/director-actions.js?v=26';
+import { normalizeDirectorWorkspace } from '../drama/director-actions.js?v=27';
 import { projectLoadingMarkup } from './project-loading.js?v=1';
 import { mountSkillGallery } from './skill-gallery.js?v=8';
 import { defaultTitleFromMessage } from './default-title.js?v=1';
 import { agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from './welcome.js?v=2';
-import { mountModelPreferencePicker } from './model-preference-picker.js?v=39';
+import { mountModelPreferencePicker } from './model-preference-picker.js?v=40';
 
 const previewUrl=file=>String(file?.url||'').startsWith('gugu-media://')?file.url:file?.previewUrl||file?.url||'';
 
@@ -18,7 +18,7 @@ export function createAgentWorkspace({api,state,toast,uploadAsset,importCanvasAs
   // The canvas engine is most of this page's code but the home view never uses
   // it, so it loads with the project data and is warmed up once the home is idle.
   let canvasModule=null,canvasWarmup=0;
-  const loadCanvas=()=>canvasModule||=Promise.all([import('../drama/director-workspace.js?v=233'),loadCanvasStyles()]).then(([module])=>module).catch(error=>{
+  const loadCanvas=()=>canvasModule||=Promise.all([import('../drama/director-workspace.js?v=236'),loadCanvasStyles()]).then(([module])=>module).catch(error=>{
     canvasModule=null;
     console.warn('[agent] 画布模块加载失败',error);
     throw new Error('画布加载失败，请检查网络后重试');
@@ -372,9 +372,9 @@ export function createAgentWorkspace({api,state,toast,uploadAsset,importCanvasAs
       canvasFile:({assetId,taskId})=>assetId?asset(assetId):taskAsset(taskId),
       registerCanvasFile,
       importLocalMedia,
-      uploadGenerationFile:async()=>{
+      uploadGenerationFile:async({music=false}={})=>{
         const token=navigationEpoch,target=project;
-        const file=await importCanvasAsset({generation:true});
+        const file=await importCanvasAsset({generation:true,music});
         if(token!==navigationEpoch||project!==target||!current()||!file)return null;
         state.files=[file,...state.files.filter(item=>item.id!==file.id)];
         return {...file,previewUrl:previewUrl(file)};

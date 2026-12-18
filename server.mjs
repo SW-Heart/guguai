@@ -1,3 +1,4 @@
+import { joinMusic } from './services/music-join.mjs';
 import { musicModels } from './public/features/music/catalog.js';
 import { createSunoProvider, sunoCoverUrl } from './providers/duomi-suno.mjs';
 import { advanceMusicJob } from './services/music-generation.mjs';
@@ -34,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { conservativeInputTokenUpperBound, creditsToMicro, llmRatesFromEnv, llmReservationMicro, normalizeWallet } from './lib/billing.mjs';
 import { closeDatabase, openDatabase, resolveDbFile, sql, tx } from './lib/db.mjs';
 import { chargeGenerationBatchMicro, chargeGenerationMicro, configureLedger, markLlmBillingReconcile, recentCreditEntries, refundGenerationMicro, releaseLlmCredits, reserveLlmCredits, settleLlmCredits, walletOf } from './lib/ledger.mjs';
-import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
+import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listLyricsGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
 import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
 import { normalizeMotionPlan, normalizeProductionScenes, productionQualitySummary, STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
 import { callLlm, isLlmConfigured, llmConfigFromEnv } from './lib/llm-client.mjs';
@@ -514,6 +515,7 @@ function videoUpscaleFailure(task) {
   return task.creditStatus === 'refund_failed' ? { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING } : failure;
 }
 function generationFailure(task) {
+  if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',suggestion:'请检查参考音频，或换一段音乐重试。',action:'edit_input'};
   if(task.musicMode&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:'音乐生成失败',suggestion:'请调整音乐描述或歌词后重试。',action:'edit_input'};
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
   if (task.modelId === VIDEO_UPSCALE_MODEL_ID) return videoUpscaleFailure(task);
@@ -599,7 +601,7 @@ function publicGeneration(task) {
     const cover = sunoCoverUrl(task.musicCoverUrl, task.musicClipId);
     if (cover) value.musicCoverUrl = cover;
     if (task.musicParentId || task.musicSecondId) value.musicVersion = task.musicVersion || (task.musicParentId ? 2 : 1);
-    for (const key of ['title','style','exclude','vocalGender','styleWeight','weirdness']) {
+    for (const key of ['title','style','exclude','vocalGender','styleWeight','weirdness','musicAction','continueAt','audioWeight','musicPartial']) {
       if (Object.hasOwn(task,key)) value[key] = task[key];
     }
   }
@@ -675,6 +677,7 @@ function currentUser(req, res = null) {
 }
 function requireUser(req, res) { const user = currentUser(req, res); if (!user) { sendJson(res, 401, { error: '请先登录' }); return null; } return user; }
 const publicCreditModelIds = new Set([
+  'suno-lyrics',
   fixedModels.image,
   imageModelIds.gptImage25,
   imageModelIds.midjourney,
@@ -2324,7 +2327,7 @@ async function failGeneration(userId, task, error) {
   }
   if(task.type==='audio'&&!task.musicMode){speech.releaseVoice(userId,task);const source=path.join(assetFilesDir(userId),`${task.id}.speech-source`);await Promise.all([fs.unlink(source).catch(()=>{}),fs.unlink(`${source}.json`).catch(()=>{})]);}
   const includedOutput = isMidjourneyGridChild(task) || Boolean(task.musicParentId);
-  if (!includedOutput) dispatchGenerationFailureNotification(userId, task, error);
+  if (!includedOutput && task.type !== 'lyrics') dispatchGenerationFailureNotification(userId, task, error);
   if (isMidjourneyGridTask(task) && !includedOutput) {
     for (const outputTask of findMidjourneyGridTasks(userId, task)) {
       if (outputTask.id === task.id || outputTask.status === 'failed') continue;
@@ -2411,10 +2414,40 @@ function scheduleProviderTaskIdTimeout(userId, task) {
   runtimeLifecycle.registerTimer(timer);
   providerTaskIdTimeoutTimers.set(task.id, timer);
 }
+async function validateMusicReference(userId, request, scope) {
+  const [id] = await validateReferenceAssets(userId, request.referenceAssetIds, {image:0,video:0,audio:1,total:1}, {scope});
+  const asset = id && findAsset(userId,id,scope);
+  if (!asset || id !== request.referenceAssetIds[0] || asset.externalUrl || asset.kind !== 'audio') {
+    throw Object.assign(new Error('请重新选择参考音频'), {statusCode:400});
+  }
+  if (request.musicAction === 'extend') {
+    const duration = asset.duration || await withMediaTempDir('music-duration', async dir =>
+      (await probeAudioTrack(await ensureLocalAsset(userId,asset,dir))).durationSeconds);
+    if (!(duration > 0 && request.continueAt <= duration)) throw Object.assign(new Error('请在音频时长内选择续写起点'), {statusCode:400});
+  }
+}
+
 async function runMusicGeneration(userId, task, provider = createSunoProvider()) {
   await ensureUserDirs(userId);
   const second = findGeneration(userId, task.musicSecondId);
   if (!second || second.musicParentId !== task.id) throw Object.assign(new Error('音乐记录不完整'), { upstreamTerminal:true });
+  const scope = {deviceId:task.originDeviceId,workspaceId:task.originWorkspaceId};
+  const source = task.musicAction && findAsset(userId,task.referenceAssetIds[0],scope);
+  if (task.musicAction && !task.providerTaskId && !task.musicReferenceClipId && !task.musicUploadId) {
+    if (!source || source.kind !== 'audio') throw new Error('找不到参考音频');
+    const original = source.sourceGenerationId && findGeneration(userId, source.sourceGenerationId, scope);
+    if (task.audioWeight == null && original?.musicClipId && original.assetId === source.id && original.musicAction !== 'extend') {
+      task.musicReferenceClipId = original.musicClipId;
+    } else {
+      const extension = ({'audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/flac':'flac'})[source.mimeType] || 'mp3';
+      const url = await signedAssetUrl(source.objectKey || await uploadAsset(userId,source),modelInputUrlExpiresSeconds);
+      assertGenerationJobLease(task);
+      task.musicUploadId = await provider.uploadAudio(url,extension);
+      task.musicUploadAt = now();
+      await saveGenerationWithRetry(userId,task,'music-reference');
+      return;
+    }
+  }
   await advanceMusicJob(task, {
     provider, second,
     save:output => {
@@ -2423,7 +2456,17 @@ async function runMusicGeneration(userId, task, provider = createSunoProvider())
     },
     deliver:async (output, result) => {
       const name = String(result.title || task.title || '原创音乐').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 60);
-      await saveAudioOutput(userId, output, result, name || '原创音乐', task);
+      let audio = result;
+      if (task.musicAction === 'extend') {
+        try {
+          audio = await withMediaTempDir('music-join', async dir =>
+            joinMusic(dir, await ensureLocalAsset(userId,source,dir), result, task.continueAt));
+        } catch {
+          // Preserve the playable continuation even when its source is unavailable.
+          output.musicPartial = true;
+        }
+      }
+      await saveAudioOutput(userId, output, audio, name || '原创音乐', task);
     },
   });
 }
@@ -2447,6 +2490,27 @@ async function saveAudioOutput(userId, task, audio, name, owner = task) {
   else await saveAsset(userId, asset);
   task.duration = asset.duration;
   task.assetId = id;
+}
+
+async function runLyricsGeneration(userId, task) {
+  const provider = createSunoProvider({ baseUrl:process.env.DUOMI_SUNO_LYRICS_API_BASE || 'https://duomiapi.com' });
+  if (!task.providerTaskId) {
+    if (task.lyricsStartedAt) throw new Error('歌词生成已中断');
+    task.lyricsStartedAt = now();
+    await saveGenerationWithRetry(userId, task, 'lyrics-started');
+    task.providerTaskId = await provider.submitLyrics(task.prompt);
+    task.submittedAt = now();
+    await saveGenerationWithRetry(userId, task, 'lyrics-submitted');
+    return;
+  }
+  if (Date.now() - Date.parse(task.submittedAt) > 180_000) {
+    throw Object.assign(new Error('歌词生成超时'), { upstreamTerminal:true });
+  }
+  const lyrics = await provider.pollLyrics(task.providerTaskId);
+  if (!lyrics) return;
+  task.lyrics = lyrics;
+  task.status = 'completed';
+  task.finishedAt = now();
 }
 
 async function runSpeechGeneration(userId,task) {
@@ -2493,6 +2557,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       generationLifecycle.markRunning(task);
       await saveGenerationWithRetry(userId, task, 'generation-running');
       await markMidjourneyGridOutputsRunning(userId, task);
+      if (task.type === 'lyrics') { await runLyricsGeneration(userId, task); return; }
       if(task.type==='audio') {
         if (task.musicMode) await runMusicGeneration(userId, task);
         else await runSpeechGeneration(userId,task);
@@ -2690,7 +2755,7 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (task.awaitingReferences) return Promise.resolve();
   if (task.archivePending && task.sourceUrl && !task.localReadyAt) return resumeGenerationArchive(userId, task);
   const pollOnce = kind === 'poll' || Boolean(task.providerTaskId);
-  if (task.type === 'audio' && ['queued','running'].includes(task.status)) return startGeneration(userId,task);
+  if (['audio','lyrics'].includes(task.type) && ['queued','running'].includes(task.status)) return startGeneration(userId,task);
   if (task.status === 'queued' && !task.awaitingReferences) return startGeneration(userId, task, { deferPolling:true });
   if (task.type === 'image' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiImageGeneration(userId, task, { pollOnce });
   if (task.type === 'image' && task.provider === 'tuzi' && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
@@ -3146,6 +3211,61 @@ const promptPrecheckMode = ['off', 'shadow', 'enforce'].includes(process.env.PRO
 const promptPrecheck = { mode:() => promptPrecheckMode, scan:(prompt, { modelId }) => scanPromptRisk(prompt, { modelId }), record:recordPromptPrecheckEvent };
 const promptPrecheckRoute = createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUser, promptPrecheck });
 const speech=createSpeechService({sql,currentPricing});
+async function lyricsRoute(req, res, url) {
+  if (url.pathname !== '/api/music/lyrics' || !['GET','POST'].includes(req.method)) return false;
+  const user = await requireUser(req, res);
+  if (!user) return true;
+  const scope = requireDesktopWorkspaceScope(req, res);
+  if (!scope) return true;
+  const input = req.method === 'POST' ? await bodyJson(req) : null;
+  if (!input && !url.searchParams.has('requestId')) {
+    const items = listLyricsGenerations(user.id, { deviceId:scope.deviceId, workspaceId:scope.workspaceId, limit:20 })
+      .map(task => ({
+        id:task.id,
+        prompt:task.prompt,
+        lyrics:task.lyrics,
+        createdAt:task.finishedAt || task.createdAt,
+      }));
+    return sendJson(res, 200, { items }), true;
+  }
+  const requestId = input ? input.requestId : url.searchParams.get('requestId');
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(requestId)) {
+    return sendJson(res, 400, {error:'请求无效，请重试'}), true;
+  }
+  const id = generationRequestFingerprint({type:'lyrics', userId:user.id, scope, requestId});
+  const present = task => ({
+    status:task.status,
+    ...(task.status === 'completed' ? { id:task.id, lyrics:task.lyrics, createdAt:task.finishedAt || task.createdAt } : {}),
+    ...(task.status === 'failed' ? { refunded:task.creditStatus==='refunded' } : {}),
+    balance:walletOf(user.id).balance,
+  });
+  const previous = findGeneration(user.id, id, scope);
+  if (!input) return sendJson(res, previous ? 200 : 404, previous ? present(previous) : {error:'找不到这次歌词创作'}), true;
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
+  if (!prompt || prompt.length > 500) return sendJson(res, 400, {error:'请填写 1 到 500 字的写词要求'}), true;
+  if (previous) {
+    if (previous.prompt !== prompt) return sendJson(res, 409, {error:'写词要求已变化，请重新提交'}), true;
+    return sendJson(res, 202, present(previous)), true;
+  }
+  if (!process.env.DUOMI_API_KEY) return sendJson(res, 503, {error:'AI 写词暂不可用，请稍后重试'}), true;
+  const timestamp = now();
+  const task = {
+    id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
+    type:'lyrics', modelId:'suno-lyrics', provider:'duomi', prompt, status:'queued', creditCost:1,
+    creditCostMicro:creditsToMicro(1), creditStatus:'charged', createdAt:timestamp, updatedAt:timestamp,
+  };
+  const charged = await chargeGenerationMicro(user.id, id, task.creditCostMicro, {
+    modelId:task.modelId, note:'AI 写词', onCharged:() => {
+      saveGeneration(user.id, task);
+      enqueueGenerationJob({ userId:user.id, generationId:id });
+    },
+  });
+  if (charged.error) return sendJson(res, charged.status, {error:charged.error,balance:charged.balance}), true;
+  const saved = findGeneration(user.id, id, scope);
+  if (saved.prompt !== prompt) return sendJson(res, 409, {error:'写词要求已变化，请重新提交'}), true;
+  return sendJson(res, 202, present(saved)), true;
+}
+
 const generationRoute = createGenerationRouteHandler({
   selectImageRoute,
   videoUpscale,
@@ -3164,6 +3284,7 @@ const generationRoute = createGenerationRouteHandler({
   loadDramaProject,
   validateVideoRequest,
   validateReferenceAssets,
+  validateMusicReference,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
   stagedReferenceImageCount,
@@ -3560,6 +3681,7 @@ const server = http.createServer(async (req, res) => {
     if (await dramaRoute(req, res, url)) return;
 
     if (await promptPrecheckRoute(req, res, url)) return;
+    if (await lyricsRoute(req, res, url)) return;
     if (await generationRoute(req, res, url)) return;
     if (await filesRoute(req, res, url)) return;
 

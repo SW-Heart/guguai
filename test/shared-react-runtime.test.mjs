@@ -43,14 +43,14 @@ test('shipped islands import the same immutable runtime without embedding React'
 
 test('both paths to React components use fresh cache keys from the HTML entry', () => {
   const entries = [
-    ['public/index.html', '/app.js?v=681'],
+    ['public/index.html', '/app.js?v=684'],
     ['public/app.js', './features/projects/library.js?v=5'],
-    ['public/app.js', './features/agent/workspace.js?v=209'],
-    ['public/app.js', './drama-studio.js?v=344'],
+    ['public/app.js', './features/agent/workspace.js?v=212'],
+    ['public/app.js', './drama-studio.js?v=347'],
     ['public/features/projects/library.js', '../../vendor/ui/create-project.js?v=5'],
     ['public/features/agent/workspace.js', '../../vendor/ui/create-project.js?v=5'],
-    ['public/features/agent/workspace.js', '../drama/director-workspace.js?v=233'],
-    ['public/drama-studio.js', './features/drama/director-workspace.js?v=233'],
+    ['public/features/agent/workspace.js', '../drama/director-workspace.js?v=236'],
+    ['public/drama-studio.js', './features/drama/director-workspace.js?v=236'],
     ['public/features/drama/director-workspace.js', '../../vendor/director/reference-canvas.js?v=43'],
   ];
   for (const [file, url] of entries) assert.ok(read(file).includes(url), `${file} must use ${url}`);

@@ -27,6 +27,14 @@ export function sunoPayload(request) {
   const sliders = {};
   if (request.styleWeight != null) sliders.style_weight = request.styleWeight / 100;
   if (request.weirdness != null) sliders.weirdness_constraint = request.weirdness / 100;
+  if (request.musicAction) {
+    if (!request.musicReferenceClipId) throw new Error('参考音频暂不可用');
+    if (request.musicAction === 'extend') {
+      body.continue_clip_id = request.musicReferenceClipId;
+      body.continue_at = request.continueAt;
+    } else body.cover_clip_id = request.musicReferenceClipId;
+    if (request.audioWeight != null) sliders.audio_weight = request.audioWeight / 100;
+  }
   const gender = !request.instrumental && request.vocalGender;
   if (gender || Object.keys(sliders).length) {
     body.metadata = { create_mode:'custom' };
@@ -48,13 +56,52 @@ export function createSunoProvider({
     if (!apiKey) throw new Error('音乐服务暂不可用');
     const response = await fetchImpl(`${baseUrl.replace(/\/$/, '')}/api/suno/${path}`, {
       method:body ? 'POST' : 'GET', redirect:'error', signal:AbortSignal.timeout(60_000),
-      headers:{ Authorization:apiKey, 'Content-Type':'application/json; charset=utf-8' },
+      headers:{ Authorization:apiKey, ...(path.startsWith('uploads/') ? { key:apiKey } : {}), 'Content-Type':'application/json; charset=utf-8' },
       ...(body ? { body:JSON.stringify(body) } : {}),
     });
     if (!response.ok) throw new Error(`音乐服务请求失败（${response.status}）`);
     const payload = await response.json();
     if (![0, 200].includes(Number(payload?.code))) throw new Error('音乐服务未能处理请求');
     return payload.data;
+  }
+
+  async function submitLyrics(prompt) {
+    const id = await call('submit/lyrics', { prompt });
+    if (typeof id !== 'string' || !id.trim()) throw new Error('歌词生成未能开始');
+    return id;
+  }
+
+  async function pollLyrics(id) {
+    const row = await call('feed?task_id=' + encodeURIComponent(id));
+    if (row?.task_id !== id || row.action !== 'lyrics') throw new Error('暂时无法获取歌词');
+    if (['pending', 'running'].includes(row.state)) return null;
+    const drafts = [row.data?.ret_a, row.data?.ret_b].flatMap(item => {
+      const text = typeof item?.text === 'string' ? item.text.trim() : '';
+      if (!text || item.status !== 'complete') return [];
+      return [{ title:String(item.title || '').slice(0, 80), text:text.slice(0, 5000) }];
+    });
+    if (row.state !== 'succeeded' || !drafts.length) throw Object.assign(new Error('歌词生成失败'), { upstreamTerminal:true });
+    return drafts;
+  }
+
+  async function uploadAudio(file, extension) {
+    const row = await call('uploads/audio', { file, extension });
+    if (typeof row?.task_id !== 'string' || !row.task_id.trim()) throw new Error('参考音频暂不可用，请换一段音频');
+    return row.task_id;
+  }
+
+  async function pollUpload(id) {
+    const data = await call('uploads/feed?task_id=' + encodeURIComponent(id));
+    const row = Array.isArray(data)
+      ? data.find(item=>item?.task_id===id) || (data.length===1 ? data[0] : null)
+      : data;
+    if (!row || (row.task_id && row.task_id !== id)) return { pending:true };
+    const state = String(row.state || row.status || '').toLowerCase();
+    if (['error','failed','cancelled'].includes(state)) return { failed:true };
+    const clip = row.clip || row;
+    const clipId = clip.clip_id || clip.id;
+    if (['pending','running','queued','processing'].includes(state) || typeof clipId !== 'string' || !clipId.trim() || clipId === id) return { pending:true };
+    return { clipId };
   }
 
   async function submit(request) {
@@ -84,5 +131,5 @@ export function createSunoProvider({
     return { data:buffer, mimeType, format, title:String(row.title || '').slice(0, 80), clipId,
       coverUrl:sunoCoverUrl(row.image_url || row.image_large_url, clipId), audioUrl:row.audio_url };
   }
-  return { submit, poll };
+  return { submit, poll, uploadAudio, pollUpload, submitLyrics, pollLyrics };
 }

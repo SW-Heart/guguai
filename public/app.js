@@ -1,4 +1,6 @@
-import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=5';
+import { openLyricsWriter } from './features/music/lyrics.js?v=2';
+import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=1';
+import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=6';
 import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=22';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=11';
@@ -14,7 +16,7 @@ import { createDesktopScope } from './platform/desktop-scope.js?v=4';
 import { createTaskPoller } from './features/generation/polling.js?v=5';
 import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
-import { createCreditPresentation } from './features/credits/presentation.js?v=10';
+import { createCreditPresentation } from './features/credits/presentation.js?v=11';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
 import { createCreditRedemptionController } from './features/credits/redemption.js?v=1';
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
@@ -2328,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=209');
-const importDramaStudio = () => import('./drama-studio.js?v=344');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=212');
+const importDramaStudio = () => import('./drama-studio.js?v=347');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -2540,7 +2542,7 @@ function navigate(route, { historyMode = 'push' } = {}) {
   const validProjectPath=route==='project'&&/^\/projects\/[\w-]+\/?$/.test(window.location.pathname)&&!dramaProjectPath.test(window.location.pathname);
   const nextRoute=(routePaths[route]||validProjectPath)?route:'agent';
   const routeChanged = state.route !== nextRoute;
-  if (routeChanged && state.route === 'music') $$('#generationGrid audio').forEach(player => player.pause());
+  if (routeChanged && state.route === 'music') $$('#generationGrid audio, #musicReference audio').forEach(player => player.pause());
   const creativeRoutes=['agent','project'];
   // Dispose the old canvas before changing its grid or allowing a route-shell paint.
   if (creativeRoutes.includes(state.route) && !creativeRoutes.includes(nextRoute)) agentController?.suspend?.();
@@ -2586,7 +2588,7 @@ function navigate(route, { historyMode = 'push' } = {}) {
   cancelRouteContentRender();
   if (!wide) {
     $$('[data-panel]').forEach(panel => toggleClass(panel, 'hidden', panel.dataset.panel !== nextRoute));
-    if (nextRoute === 'music') updateMusicCost();
+    if (nextRoute === 'music') syncMusicForm();
     renderRouteLoadingShell(nextRoute);
   } else if (files) {
     renderRouteLoadingShell('files');
@@ -2910,6 +2912,7 @@ function bindTrackPlayer(card, audio) {
   };
   audio.addEventListener('play', () => {
     $$('#generationGrid audio').forEach(other => { if (other !== audio && !other.paused) other.pause(); });
+    card.ownerDocument?.querySelector('#musicReference audio')?.pause();
     playing(true);
   });
   for (const event of ['pause','ended','error']) audio.addEventListener(event, () => playing(false));
@@ -2933,7 +2936,7 @@ function taskCard(task) {
   const player = localReady && task.musicMode ? `
     <div class="track-info">
       <div><b title="${esc(musicTitle)}">${esc(musicTitle)}</b>
-        <small>${modelIcon(task.modelId)}${esc(generationModelName(task))}${task.musicVersion ? ' · 版本 ' + esc(task.musicVersion) : ''}</small>
+        <small>${modelIcon(task.modelId)}${esc(generationModelName(task))}${task.musicVersion ? ' · 版本 ' + esc(task.musicVersion) : ''}${task.musicPartial?' · 续写片段':''}</small>
       </div>
       <button type="button" data-track-play aria-label="播放${esc(musicTitle)}"></button>
     </div>
@@ -2966,6 +2969,8 @@ function taskCard(task) {
   const regenerateAction = isVideoUpscaleTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
   const completedActions = localReady
     ? `<div class="card-workflow-actions" aria-label="作品操作">
+        ${player ? `<button class="task-action music-remix" type="button" data-action="cover" data-task-id="${task.id}">翻唱</button>
+        <button class="task-action music-remix" type="button" data-action="extend" data-task-id="${task.id}">续写</button>` : ''}
         ${imageActions}
         ${upscaleAction}
         ${regenerateAction}
@@ -3135,7 +3140,7 @@ function historyTaskSummary(task) {
   return prompt ? prompt.slice(0, 90) + (prompt.length > 90 ? '…' : '') : `未命名${task.type === 'image' ? '图像' : '视频'}`;
 }
 function historyTaskMeta(task) {
-  if (task.musicMode) return `音乐 · ${generationModelName(task)} · ${task.instrumental ? '纯音乐' : '歌曲'}`;
+  if (task.musicMode) return `${task.musicPartial?'续写片段':task.musicAction==='extend'?'续写':task.musicAction==='cover'?'翻唱':'音乐'} · ${generationModelName(task)} · ${task.instrumental ? '纯音乐' : '歌曲'}`;
   const type = task.type === 'image' ? '图像' : '视频';
   const parameter = task.type === 'image' ? task.size || '—' : isVideoUpscaleTask(task) ? videoUpscale.resolutionText(task) : `${task.aspectRatio || '—'} · ${task.duration || '—'} 秒`;
   return `${type} · ${generationModelName(task)} · ${parameter}`;
@@ -3154,9 +3159,11 @@ function historyTaskRow(task) {
   const credit = historyTaskCredit(task);
   const canContinue = ['completed', 'failed'].includes(task.status);
   const action = task.status === 'failed' ? `<button class="history-action" type="button" data-action="retry" data-task-id="${esc(task.id)}">重试</button>` : canContinue ? `<button class="history-action" type="button" data-action="continue" data-task-id="${esc(task.id)}">再创作</button>` : '';
+  const remix = task.musicMode && task.status === 'completed' && fileById(task.assetId)?.localStatus === 'saved'
+    ? `<button class="history-action" type="button" data-action="cover" data-task-id="${esc(task.id)}">翻唱</button><button class="history-action" type="button" data-action="extend" data-task-id="${esc(task.id)}">续写</button>` : '';
   const deletable = !taskLocalSyncing(task) && !['queued', 'running'].includes(task.status);
   const creditMarkup = `<em class="history-credit${credit ? '' : ' is-empty'}"${credit ? '' : ' aria-hidden="true"'}>${esc(credit)}</em>`;
-  return `<article class="generation-history-row" data-record-id="${esc(task.id)}"><button class="history-open" type="button" data-task-id="${esc(task.id)}" aria-label="查看${esc(summary)}"><span class="history-thumb ${status}">${historyTaskThumbnail(task)}</span><span class="history-copy"><b title="${esc(summary)}">${esc(summary)}</b><small>${esc(historyTaskMeta(task))}</small></span><span class="history-status ${status}"><i aria-hidden="true"></i>${esc(statusText(status))}</span><time datetime="${esc(taskRecency(task))}">${esc(fullDateText(taskRecency(task)))}</time>${creditMarkup}</button><span class="history-actions">${action}${deletable ? `<button class="history-action history-delete" type="button" data-action="delete" data-task-id="${esc(task.id)}">删除</button>` : ''}</span></article>`;
+  return `<article class="generation-history-row${remix?' music-history-row':''}" data-record-id="${esc(task.id)}"><button class="history-open" type="button" data-task-id="${esc(task.id)}" aria-label="查看${esc(summary)}"><span class="history-thumb ${status}">${historyTaskThumbnail(task)}</span><span class="history-copy"><b title="${esc(summary)}">${esc(summary)}</b><small>${esc(historyTaskMeta(task))}</small></span><span class="history-status ${status}"><i aria-hidden="true"></i>${esc(statusText(status))}</span><time datetime="${esc(taskRecency(task))}">${esc(fullDateText(taskRecency(task)))}</time>${creditMarkup}</button><span class="history-actions">${remix}${action}${deletable ? `<button class="history-action history-delete" type="button" data-action="delete" data-task-id="${esc(task.id)}">删除</button>` : ''}</span></article>`;
 }
 function bindHistoryRow(row) {
   row.querySelector('.history-open')?.addEventListener('click', event => openGenerationDetail(event.currentTarget.dataset.taskId));
@@ -3311,6 +3318,10 @@ function generationParameterRows(task) {
   const rows = [detailRow('使用模型', generationModelName(task))];
   if (task.musicMode) {
     if (task.title) rows.push(detailRow('曲名', task.title));
+    if (task.musicAction) rows.push(detailRow('创作方式', task.musicAction === 'cover' ? '翻唱' : '续写'));
+    if (task.musicPartial) rows.push(detailRow('作品内容', '仅续写片段，原曲未能合并'));
+    if (task.continueAt != null) rows.push(detailRow('续写起点', task.continueAt + ' 秒'));
+    if (task.audioWeight != null) rows.push(detailRow('音频参考度', task.audioWeight + '%'));
     rows.push(detailRow('音乐类型', task.instrumental ? '纯音乐' : '歌曲'));
     if (task.style) rows.push(detailRow('音乐风格', task.style));
     if (task.exclude) rows.push(detailRow('排除风格', task.exclude));
@@ -3523,7 +3534,11 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
 async function regenerateFromTask(task) {
   if (task.musicMode) {
     if (state.detailTaskId) closeGenerationDetail();
-    musicDraft = { ...musicSettings({...task,quantity:task.batchSize}), modelId:task.modelId, prompt:task.prompt || '' };
+    const ids = task.musicAction ? task.referenceAssetIds || [] : [];
+    if (ids.some(id => !fileById(id))) await loadFilesByIds(ids).catch(()=>{});
+    const attachments = ids.map(id=>fileById(id)).filter(Boolean);
+    if (task.musicAction && !attachments.length) toast('原参考音频已失效，请重新选择');
+    musicDraft = { ...musicSettings({...task,quantity:task.batchSize}), attachments, modelId:task.modelId, prompt:task.prompt || '' };
     navigate('music');
     syncMusicForm();
     $('#musicPrompt').focus();
@@ -3585,6 +3600,22 @@ function handleTaskAction(action, id, button = null) {
   if (action === 'preview' || action === 'more') return openGenerationDetail(id);
   if (action === 'reference') { continueFromTask(task, 'image', true, { forceOutput:true, carryPrompt:false }); return; }
   if (action === 'video-reference') { continueFromTask(task, 'video', true, { forceOutput:true, carryPrompt:false }); return; }
+  if (task.musicMode && (action === 'cover' || action === 'extend')) {
+    const file = fileById(task.assetId);
+    if (!file) return toast('找不到这首音乐，请重新选择');
+    if (state.detailTaskId) closeGenerationDetail();
+    if (!musicDraft.prompt.trim() && !musicDraft.lyricsText && !musicDraft.style) {
+      musicDraft.instrumental = Boolean(task.instrumental);
+      musicDraft.style = task.style || '';
+      if (task.instrumental) musicDraft.prompt = musicDraft.style;
+    }
+    setMusicAudio(file,action);
+    if (action === 'cover' && !musicDraft.instrumental && !musicDraft.prompt && !task.instrumental && task.musicMode === 'custom') {
+      musicDraft.prompt = task.prompt || '';
+      syncMusicForm();
+    }
+    return;
+  }
   if (action === 'regenerate') { void regenerateFromTask(task); return; }
   if (action === 'copy') { void copyTaskAsset(task, button); return; }
   if (action === 'upscale') { void videoUpscale.open(task); return; }
@@ -3605,7 +3636,7 @@ function openGenerationDetail(id) {
   const asset = fileById(task.assetId);
   const localSyncing = taskLocalSyncing(task, asset);
   const localReady = Boolean(asset && asset.localStatus === 'saved' && !localSyncing);
-  if (task.musicMode) $$('#generationGrid audio').forEach(player => player.pause());
+  if (task.musicMode) $$('#generationGrid audio,#musicReference audio').forEach(player => player.pause());
   if (localSyncing && !requireDesktopLocalAsset(asset)) return; state.detailTaskId = id;
   const displayStatus = taskDisplayStatus(task, asset);
   const detailFailure = task.status === 'failed' ? taskFailure(task) : null;
@@ -4016,11 +4047,11 @@ async function registerCanvasFile(file) {
   notifyUploadSurfaceChanged();
   return fileById(file.id)||file;
 }
-function pickAndImportDramaCanvasAsset({ chat = false, generation = false, projectAssets = false, multiple = false, maxFiles = 30 } = {}) {
+function pickAndImportDramaCanvasAsset({ music = false, chat = false, generation = false, projectAssets = false, multiple = false, maxFiles = 30 } = {}) {
   return new Promise(resolve => {
     if (!$('#referenceDialog')) { resolve(null); return; }
     if (canvasAssetRequest) canvasAssetRequest.resolve(null);
-    canvasAssetRequest = { resolve, projectAssets, chat:chat||generation||projectAssets, generation, multiple:!generation&&multiple, limit:!generation&&multiple?(chat?Math.max(1,Math.min(30,maxFiles)):Infinity):1 };
+    canvasAssetRequest = { resolve, music, projectAssets, chat:chat||generation||projectAssets, generation, multiple:!generation&&multiple, limit:!generation&&multiple?(chat?Math.max(1,Math.min(30,maxFiles)):Infinity):1 };
     openReferenceDialog('canvas');
   });
 }
@@ -4188,6 +4219,13 @@ function openVideoFrameDialog(frame) {
 }
 function closeReferenceDialog() { imagePromptMentionRequest = null; videoPromptMentionRequest = null; $('#referenceDialog').close(); }
 $('#closeReference').onclick = $('#cancelReference').onclick = closeReferenceDialog;
+$('#referenceDialog').addEventListener('close', () => {
+  const audio=$('#musicChoicePlayer');
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+});
+$('#musicChoicePlayer').onplay=()=>$$('.music-ref audio,#generationGrid audio').forEach(audio=>audio.pause());
 $('#referenceDialog').addEventListener('close', () => { const request = canvasAssetRequest; if (!referenceDialogCommitted) { restoreReferenceDialogOriginal(); cleanupUncommittedReferenceJobs(); renderReferences(); } referenceDialogCommitted=false; referenceDialogOriginal=null; imagePromptMentionRequest = null; videoPromptMentionRequest = null; if (request) { canvasAssetRequest=null; request.resolve(null); } });
 $('#confirmReference').onclick = () => {
   if (state.referenceTarget === 'canvas') {
@@ -4225,6 +4263,7 @@ async function uploadCanvasDialogAsset() {
     if(remaining<=0){toast(`一次最多添加 ${request?.limit||1} 个文件`);return;}
     const files = await desktopImportToContext(chat?'director-chat':'director-canvas', { multiple:Boolean(request?.multiple), maxFiles:remaining });
     if(canvasAssetRequest!==request)return;
+    if (request?.music && files.some(file=>file.kind !== 'audio')) return toast('请选择音频文件');
     const valid=files.filter(item => item && (chat?['image','video','audio']:['image','video']).includes(item.kind));
     if (!valid.length) return;
     const ids=new Set(valid.map(file=>file.id));
@@ -4251,6 +4290,7 @@ function resetReferenceDialogScroll() {
   if (grid) grid.scrollTop = 0;
 }
 function renderReferenceDialog() {
+  const isMusic=Boolean(canvasAssetRequest?.music);
   const isChat=Boolean(canvasAssetRequest?.chat);
   const isProjectAssets=Boolean(canvasAssetRequest?.projectAssets);
   const isCanvas = state.referenceTarget === 'canvas';
@@ -4259,7 +4299,7 @@ function renderReferenceDialog() {
   const promptMentionMode = ['image', 'video'].includes(state.referenceTarget) && Boolean(isVideo ? videoPromptMentionRequest : imagePromptMentionRequest);
   const canvasLimit=canvasAssetRequest?.limit||1;
   const limits = isCanvas ? { image: canvasLimit, video: canvasLimit, audio: isChat?canvasLimit:0, total: canvasLimit } : isFrame ? { image: 1, video: 0, audio: 0, total: 1 } : isVideo ? referenceLimits() : { image: 7, video: 0, audio: 0, total: 7 };
-  const allowedKinds = isCanvas ? new Set(isChat?['image','video','audio']:['image','video']) : isFrame ? new Set(['image']) : isVideo ? referenceFileKinds() : new Set(['image']);
+  const allowedKinds = isMusic ? new Set(['audio']) : isCanvas ? new Set(isChat?['image','video','audio']:['image','video']) : isFrame ? new Set(['image']) : isVideo ? referenceFileKinds() : new Set(['image']);
   if (state.referenceKind !== 'all' && !allowedKinds.has(state.referenceKind)) state.referenceKind = 'all';
   const visibleKind = state.referenceKind;
   state.dialogSelection = state.dialogSelection.filter(id => { const file=referenceFileById(id); return file && allowedKinds.has(file.kind); });
@@ -4267,18 +4307,26 @@ function renderReferenceDialog() {
   const selectedFiles = limitSelectionIds.map(id => referenceFileById(id)).filter(Boolean);
   const counts = Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, selectedFiles.filter(file => file.kind === kind).length]));
   const totalSelected = limitSelectionIds.length;
-  $('#referenceDialog h2').textContent = isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : '选择参考素材';
-  $('#referenceDialog .dialog-help').textContent = isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
+  $('#referenceDialog h2').textContent = isMusic ? '选择参考音频' : isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : '选择参考素材';
+  $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 25 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
   $('#dialogUpload').innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>${isCanvas ? '上传文件' : isFrame ? '上传首尾帧图片' : '上传素材'}</span>`;
   $('#selectionCount').textContent = isCanvas ? (Number.isFinite(canvasLimit)?`已选择 ${totalSelected} / ${canvasLimit}`:`已选择 ${totalSelected} 个`) : isFrame ? `已选择 ${totalSelected} / 1` : `已选择 ${totalSelected} / ${limits.total}（图片 ${counts.image}、视频 ${counts.video}、音频 ${counts.audio}）`;
-  const confirmLabel = isCanvas ? (isProjectAssets?'添加资产':canvasAssetRequest?.generation?'使用此素材':isChat?'添加到对话':'添加到画布') : isFrame ? '使用此图片' : promptMentionMode ? '插入并使用所选素材' : '使用所选素材';
+  const confirmLabel = isMusic ? '使用此音频' : isCanvas ? (isProjectAssets?'添加资产':canvasAssetRequest?.generation?'使用此素材':isChat?'添加到对话':'添加到画布') : isFrame ? '使用此图片' : promptMentionMode ? '插入并使用所选素材' : '使用所选素材';
   $('#confirmReference').textContent = confirmLabel;
+  $('#confirmReference').disabled = isMusic && !selectedFiles.length;
+  $('#referenceDialog').classList.toggle('music-picker',isMusic);
+  const audio=$('#musicChoicePlayer');
+  const choice=isMusic && selectedFiles[0]?.url;
+  audio.hidden=!choice;
+  if (!choice) audio.pause();
+  else if (audio.getAttribute('src')!==choice) audio.src=choice;
   const kindLabels = { all:'全部', image:'图片', video:'视频', audio:'音频' };
   const uploadContext = isCanvas ? (isChat?'director-chat':'director-canvas') : 'reference';
   // A local copy already uploaded for reference is listed once; keep it visible only while it is still selected.
   const listedFileIds = new Set(withoutSupersededLocalFiles(state.files).map(file => file.id));
   const pickerFiles = state.files.filter(file => listedFileIds.has(file.id) || state.dialogSelection.includes(file.id));
   const kindCounts = Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, pickerFiles.filter(file => file.localStatus !== 'missing' && allowedKinds.has(file.kind) && file.kind === kind).length + state.uploadJobs.filter(job => job.context === uploadContext && !job.deferUpload && allowedKinds.has(job.kind) && job.kind === kind).length]));
+  $('#referenceKindFilter').hidden = isMusic;
   $('#referenceKindFilter').innerHTML = [['all', '全部'], ...['image', 'video', 'audio'].filter(kind => allowedKinds.has(kind)).map(kind => [kind, kindLabels[kind]])].map(([kind, label]) => `<button type="button" role="tab" class="${visibleKind === kind ? 'active' : ''}" data-reference-kind="${kind}" aria-selected="${visibleKind === kind}"><span>${label}</span><small>${kind === 'all' ? kindCounts.image + kindCounts.video + kindCounts.audio : kindCounts[kind]}</small></button>`).join('');
   $$('#referenceKindFilter [data-reference-kind]').forEach(button => button.onclick = () => { state.referenceKind = button.dataset.referenceKind; renderReferenceDialog(); });
   const uploadJobs = state.uploadJobs.filter(job => job.context === uploadContext);
@@ -4291,12 +4339,17 @@ function renderReferenceDialog() {
   const uploadMarkup = uploadJobs.filter(job => !job.deferUpload && (visibleKind === 'all' || job.kind === visibleKind)).map(job => uploadJobCard(job, 'reference')).join('');
   const pendingLocalAssetIds = new Set(pendingJobs.map(job => job.localAssetId).filter(Boolean));
   const files = sortFilesByRecency(pickerFiles.filter(file => file.localStatus !== 'missing' && allowedKinds.has(file.kind) && (visibleKind === 'all' || file.kind === visibleKind) && (file.localOnly ? Boolean(window.guguDesktop) && !pendingLocalAssetIds.has(file.localId || file.id) : !uploadingAssetIds.has(file.id))));
-  const fileMarkup = files.map(file => `<button class="reference-option ${state.dialogSelection.includes(file.id) ? 'selected' : ''}" data-id="${file.id}" type="button">${referenceMediaMarkup(file, file.name)}<span>${esc(file.name)}</span><i>✓</i></button>`).join('');
+  const fileMarkup = isMusic ? files.map(file=>{
+    const selected=state.dialogSelection.includes(file.id);
+    const duration=file.duration ? trackTime(file.duration) : '';
+    const size=file.size ? (file.size/1024**2).toFixed(1)+' MB' : '';
+    return `<button type="button" class="reference-option${selected?' selected':''}" aria-pressed="${selected}" data-id="${esc(file.id)}"><span title="${esc(file.name)}">${esc(file.name)}</span><small>${[duration,size].filter(Boolean).join(' · ')}</small></button>`;
+  }).join('') : files.map(file => `<button class="reference-option ${state.dialogSelection.includes(file.id) ? 'selected' : ''}" data-id="${file.id}" type="button">${referenceMediaMarkup(file, file.name)}<span>${esc(file.name)}</span><i>✓</i></button>`).join('');
   const grid = $('#referenceGrid');
   const activeUploads = uploadJobs.filter(job => !job.deferUpload && (visibleKind === 'all' || job.kind === visibleKind));
   const contentKey = JSON.stringify([isCanvas, pendingMarkup, fileMarkup, activeUploads.map(job => [job.id, job.kind, job.previewUrl, job.name])]);
   if (grid.dataset.referenceContentKey !== contentKey || !grid.childElementCount) {
-    grid.innerHTML = pendingMarkup + uploadMarkup + (fileMarkup || pendingMarkup || uploadMarkup ? fileMarkup : emptyState(isCanvas ? '文件库中没有可用素材' : '没有可用参考素材', isCanvas ? '先上传一张图片或视频到文件库。' : '先上传可用的图片、视频或音频。'));
+    grid.innerHTML = pendingMarkup + uploadMarkup + (fileMarkup || pendingMarkup || uploadMarkup ? fileMarkup : emptyState(isMusic ? '还没有可用音频' : isCanvas ? '文件库中没有可用素材' : '没有可用参考素材', isMusic ? '选择本地音乐开始创作。' : isCanvas ? '先上传一张图片或视频到文件库。' : '先上传可用的图片、视频或音频。'));
     grid.dataset.referenceContentKey = contentKey;
   }
   renderUploadJobCards(grid, activeUploads, 'reference', pendingJobs.length);
@@ -4321,6 +4374,7 @@ function renderReferenceDialog() {
         else if (['image','video'].includes(state.referenceTarget)) state.refs[state.referenceTarget] = state.refs[state.referenceTarget].filter(item => item !== id);
       }
     } else {
+      if (isMusic) { state.dialogSelection = [id]; renderReferenceDialog(); return; }
       const alreadyReferenced = promptMentionMode && state.refs[state.referenceTarget].includes(id);
       if (!alreadyReferenced && totalSelected >= limits.total) return toast(`参考素材最多选择 ${limits.total} 个`);
       if (!alreadyReferenced && (counts[file.kind] || 0) >= (limits[file.kind] || 0)) return toast(`参考${file.kind === 'image' ? '图片' : file.kind === 'video' ? '视频' : '音频'}最多选择 ${limits[file.kind] || 0} 个`);
@@ -4599,13 +4653,30 @@ function syncVideoModelParameters({ reset = false } = {}) {
 }
 function closeProductSelects(except=null) { $$('.product-select').forEach(widget => { if (widget === except) return; widget.querySelector('.product-select-menu')?.classList.add('hidden'); widget.querySelector('.product-select-trigger')?.setAttribute('aria-expanded', 'false'); }); }
 let musicDraft = newMusicDraft();
+function setMusicAudio(file,action) {
+  if (file?.size > 25 * 1024 ** 2) return toast('请选择不超过 25 MB 的参考音频');
+  selectMusicReference(musicDraft,file,action);
+  syncMusicForm();
+  $('#musicReference').scrollIntoView({block:'nearest'});
+}
+async function pickMusicAudio(){
+  const draft=musicDraft;
+  const file=await pickAndImportDramaCanvasAsset({generation:true,music:true});
+  if (file?.kind==='audio' && draft===musicDraft) setMusicAudio(file,draft.musicAction || 'cover');
+}
 const musicSliders = { musicStyleWeight:'styleWeight', musicWeirdness:'weirdness' };
 function syncMusicForm() {
   const draft = musicDraft;
   const custom = draft.musicMode === 'custom';
   const vocals = custom && !draft.instrumental;
+  mountMusicReference($('#musicReference'),draft,draft.attachments?.[0],{
+    choose:pickMusicAudio,remove:()=>setMusicAudio(null),refresh:syncMusicForm,changed:updateMusicCost,toast,
+  });
+  $('#musicForm .generate > span:first-child').textContent = custom && draft.musicAction
+    ? draft.musicAction === 'extend' ? '生成续写' : '生成翻唱' : '生成音乐';
   const { label, limit, placeholder } = musicPromptField(draft);
   $('#musicPromptLabel').textContent = label;
+  $('#writeMusicLyrics').hidden = !vocals;
   $('#musicPromptLimit').textContent = limit;
   const prompt = $('#musicPrompt');
   prompt.maxLength = limit;
@@ -4663,6 +4734,7 @@ function showMusicPromptError(message) {
 function musicMissingPrompt(draft) {
   if (draft.prompt.trim()) return '';
   if (draft.musicMode === 'simple') return '写下想要的音乐描述后即可生成';
+  if (!draft.instrumental && draft.musicAction === 'extend') return '请填写接下来要唱的歌词';
   return draft.instrumental ? '描述想要的曲风、乐器或节奏后即可生成' : '写下歌词后即可生成，也可以切换到灵感创作';
 }
 for (const [name,delta] of [['Decrease',-2],['Increase',2]]) {
@@ -4710,7 +4782,29 @@ for (const [id,key] of Object.entries(musicSliders)) {
     updateMusicCost();
   };
 }
+$('#writeMusicLyrics').onclick = () => {
+  const draft = musicDraft;
+  const account = accountScope.snapshot();
+  const canApply = () => accountScope.isCurrent(account) && musicDraft === draft
+    && state.route === 'music' && draft.musicMode === 'custom' && !draft.instrumental;
+  openLyricsWriter({
+    draft, request:api, canApply, hasLyrics:()=>Boolean(draft.prompt.trim()),
+    continuation:draft.musicAction === 'extend',
+    onBalance:balance=>setCreditBalance(balance - pendingGenerationCredits),
+    apply:text => {
+      const prompt = $('#musicPrompt');
+      prompt.value = text;
+      prompt.dispatchEvent(new Event('input',{ bubbles:true }));
+      requestAnimationFrame(()=>prompt.focus());
+    },
+  });
+};
 $('#musicForm').onkeydown = event => {
+  if (event.key === 'Enter' && event.target.matches('[data-mr="seconds"]')) {
+    event.preventDefault();
+    event.target.blur();
+    return;
+  }
   if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.isComposing) return;
   event.preventDefault();
   event.currentTarget.requestSubmit();
@@ -4733,7 +4827,7 @@ $('#musicForm').onsubmit = async event => {
   const key = JSON.stringify(payload);
   if (musicDraft.submission?.key !== key) musicDraft.submission = { key, id:crypto.randomUUID() };
   const requestId = musicDraft.submission.id;
-  const preparation = startGenerationPreparation('music',form,{prompt:payload.prompt,count:payload.quantity});
+  const preparation = startGenerationPreparation('music',form,{prompt:payload.prompt,count:payload.quantity,referenceIds:payload.referenceAssetIds});
   preparation.requestId = requestId;
   await submitGeneration('music',form,payload,preparation);
 };
@@ -4921,10 +5015,17 @@ async function submitGeneration(type, form, payload, preparation) {
       if (!accountScope.isCurrent(requestAccount)) return;
       const items = Array.isArray(page) ? page : page.items || [];
       const unavailable = localAssetIds.find(id => !items.some(item => item.id === id && item.localStatus === 'saved'));
-      if (unavailable) throw new Error('参考素材无法使用，请重新选择原图后再创作');
+      if (unavailable) throw new Error(type==='music'?'参考音频无法使用，请重新选择':'参考素材无法使用，请重新选择原图后再创作');
     }
     const referenceAssetIds = await resolveReferenceAssetIds(requestedReferenceIds);
     if (!accountScope.isCurrent(requestAccount)) return;
+    if (type === 'music' && referenceAssetIds.length) {
+      payload.referenceAssetIds = referenceAssetIds;
+      if (musicDraft.attachments?.[0]?.id === requestedReferenceIds[0]) {
+        musicDraft.attachments[0].id = referenceAssetIds[0];
+        if (musicDraft.submission?.id === preparation.requestId) musicDraft.submission.key = JSON.stringify(payload);
+      }
+    }
     const referenceCounts = referenceCountsForIds(referenceAssetIds);
     const quoteInput = type === 'video' ? { modelId:payload.modelId, aspectRatio:payload.aspectRatio, duration:payload.duration, quality:payload.quality, generationType:payload.generationType, referenceAssetIds:[], referenceCounts } : null;
     const quoteSignature = quoteInput ? JSON.stringify(quoteInput) : '';
@@ -4960,6 +5061,7 @@ async function submitGeneration(type, form, payload, preparation) {
     if (!accountScope.isCurrent(requestAccount)) return;
     const tasks = Array.isArray(result.tasks) ? result.tasks : [result];
     if (type !== 'music') chargedTasks = tasks;
+    else if (musicDraft.submission?.id === preparation.requestId) musicDraft.submission=null;
     preparation.clear();
     preparation.settle();
     state.tasks = [...tasks, ...state.tasks.filter(item => !tasks.some(task => task.id === item.id))];
@@ -5017,6 +5119,7 @@ function composerEmpty(type) {
 // cannot start, what was submitted comes back unless something new was typed.
 function takeComposer(type) {
   if (type === 'music') {
+    if (musicDraft.musicMode === 'custom' && musicDraft.musicAction) return () => {};
     const saved = musicDraft;
     musicDraft = { ...saved, prompt:'', title:'', submission:null };
     const cleared = musicDraft;

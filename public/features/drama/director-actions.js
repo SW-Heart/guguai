@@ -1,6 +1,6 @@
-import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=5';
+import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=6';
 import { normalizeProjectAssets } from './project-assets.js?v=4';
-import { normalizeLinks, entityKinds } from './canvas-links.js?v=4';
+import { normalizeLinks, entityKinds } from './canvas-links.js?v=5';
 // Persist only inert canvas attributes, never executable HTML or application state.
 function isMeaningfulRichText(node) {
  const html=typeof node?.$_htmlContent==='string'?node.$_htmlContent:(typeof node?.text==='string'?node.text:'');

@@ -11,6 +11,9 @@ import { modelPriceFields } from '../lib/pricing.mjs';
 import { createSunoProvider, sunoPayload, sunoCoverUrl } from '../providers/duomi-suno.mjs';
 import { musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
 import { changeMusicMode, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
+import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
+import { openLyricsWriter } from '../public/features/music/lyrics.js';
+import { createCreditPresentation } from '../public/features/credits/presentation.js';
 import vm from 'node:vm';
 import { createGenerationPresentation } from '../public/features/generation/presentation.js';
 import { createCanvasGenerationDraft, canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
@@ -70,7 +73,7 @@ test('music modes preserve distinct inputs, chosen tags, and percentage limits',
   assert.equal(request().metadata,undefined);
 });
 
-test('music drafts preserve separate lyrics, description and instrumental style on reopen, with text links only', () => {
+test('music drafts preserve separate lyrics, description and instrumental style on reopen, without treating a voice profile as a song', () => {
   const draft = createCanvasGenerationDraft('music');
   assert.equal(draft.musicMode,'custom');
   changeMusicMode(draft,'simple',false);
@@ -211,6 +214,30 @@ test('Suno clips have individual charges, survive restart, deliver scoped audio,
     assert.equal(walletOf(user.id).balance,7.5);
     await __test.processGenerationTask(user.id,read(batch[2].id));
     assert.equal(walletOf(user.id).balance,12.5);
+    const previousSong=read(child);
+    const extend={...custom,requestId:'music-reference-1',musicAction:'extend',continueAt:0.3,referenceAssetIds:[previousSong.assetId]};
+    for(const invalid of [{continueAt:10},{referenceAssetIds:['not-owned']}]){
+      await assert.rejects(submit({...extend,...invalid}),error=>error.statusCode===400);
+      assert.equal(walletOf(user.id).balance,12.5);
+    }
+    const extension=await submit(extend);
+    assert.equal(extension.status,202);
+    const [parent,other]=extension.data.tasks;
+    assert.deepEqual(parent.referenceAssetIds,[previousSong.assetId]);
+    const service={...provider,submit:async task=>{
+      assert.equal(sunoPayload(task).continue_clip_id,previousSong.musicClipId);
+      return ['tail-a','tail-b'];
+    }};
+    await __test.runMusicGeneration(user.id,read(parent.id),service);
+    const finished=read(parent.id);
+    await __test.runMusicGeneration(user.id,finished,service);
+    for(const output of [finished,read(other.id)]){
+      assert.equal(output.status,'completed');
+      assert.ok(output.duration>=0.79 && output.duration<0.95);
+      assert.equal(output.musicPartial,undefined);
+      assert.doesNotMatch(JSON.stringify(__test.publicGeneration(output)),/musicReferenceClipId|private-/);
+    }
+    assert.equal(walletOf(user.id).balance,7.5);
   }finally{
     globalThis.fetch=original;
     closeDatabase({checkpoint:false});rmSync(dir,{recursive:true,force:true});
@@ -231,6 +258,8 @@ test('music reuses the work grid and card actions, with safe, playable audio', (
   const html=context.taskCard(song);
   assert.match(html,/class="task-card completed has-track"/);
   assert.match(html,/data-track-play/);
+  assert.match(html,/data-action="cover"/);
+  assert.match(html,/data-action="extend"/);
   assert.match(html,/data-track-seek/);
   assert.match(html,/3:41/);
   assert.match(html,/版本 1/);
@@ -291,7 +320,7 @@ test('music controls move genre choices with their target and reset only the edi
   const state={route:'music',config:{music:{enabled:true},modelPrices:[{modelId:'suno-v6.1',unit:'song',credits:2.5}]}};
   const context=vm.createContext({
     state,$,$$:()=>[],Option:class {},newMusicDraft,musicModels,musicQuantityMax,musicPromptField,changeMusicMode,musicTags,
-    syncSegmentedControl(){},refreshProductSelect(){},autoResizePrompt(){},toggleClass(){},
+    mountMusicReference(){},toast(){},syncSegmentedControl(){},refreshProductSelect(){},autoResizePrompt(){},toggleClass(){},
   });
   const start=app.indexOf('let musicDraft = newMusicDraft();');
   vm.runInContext(app.slice(start,app.indexOf("$('#musicForm').onkeydown",start)),context);
@@ -386,16 +415,278 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=681'],
-    ['app.js', './drama-studio.js?v=344'],
-    ['app.js', './features/agent/workspace.js?v=209'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=233'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=233'],
+    ['index.html', '/app.js?v=684'],
+    ['app.js', './drama-studio.js?v=347'],
+    ['app.js', './features/agent/workspace.js?v=212'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=236'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=236'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
   for (const [file, url] of entries) {
     const source = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8');
     assert.ok(source.includes(url), `${file}: missing fresh ${url}`);
+  }
+});
+
+test('one song can be used for either action, preserving lyrics, cut and separate simple-mode draft',()=>{
+  const draft=createCanvasGenerationDraft('music');
+  const file={kind:'audio',id:'song-a',name:'晚风',duration:31.25};
+  Object.assign(draft,custom);
+  selectMusicReference(draft,file);
+  draft.audioWeight=0;
+  assert.equal(linkError(draft,{kind:'audio',id:'song-a'}),'');
+  const body=sunoPayload({...quote(canvasGenerationPayload(draft)).request,musicReferenceClipId:'clip-1'});
+  assert.equal(body.cover_clip_id,'clip-1');
+  assert.equal(body.continue_clip_id,undefined);
+  assert.equal(body.metadata.control_sliders.audio_weight,0);
+  assert.ok(body.metadata.can_control_sliders.includes('audio_weight'));
+  changeMusicMode(draft,'custom',false,'extend');
+  assert.equal(draft.prompt,'');
+  draft.prompt='下一段';
+  draft.continueAt=musicCut(40,file.duration);
+  assert.equal(draft.continueAt,31.2);
+  assert.equal(musicTime(96.5),'1:36');
+  const [restored]=normalizeDirectorWorkspace({generationDrafts:[draft]}).generationDrafts;
+  assert.equal(canvasGenerationPayload(restored).continueAt,31.2);
+  changeMusicMode(restored,'simple',false);
+  restored.prompt='新的灵感';
+  assert.equal(canvasGenerationPayload(restored).referenceAssetIds,undefined);
+  changeMusicMode(restored,'custom',false);
+  assert.equal(restored.prompt,'下一段');
+  selectMusicReference(restored,null);
+  assert.equal(restored.prompt,custom.prompt);
+  assert.equal(restored.continueAt,null);
+  assert.equal(restored.audioWeight,null);
+  assert.deepEqual(canvasGenerationPayload(restored),custom);
+  const input={...custom,musicAction:'extend',continueAt:20,referenceAssetIds:[file.id]};
+  for(const patch of [{musicMode:'simple'},{continueAt:-5},{continueAt:0},{audioWeight:101},{referenceAssetIds:[]},{referenceAssetIds:['a','b']}]){
+    assert.throws(()=>quote({...input,...patch}),e=>e.statusCode===400);
+  }
+});
+
+test('music reference upload resumes with the saved task and only submits a ready clip once',async()=>{
+  const calls=[];
+  const replies=[{task_id:'audio-a+b'},{state:'running'},{status:'complete',id:'uploaded-clip'},[{task_id:'song-1'},{task_id:'song-2'}]];
+  const provider=createSunoProvider({apiKey:'test',fetchImpl:async(url,options)=>{
+    calls.push({url,body:options.body&&JSON.parse(options.body)});
+    return {ok:true,json:async()=>({code:200,data:replies.shift()})};
+  }});
+  const task={...custom,musicAction:'extend',audioWeight:75,continueAt:9.5,
+    musicUploadId:await provider.uploadAudio('https://example.org/demo.wav','wav'),musicUploadAt:new Date().toISOString()};
+  const deps={provider,second:{},save:async()=>{}};
+  await advanceMusicJob(task,deps);
+  assert.equal(task.musicStartedAt,undefined);
+  const resumed=structuredClone(task);
+  await advanceMusicJob(resumed,deps);
+  assert.deepEqual(resumed.musicIds,['song-1','song-2']);
+  assert.ok(calls[0].url.endsWith('/uploads/audio'));
+  assert.deepEqual(calls[0].body,{file:'https://example.org/demo.wav',extension:'wav'});
+  assert.ok(calls[1].url.endsWith('/uploads/feed?task_id=audio-a%2Bb'));
+  assert.equal(calls[3].body.continue_clip_id,'uploaded-clip');
+  assert.equal(calls[3].body.continue_at,9.5);
+  assert.equal(calls[3].body.metadata.control_sliders.audio_weight,.75);
+  assert.equal(calls[3].body.cover_clip_id,undefined);
+});
+
+test('Suno lyrics submits once, polls pending to drafts, and marks terminal failures for refund', async () => {
+  const calls = [];
+  const replies = [
+    'lyric-1',
+    { task_id:'lyric-1', action:'lyrics', state:'running', data:null },
+    { task_id:'lyric-1', action:'lyrics', state:'succeeded', data:{
+      ret_a:{ status:'complete', title:'雨夜'.repeat(50), text:'第一段\n'.repeat(2000) },
+      ret_b:{ status:'complete', title:'微光', text:'一行灯火等我回家' },
+    }},
+    { task_id:'lyric-1', action:'lyrics', state:'succeeded', data:{
+      ret_a:{ status:'error', title:'失败', text:'' },
+      ret_b:{ status:'complete', title:'独白', text:'只有这一版可用' },
+    }},
+    { task_id:'lyric-1', action:'lyrics', state:'error', data:null },
+    { task_id:'other', action:'lyrics', state:'succeeded', data:{ ret_a:{ status:'complete', title:'x', text:'y' } } },
+  ];
+  const provider = createSunoProvider({
+    apiKey:'test',
+    baseUrl:'https://duomiapi.com',
+    fetchImpl:async (url, options) => {
+      calls.push({ url, method:options.method, body:options.body && JSON.parse(options.body) });
+      return { ok:true, json:async () => ({ code:200, data:replies.shift() }) };
+    },
+  });
+  const id = await provider.submitLyrics('写一首雨夜的歌');
+  assert.equal(id, 'lyric-1');
+  assert.equal(calls[0].url, 'https://duomiapi.com/api/suno/submit/lyrics');
+  assert.deepEqual(calls[0].body, { prompt:'写一首雨夜的歌' });
+  assert.equal(await provider.pollLyrics(id), null);
+  const two = await provider.pollLyrics(id);
+  assert.equal(two.length, 2);
+  assert.equal(two[0].title.length, 80);
+  assert.equal(two[0].text.length, 5000);
+  assert.deepEqual(two[1], { title:'微光', text:'一行灯火等我回家' });
+  assert.deepEqual(await provider.pollLyrics(id), [{ title:'独白', text:'只有这一版可用' }]);
+  await assert.rejects(provider.pollLyrics(id), error => error.upstreamTerminal === true);
+  await assert.rejects(provider.pollLyrics(id), error => error.upstreamTerminal === undefined);
+});
+
+test('AI lyrics writer previews two versions before replacing, shows refund status, and resumes the same request', async () => {
+  const originalDocument = globalThis.document;
+  const makeNode = (tag = 'div', attrs = {}) => {
+    const node = {
+      tag, attrs:{}, children:[], hidden:false, disabled:false, value:'', textContent:'', isConnected:false, ...attrs,
+      setAttribute(name, value) { this.attrs[name] = String(value); },
+      append(...items) { this.children.push(...items); },
+      replaceChildren(...items) { this.children = [...items]; },
+      focus() {},
+      showModal() { this.isConnected = true; },
+      close() { this.isConnected = false; this.onclose?.(); },
+      remove() { this.isConnected = false; },
+    };
+    return node;
+  };
+  let lastDialog = null;
+  globalThis.document = {
+    body:{ append(el) { el.isConnected = true; } },
+    createTextNode:text => ({ text }),
+    createElement(tag) {
+      if (tag !== 'dialog') return makeNode(tag);
+      const nodes = {
+        close:makeNode('button'), status:makeNode('p', { hidden:true }),
+        history:makeNode('section', { hidden:true }), 'history-list':makeNode('div'),
+        versions:makeNode('fieldset', { hidden:true }),
+        options:makeNode('div'), preview:makeNode('div', { hidden:true }), title:makeNode('strong'),
+        text:makeNode('pre'), generate:makeNode('button'), apply:makeNode('button', { hidden:true }),
+      };
+      const textarea = makeNode('textarea');
+      const dialog = Object.assign(makeNode('dialog'), {
+        _nodes:nodes, _textarea:textarea,
+        set innerHTML(_) {},
+        querySelector(sel) {
+          if (sel === 'textarea') return textarea;
+          const match = /^\[data-(.+)\]$/.exec(sel);
+          return match ? nodes[match[1]] : null;
+        },
+      });
+      lastDialog = dialog;
+      return dialog;
+    },
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    const draft = newMusicDraft();
+    draft.prompt = '原来的歌词';
+    const balances = [];
+    const sentIds = [];
+    let historyItems = [];
+    let nextReply = () => ({ id:'lyrics-rec-1', status:'completed', balance:9, createdAt:'2026-12-18T10:00:00.000Z', lyrics:[
+      { title:'雨夜', text:'第一版歌词正文' },
+      { title:'微光', text:'第二版歌词正文' },
+    ]});
+    const request = async (url, options) => {
+      if (!options?.method && url === '/api/music/lyrics') return { items:historyItems };
+      if (options?.body) sentIds.push(JSON.parse(options.body).requestId);
+      return nextReply();
+    };
+    openLyricsWriter({
+      draft, request, canApply:() => true, hasLyrics:() => Boolean(draft.prompt.trim()),
+      onBalance:balance => balances.push(balance),
+      apply:text => { draft.prompt = text; },
+    });
+    lastDialog._textarea.value = '写一首雨夜的歌';
+    await lastDialog._nodes.generate.onclick();
+    assert.equal(draft.prompt, '原来的歌词');
+    assert.equal(lastDialog._nodes.history.hidden, false);
+    assert.equal(lastDialog._nodes['history-list'].children.length, 1);
+    assert.equal(lastDialog._nodes.versions.hidden, false);
+    assert.equal(lastDialog._nodes.apply.hidden, false);
+    assert.equal(lastDialog._nodes.apply.textContent, '替换歌词');
+    assert.equal(lastDialog._nodes.title.textContent, '雨夜');
+    assert.equal(lastDialog._nodes.text.textContent, '第一版歌词正文');
+    lastDialog._nodes.options.children[1].children[0].onchange();
+    assert.equal(lastDialog._nodes.title.textContent, '微光');
+    assert.equal(lastDialog._nodes.text.textContent, '第二版歌词正文');
+    lastDialog._nodes.apply.onclick();
+    assert.equal(draft.prompt, '第二版歌词正文');
+    assert.equal(lastDialog.isConnected, false);
+    assert.deepEqual(balances, [9, 9]);
+
+    // Reopening the same draft restores the just-generated versions so the user can switch without paying again.
+    openLyricsWriter({
+      draft, request, canApply:() => true, hasLyrics:() => Boolean(draft.prompt.trim()),
+      apply:text => { draft.prompt = text; },
+    });
+    assert.equal(lastDialog._nodes.preview.hidden, false);
+    assert.equal(lastDialog._nodes.title.textContent, '雨夜');
+    assert.equal(lastDialog._nodes.text.textContent, '第一版歌词正文');
+    lastDialog._nodes.apply.onclick();
+    assert.equal(draft.prompt, '第一版歌词正文');
+
+    // A fresh draft (e.g. after reload or switching surface) loads recent lyrics history from the server.
+    const freshDraft = newMusicDraft();
+    historyItems = [
+      { id:'lyrics-rec-1', prompt:'写一首雨夜的歌', createdAt:'2026-12-18T10:00:00.000Z', lyrics:[
+        { title:'雨夜', text:'第一版歌词正文' },
+        { title:'微光', text:'第二版歌词正文' },
+      ]},
+    ];
+    openLyricsWriter({
+      draft:freshDraft, request, canApply:() => true, hasLyrics:() => Boolean(freshDraft.prompt.trim()),
+      apply:text => { freshDraft.prompt = text; },
+    });
+    await flush();
+    assert.equal(lastDialog._nodes.history.hidden, false);
+    assert.equal(lastDialog._nodes['history-list'].children.length, 1);
+    assert.equal(lastDialog._nodes.preview.hidden, true);
+    lastDialog._nodes['history-list'].children[0].onclick();
+    assert.equal(lastDialog._nodes['history-list'].children[0].attrs['aria-pressed'], 'true');
+    assert.equal(lastDialog._nodes.preview.hidden, false);
+    assert.equal(lastDialog._nodes.apply.textContent, '使用歌词');
+    lastDialog._nodes.options.children[1].children[0].onchange();
+    lastDialog._nodes.apply.onclick();
+    assert.equal(freshDraft.prompt, '第二版歌词正文');
+    historyItems = [];
+
+    // Network failure keeps requestId across dialog reopen so the same attempt is resumed.
+    const retryDraft = newMusicDraft();
+    nextReply = () => { throw new Error('网络暂时中断'); };
+    openLyricsWriter({
+      draft:retryDraft, request, canApply:() => true, hasLyrics:() => false,
+      onBalance:balance => balances.push(balance),
+      apply:text => { retryDraft.prompt = text; },
+    });
+    lastDialog._textarea.value = '海边落日';
+    await lastDialog._nodes.generate.onclick();
+    assert.equal(lastDialog._nodes.generate.textContent, '继续查看');
+    lastDialog._nodes.close.onclick();
+
+    nextReply = () => ({ status:'failed', refunded:true, balance:9 });
+    openLyricsWriter({
+      draft:retryDraft, request, canApply:() => true, hasLyrics:() => false,
+      onBalance:balance => balances.push(balance),
+      apply:text => { retryDraft.prompt = text; },
+    });
+    assert.equal(lastDialog._textarea.value, '海边落日');
+    assert.equal(lastDialog._nodes.generate.textContent, '继续查看');
+    await lastDialog._nodes.generate.onclick();
+    assert.equal(sentIds[1], sentIds[2]);
+    assert.equal(lastDialog._nodes.status.textContent, '歌词生成失败，1 积分已退回。');
+    assert.equal(retryDraft.prompt, '');
+    lastDialog._nodes.close.onclick();
+
+    // 402 insufficient credits clears requestId so the user is not told to resume a missing task.
+    nextReply = () => { throw Object.assign(new Error('积分不足'), { status:402 }); };
+    openLyricsWriter({
+      draft:retryDraft, request, canApply:() => true, hasLyrics:() => false,
+      apply:text => { retryDraft.prompt = text; },
+    });
+    lastDialog._textarea.value = '星空';
+    await lastDialog._nodes.generate.onclick();
+    assert.equal(lastDialog._nodes.generate.textContent, '生成歌词 · 1 积分');
+    lastDialog._nodes.close.onclick();
+
+    const credits = createCreditPresentation();
+    assert.equal(credits.creditModelName({ modelId:'suno-lyrics' }), 'Suno');
+    assert.equal(credits.creditSpendType({ modelId:'suno-lyrics' }), 'AI 写词');
+  } finally {
+    globalThis.document = originalDocument;
   }
 });

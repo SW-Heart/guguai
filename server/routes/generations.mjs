@@ -27,6 +27,7 @@ export function createGenerationRouteHandler({
   loadDramaProject,
   validateVideoRequest,
   validateReferenceAssets,
+  validateMusicReference,
   maxImageGenerationReferenceBytes,
   referenceAssetCounts,
   stagedReferenceImageCount = (userId, ids, scope) => referenceAssetCounts(userId, ids, scope).image,
@@ -333,6 +334,7 @@ export function createGenerationRouteHandler({
     }
     if(type==='audio') {
       const quote=await quoteAudio(user.id,input),request=quote.request;
+      if (request.musicAction) await validateMusicReference(user.id, request, scope);
       if(input.expectedPriceVersion&&input.expectedPriceVersion!==quote.priceVersion)return sendJson(res,409,{error:'当前价格已变化，请重新确认后生成',code:'PRICE_CHANGED'}),true;
       if(previewOnly)return sendJson(res,200,{type,modelId:request.modelId,credits:quote.credits,costMicro:quote.costMicro,priceVersion:quote.priceVersion,characters:quote.characters}),true;
       if(quote.costMicro>maxCostMicro)return sendJson(res,409,{error:'费用超过本次预算',code:'AGENT_BUDGET_EXCEEDED'}),true;
@@ -343,7 +345,7 @@ export function createGenerationRouteHandler({
       const task = {
         ...taskExtras, ...request, ...(request.musicMode ? {} : { activateVoice:quote.activateVoice, characters:quote.characters }),
         id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
-        type:'audio', provider:request.musicMode ? 'duomi' : 'minimax-speech', model:request.modelId, referenceAssetIds:[],
+        type:'audio', provider:request.musicMode ? 'duomi' : 'minimax-speech', model:request.modelId, referenceAssetIds:request.referenceAssetIds || [],
         creditCost:quote.credits, creditCostMicro:quote.costMicro, pricingVersion:quote.snapshot.version, pricingSnapshot:quote.snapshot,
         creditStatus:'charged', status:'queued', assetId:'', providerTaskId:'', createdAt:now(), updatedAt:now(), finishedAt:null,
         requestFingerprint, ...(input.dramaProjectId ? { dramaProjectId:safeId(input.dramaProjectId) } : {}),

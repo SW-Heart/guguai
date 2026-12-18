@@ -704,6 +704,9 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     if (state.view === name && !force) return;
     disposeLogHeader();
     logDrawer.close();
+    if (name === 'models') {
+      for (const panel of $$('#view-models [role="tabpanel"]')) delete panel.dataset.nextIssue;
+    }
     if (name === 'users') resetPager('users');
     if (name === 'orders') resetPager('orders');
     if (name === 'invites') resetPager('invites');
@@ -2074,7 +2077,15 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
     });
-    Object.entries(modelPanelIds).forEach(([key, id]) => { const panel = $(`#${id}`); if (panel) panel.hidden = key !== state.modelsTab; });
+    Object.entries(modelPanelIds).forEach(([key, id]) => {
+      const panel = $(`#${id}`);
+      if (!panel) return;
+      panel.hidden = key !== state.modelsTab;
+      if (panel.hidden) {
+        delete panel.dataset.nextIssue;
+        $('.is-issue-target', panel)?.classList.remove('is-issue-target');
+      }
+    });
   }
 
   function updateModelsContent(render) {
@@ -2298,9 +2309,9 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     return parsed.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
   }
 
-  function routeRowMarkup(route, selected) {
+  function routeRowMarkup(route, selected, needsAttention) {
     const durationText = routeDurationText(route.durations);
-    return `<tr class="${selected ? 'is-selected' : ''}">
+    return `<tr class="${selected ? 'is-selected' : ''}"${routeIssueAttributes(route, needsAttention)}>
       <td><span class="route-priority">${esc(route.priority)}</span></td>
       <td><div class="cell-stack"><span><b>${esc(route.displayName)}</b>${selected ? ' <span class="tag is-brand">当前使用</span>' : ''}</span>${idText(route.upstreamModelId, '上游模型 ID')}<span class="detail route-durations" title="可选时长 ${esc(durationText.full)}">可选时长 ${esc(durationText.short)}${route.textPlaceholderImage ? ' · 文生视频自动补图' : ''}</span></div></td>
       <td>${routeStatusCell(route)}</td>
@@ -2331,10 +2342,11 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const requestedFamily = normalizeModelId(root.dataset?.routeFilter || '');
     const activeFamily = families.includes(requestedFamily) ? requestedFamily : '';
     if (root.dataset) root.dataset.routeFilter = activeFamily;
-    const availableTotal = items.filter(item => routeIsEnabled(item, data) && item.catalogStatus === 'available').length;
-    const issueTotal = items.filter(item => routeNeedsAttention(item, data)).length;
+    const visibleItems = items.filter(item => (!activeFamily || activeFamily === item.logicalModelId) && groups.includes(`${item.logicalModelId}:${item.quality}`));
+    const availableTotal = visibleItems.filter(item => routeIsEnabled(item, data) && item.catalogStatus === 'available').length;
+    const issues = new Set(visibleItems.filter(item => routeNeedsAttention(item, data)));
     const chips = [['', `全部 ${families.length}`], ...families.map(modelId => [modelId, routeModelLabels[modelId] || modelId])];
-    root.innerHTML = `<div class="panel-head"><div><h3>视频模型调用线路</h3><p>共 ${items.length} 条线路 · ${availableTotal} 条可用${issueTotal ? ` · <span class="danger-text">${issueTotal} 条需要处理</span>` : ''} · 每 10 分钟自动检查一次；自动模式按优先级选择可用线路，负载均衡模式把任务交给较空闲的线路。</p></div><button class="btn" id="checkAllRoutes" type="button">检查全部线路</button></div>
+    root.innerHTML = `<div class="panel-head"><div><h3>视频模型调用线路</h3><p>共 ${visibleItems.length} 条线路 · ${availableTotal} 条可用${issues.size ? ` · <span class="danger-text">${issues.size} 条需要处理</span>` : ''} · 每 10 分钟自动检查一次；自动模式按优先级选择可用线路，负载均衡模式把任务交给较空闲的线路。</p></div><button class="btn" id="checkAllRoutes" type="button">检查全部线路</button></div>
       <div class="route-toolbar"><div class="chips" role="group" aria-label="按模型筛选线路">${chips.map(([value, label]) => `<button class="chip" type="button" data-route-filter="${esc(value)}" aria-pressed="${String(value === activeFamily)}">${esc(label)}</button>`).join('')}</div></div>
       <div class="route-groups">${groups.map(key => {
       const [modelId, quality] = key.split(':');
@@ -2354,17 +2366,54 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
           <div class="route-group-title"><h4>${esc(label)}<span class="tag">${esc(quality)}</span></h4><div class="route-group-meta">${priceText}<span>${routes.length} 条线路 · ${usable} 条可用</span>${hint ? `<span>${esc(hint)}</span>` : ''}</div></div>
           <div class="route-header-actions"><label class="route-policy">选路方式<select data-route-policy="${esc(key)}" data-version="${policy?.version || 1}"><option value="" data-hint="按优先级依次选择可用线路" ${policy?.strategy !== 'balanced' && !forcedRouteId ? 'selected' : ''}>自动（按优先级）</option><option value="__balanced__" data-hint="新任务交给正在处理任务最少的线路，按第一条可用线路的价格收费，失败时换其他线路" ${policy?.strategy === 'balanced' && !forcedRouteId ? 'selected' : ''}>负载均衡（按空闲程度分配）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" data-hint="优先级 ${esc(route.priority)} · ${esc(route.adminEnabled ? status(route.catalogStatus) : route.autoDisabled ? '已自动停用' : '已停用')}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-route="${esc(key)}" type="button">新增线路</button></div>
         </header>
-        ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(label)} ${esc(quality)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-num">成本</th><th class="is-num">用户价</th><th>最近检查</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => routeRowMarkup(route, isSelected(route))).join('')}</tbody></table></div>` : '<div class="route-empty"><span>该分组还没有线路，新增后用户才能使用这一清晰度。</span></div>'}
+        ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(label)} ${esc(quality)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-num">成本</th><th class="is-num">用户价</th><th>最近检查</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => routeRowMarkup(route, isSelected(route), issues.has(route))).join('')}</tbody></table></div>` : '<div class="route-empty"><span>该分组还没有线路，新增后用户才能使用这一清晰度。</span></div>'}
       </section>`;
-    }).join('')}</div>`;
+    }).join('')}</div>
+      ${routeIssueJumpMarkup(issues.size)}`;
+    bindRouteIssueJump(root);
     $('#checkAllRoutes')?.addEventListener('click', event => checkRoutes(null, event.currentTarget));
-    root.querySelectorAll('[data-route-filter]').forEach(button => button.onclick = () => { root.dataset.routeFilter = button.dataset.routeFilter; renderRoutePanel(state.routeData || data); });
+    root.querySelectorAll('[data-route-filter]').forEach(button => button.onclick = () => {
+      delete root.dataset.nextIssue;
+      root.dataset.routeFilter = button.dataset.routeFilter;
+      renderRoutePanel(state.routeData || data);
+    });
     root.querySelectorAll('[data-add-route]').forEach(button => button.onclick = () => { const [modelId, quality] = button.dataset.addRoute.split(':'); addModelRoute(modelId, quality, data); });
     root.querySelectorAll('[data-check-route]').forEach(button => button.onclick = () => checkRoutes([button.dataset.checkRoute], button));
     root.querySelectorAll('[data-delete-route]').forEach(button => button.onclick = () => deleteRoute(items.find(item => item.id === button.dataset.deleteRoute)));
     root.querySelectorAll('[data-enable-route]').forEach(button => button.onclick = () => enableRoute(items.find(item => item.id === button.dataset.enableRoute)));
     root.querySelectorAll('[data-edit-route]').forEach(button => button.onclick = () => editRoute(items.find(item => item.id === button.dataset.editRoute), data.channels));
     root.querySelectorAll('[data-route-policy]').forEach(select => select.onchange = () => changeRoutePolicy(select));
+  }
+
+  function routeIssueAttributes(route, needsAttention) {
+    return needsAttention ? ` data-route-issue="${esc(route.id)}" tabindex="-1"` : '';
+  }
+
+  function routeIssueJumpMarkup(count) {
+    if (!count) return '';
+    const label = `定位异常线路，还有 ${count} 条需要处理`;
+    return `<button class="route-issue-jump" type="button" title="${label}" aria-label="${label}"><span>${count}</span></button>`;
+  }
+
+  function bindRouteIssueJump(root) {
+    const button = $('.route-issue-jump', root);
+    if (!button) {
+      if (root.dataset) delete root.dataset.nextIssue;
+      return;
+    }
+    button.onclick = () => {
+      const rows = $$('[data-route-issue]', root);
+      if (!rows.length) return;
+      // 记住下一条线路的 ID，当前行处理后即使被删除也不会跳过下一条。
+      const index = Math.max(0, rows.findIndex(row => row.dataset.routeIssue === root.dataset.nextIssue));
+      const target = rows[index];
+      root.dataset.nextIssue = rows[(index + 1) % rows.length].dataset.routeIssue;
+      $('.is-issue-target', root)?.classList.remove('is-issue-target');
+      target.classList.add('is-issue-target');
+      target.focus({ preventScroll: true });
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'center', inline: 'nearest' });
+    };
   }
 
   async function checkRoutes(routeIds = null, sourceButton = null) {
@@ -2477,10 +2526,10 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   function renderImageRoutePanel(data) {
     const root = $('#imageRoutePanel'); if (!root) return;
     const models = data.models || [];
-    const items = data.items || [];
+    const items = (data.items || []).filter(item => models.some(model => model.id === item.modelId));
     const usableTotal = items.filter(item => item.usable).length;
-    const issueTotal = items.filter(item => item.adminEnabled && !item.usable).length;
-    root.innerHTML = `<div class="panel-head"><div><h3>图像模型调用线路</h3><p>共 ${items.length} 条线路 · ${usableTotal} 条可用${issueTotal ? ` · <span class="danger-text">${issueTotal} 条需要处理</span>` : ''} · 自动模式按优先级选择第一条可用线路；切换只影响之后提交的任务。图片价格在“价格设置”中调整。</p></div></div>
+    const issues = new Set(items.filter(item => item.adminEnabled && !item.usable));
+    root.innerHTML = `<div class="panel-head"><div><h3>图像模型调用线路</h3><p>共 ${items.length} 条线路 · ${usableTotal} 条可用${issues.size ? ` · <span class="danger-text">${issues.size} 条需要处理</span>` : ''} · 自动模式按优先级选择第一条可用线路；切换只影响之后提交的任务。图片价格在“价格设置”中调整。</p></div></div>
       <div class="route-groups">${models.map(model => {
       const routes = items.filter(item => item.modelId === model.id).sort((a, b) => Number(a.priority) - Number(b.priority));
       const policy = (data.policies || []).find(item => item.modelId === model.id);
@@ -2492,14 +2541,16 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
           <div class="route-group-title"><h4>${esc(model.label)}</h4><div class="route-group-meta">${current ? `<span>当前使用 ${esc(current.displayName)}</span>` : '<span class="is-unavailable">暂无可用线路，用户端不会显示该模型</span>'}<span>${routes.length} 条线路 · ${usable} 条可用</span></div></div>
           <div class="route-header-actions"><label class="route-policy">选路方式<select data-image-route-policy="${esc(model.id)}" data-version="${policy?.version || 1}"><option value="" ${!forcedRouteId ? 'selected' : ''}>自动（按优先级）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-image-route="${esc(model.id)}" type="button">新增线路</button></div>
         </header>
-        ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(model.label)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => `<tr class="${current?.id === route.id ? 'is-selected' : ''}">
+        ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(model.label)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => `<tr class="${current?.id === route.id ? 'is-selected' : ''}"${routeIssueAttributes(route, issues.has(route))}>
           <td><span class="route-priority">${esc(route.priority)}</span></td>
           <td><div class="cell-stack"><span><b>${esc(route.channelLabel || route.credentialId)}</b>${current?.id === route.id ? ' <span class="tag is-brand">当前使用</span>' : ''}</span>${imageRouteUpstreamCell(route, model)}</div></td>
           <td>${imageRouteStatusCell(route)}</td>
           <td class="is-actions"><div class="actions"><button class="btn btn-sm" data-edit-image-route="${esc(route.id)}" type="button">编辑</button><button class="btn btn-sm btn-danger-ghost" data-delete-image-route="${esc(route.id)}" type="button">删除</button></div></td>
         </tr>`).join('')}</tbody></table></div>` : '<div class="route-empty"><span>该模型还没有线路，新增后用户才能使用。</span></div>'}
       </section>`;
-    }).join('')}</div>`;
+    }).join('')}</div>
+      ${routeIssueJumpMarkup(issues.size)}`;
+    bindRouteIssueJump(root);
     const routeById = id => items.find(item => item.id === id);
     root.querySelectorAll('[data-add-image-route]').forEach(button => button.onclick = () => addImageRoute(models.find(model => model.id === button.dataset.addImageRoute), data));
     root.querySelectorAll('[data-edit-image-route]').forEach(button => button.onclick = () => editImageRoute(routeById(button.dataset.editImageRoute), data));

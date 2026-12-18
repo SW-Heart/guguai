@@ -53,7 +53,7 @@ export function linkError(target,source){
   if(!source)return '这个内容不能作为输入';
   if(source.id===target.id)return '不能连接到自身';
   if(source.kind==='text')return '';
-  if(target.musicMode)return '音乐生成只能连接文字';
+  if(target.musicMode)return source.kind==='audio'&&!source.voiceId?'':'音乐创作可以连接文字或一段音频';
   if(target.type==='audio')return target.speechMode!=='design'&&source.voiceId?'':'语音生成只能连接文字或已生成的音色';
   if(target.type==='image'&&source.kind!=='image')return '图像生成只能使用图片作为参考';
   if(!mediaNames[source.kind])return '这个内容不能作为输入';
@@ -83,7 +83,7 @@ export function resolveGenerationInputs(draft,links,describe){
   for(const link of inputLinks(links,draft.id)){
     const source=describe(link.from);
     if(!source)continue;
-    if(draft.type==='audio'&&source.voiceId){if(voiceId&&voiceId!==source.voiceId)throw new Error('每个配音节点只能选择一个音色');voiceId=source.voiceId;continue;}
+    if(draft.type==='audio'&&!draft.musicMode&&source.voiceId){if(voiceId&&voiceId!==source.voiceId)throw new Error('每个配音节点只能选择一个音色');voiceId=source.voiceId;continue;}
     if(source.kind==='text'){const text=String(source.text||'').trim();if(text)texts.push({id:link.from,label:source.label,text});continue;}
     if(!source.file?.id){missing.push(source.label);continue;}
     linked.push({sourceId:link.from,label:source.label,file:source.file});
@@ -119,6 +119,7 @@ export function generationRequestDraft(draft,inputs){
   const own=consistent?joinSegments(segments):String(draft.prompt||'');
   const text=inputs.texts.map(item=>item.text).join('\n\n');
   const request={...draft,...(inputs.voiceId?{voiceId:inputs.voiceId}:{}),attachments:inputs.attachments,promptSegments:segments,prompt:own};
+  if(draft.musicMode==='simple')request.attachments=[];
   if(!text)return request;
   if(!own.trim())return {...request,prompt:text,promptSegments:[text]};
   const prefix=`${text}\n\n`;

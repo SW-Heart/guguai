@@ -6,16 +6,33 @@ import { createContext, runInContext } from 'node:vm';
 const source = readFileSync(new URL('../public/guguadmin.js', import.meta.url), 'utf8');
 function harness(items, channels = []) {
   const data = { items, channels };
+  const jumps = [];
   const root = { dataset: {}, innerHTML: '', querySelectorAll: () => [] };
+  const button = {};
   const context = createContext({
     state: { routeData: data }, status: value => ({ missing: '目录缺失' }[value] || value),
-    $: selector => selector === '#routePanel' ? root : null,
-    routeModelQualities: {}, routeModelLabels: {}, routeRowMarkup: () => '',
+    $: selector => {
+      if (['#routePanel', '#imageRoutePanel'].includes(selector)) return root;
+      if (selector === '.route-issue-jump' && root.innerHTML.includes('class="route-issue-jump"')) return button;
+      return null;
+    },
+    $$: selector => {
+      assert.equal(selector, '[data-route-issue]');
+      return [...root.innerHTML.matchAll(/data-route-issue="([^"]+)"/g)].map(([, id]) => ({
+        dataset: { routeIssue: id }, classList: { add() {} }, focus() {},
+        scrollIntoView: options => jumps.push([id, options.block, options.behavior]),
+      }));
+    },
+    window: { matchMedia: () => ({ matches: false }) },
+    routeModelQualities: {}, routeModelLabels: {}, routeStatusCell: () => '', idText: String, badge: String,
     esc: String, money: String,
   });
   runInContext(source.slice(source.indexOf('  function routeIdsForModel('), source.indexOf('  function modelCheckMarkup(')), context);
-  runInContext(source.slice(source.indexOf('  function renderRoutePanel('), source.indexOf('  async function checkRoutes(')), context);
+  runInContext(source.slice(source.indexOf('  function routeDurationText('), source.indexOf('  async function checkRoutes(')), context);
+  runInContext(source.slice(source.indexOf('  function imageRouteStatusCell('), source.indexOf('  function imageRouteDialogFields(')), context);
   return {
+    root, jumps, jump: () => button.onclick(),
+    renderImages: () => { runInContext("renderImageRoutePanel({models: [{id: 'image'}], items: state.routeData.items})", context); return root.innerHTML; },
     status: () => runInContext("modelCheckStatus('seedance-2.0')", context),
     render: () => { runInContext('renderRoutePanel(state.routeData)', context); return root.innerHTML; },
   };
@@ -50,6 +67,46 @@ test('model status distinguishes disabled, unchecked and fully unavailable route
   assert.equal(harness([route('a', 'missing'), route('b', 'credential_error')]).status().label, '暂无可用线路');
 });
 
+test('jump follows displayed priority, wraps, and continues after resolving or deleting a route', () => {
+  const items = [route('c', 'missing', { priority: 3 }), route('a', 'credential_error', { priority: 1 }), route('b', 'probe_error', { priority: 2 })];
+  const h = harness(items);
+  assert.match(h.render(), /class="route-issue-jump"[^>]*><span>3<\/span>/);
+  h.jump();
+  h.jump();
+  items.pop();
+  assert.match(h.render(), /class="route-issue-jump"[^>]*><span>2<\/span>/);
+  h.jump();
+  h.jump();
+  assert.deepEqual(h.jumps, ['a', 'b', 'c', 'a'].map(id => [id, 'center', 'smooth']));
+  items[1].catalogStatus = 'available';
+  assert.match(h.render(), /class="route-issue-jump"[^>]*><span>1<\/span>/);
+  h.jump();
+  assert.equal(h.jumps.at(-1)[0], 'c');
+  items[0].adminEnabled = false;
+  assert.doesNotMatch(h.render(), /route-issue-jump|data-route-issue|需要处理/);
+  assert.equal(h.root.dataset.nextIssue, undefined);
+});
+
+test('filtered routes only count and target visible issues', () => {
+  const h = harness([route('hidden', 'missing'), route('wan', 'missing', { logicalModelId: 'wan-3.0' }), route('disabled', 'missing', { logicalModelId: 'wan-3.0', adminEnabled: false })]);
+  h.root.dataset.routeFilter = 'wan-3.0';
+  assert.match(h.render(), /共 2 条线路 · 0 条可用.*1 条需要处理/);
+  h.jump();
+  assert.equal(h.jumps[0][0], 'wan');
+  h.root.dataset.routeFilter = 'happywan';
+  assert.doesNotMatch(h.render(), /route-issue-jump|data-route-issue|需要处理/);
+});
+
+test('image route jump only targets enabled unusable routes', () => {
+  const broken = { modelId: 'image', id: 'broken', adminEnabled: true, usable: false };
+  const h = harness([{ ...broken, id: 'off', adminEnabled: false }, broken, { ...broken, id: 'ok', usable: true }]);
+  assert.match(h.renderImages(), /class="route-issue-jump"[^>]*><span>1<\/span>/);
+  h.jump();
+  assert.equal(h.jumps[0][0], 'broken');
+  broken.usable = true;
+  assert.doesNotMatch(h.renderImages(), /route-issue-jump|data-route-issue|需要处理/);
+});
+
 test('admin entry loads the updated route status logic', () => {
-  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=110"/);
+  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=111"/);
 });

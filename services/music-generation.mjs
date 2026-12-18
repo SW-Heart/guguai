@@ -17,11 +17,17 @@ export function musicQuote(input, pricing, enabled) {
   try {
     if (!model) throw new Error('请选择可用的音乐模型');
     const settings = musicSettings(input);
-    for (const key of ['quantity','musicMode','instrumental','title','style','exclude','vocalGender','styleWeight','weirdness']) {
+    for (const key of ['quantity','musicMode','instrumental','title','style','exclude','vocalGender','styleWeight','weirdness','musicAction','audioWeight','continueAt']) {
       if (input[key] !== undefined && input[key] !== settings[key]) throw new Error('请检查音乐创作选项');
     }
-    if (input.referenceAssetIds?.length || Object.values(input.referenceCounts || {}).some(Number)) throw new Error('音乐生成只能连接文字');
-    request = musicPayload({ ...settings, modelId:model.id, prompt:typeof input.prompt === 'string' ? input.prompt : '' });
+    const ids = input.referenceAssetIds ?? [];
+    if (!Array.isArray(ids) || ids.length > 1 || ids.some(id => typeof id !== 'string' || !id.trim())) throw new Error('请选择一段参考音频');
+    const counts = input.referenceCounts || {};
+    if (Number(counts.image) || Number(counts.video) || (counts.audio != null && counts.audio !== ids.length)) throw new Error('只能使用一段参考音频');
+    if (ids.length && settings.musicMode !== 'custom') throw new Error('请切换到自定义创作后使用参考音频');
+    if (!ids.length && (settings.musicAction || settings.audioWeight != null || settings.continueAt != null)) throw new Error('请先选择参考音频');
+    const attachments = ids.map(id => ({id, kind:'audio'}));
+    request = musicPayload({ ...settings, attachments, modelId:model.id, prompt:typeof input.prompt === 'string' ? input.prompt : '' });
   } catch (error) {
     throw Object.assign(error, { statusCode:400 });
   }
@@ -37,6 +43,21 @@ export function musicQuote(input, pricing, enabled) {
 export async function advanceMusicJob(task, { provider, second, save, deliver, now = Date.now }) {
   if (!task.providerTaskId) {
     if (task.musicStartedAt) throw new Error('音乐生成已中断，请重新生成');
+    if (task.musicUploadId && !task.musicReferenceClipId) {
+      if (now() - Date.parse(task.musicUploadAt) > 10 * 60_000) throw new Error('参考音频处理超时');
+      let uploaded;
+      try {
+        uploaded = await provider.pollUpload(task.musicUploadId);
+        task.pollFailureCount = 0;
+      } catch (error) {
+        if ((task.pollFailureCount || 0) >= 3) throw error;
+        task.pollFailureCount = (task.pollFailureCount || 0) + 1;
+        return;
+      }
+      if (uploaded.pending) return;
+      if (!uploaded.clipId) throw new Error('参考音频不可用，请换一段音频');
+      task.musicReferenceClipId = uploaded.clipId;
+    }
     task.musicStartedAt = new Date(now()).toISOString();
     await save(task);
     task.musicIds = await provider.submit(task);

@@ -27,6 +27,7 @@ test('generation job policy chooses provider intervals without side effects', ()
 });
 
 test('generation job policy keeps recovery kind and bounded backoff deterministic', () => {
+  assert.equal(policy.recoveryKind({musicUploadId:'audio-1'}), 'poll');
   assert.equal(policy.recoveryKind({ archivePending: true, providerTaskId: 'task' }), 'archive');
   assert.equal(policy.recoveryKind({ submissionUncertain: true }), 'reconcile_submission');
   assert.equal(policy.recoveryKind({ providerTaskId: 'task' }), 'poll');

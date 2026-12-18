@@ -71,7 +71,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   // Only smart projects use the canvas engine, the largest part of this page's
   // code, so it is fetched when one opens and warmed up while the list is idle.
   let canvasModule = null, createDirectorWorkspace = null, canvasWarmup = 0;
-  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=233'), loadCanvasStyles()]).then(([module]) => {
+  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=236'), loadCanvasStyles()]).then(([module]) => {
     createDirectorWorkspace = module.createDirectorWorkspace;
     return module;
   }).catch(error => {
@@ -1093,9 +1093,9 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
       canvasFile:({assetId,taskId})=>assetId?asset(assetId):taskAsset(taskId),
       registerCanvasFile,
       importLocalMedia,
-      uploadGenerationFile:async()=>{
+      uploadGenerationFile:async({music=false}={})=>{
         const request=projectRequest();
-        const file=await importCanvasAsset({generation:true});assertProjectRequest(request);
+        const file=await importCanvasAsset({generation:true,music});assertProjectRequest(request);
         if(!file)return null;
         state.files=[file,...state.files.filter(f=>f.id!==file.id)];
         return {...file,previewUrl:assetPreviewUrl(file)};
