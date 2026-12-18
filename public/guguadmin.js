@@ -45,6 +45,8 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     'kling-4.0': 'Kling 4.0',
     'kling-4.5': 'Kling 4.5',
     'kling-4.5-value': 'Kling 4.5 特价',
+    'muse-2.0': 'Muse 2.0',
+    'muse-2.0-value': 'Muse 2.0 特价',
     'seedance-2.0': 'Seedance 2.0',
     'seedance-2.0-mini': 'Seedance 2.0 Mini',
     'seedance-2.0-mini-value': 'Seedance 2.0 Mini 特价',
@@ -60,7 +62,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     'magi-2-value': 'MAGI 2 特价',
     'minimax-h3-15s': 'Minimax H3',
   };
-  const routeModelQualities = { 'seedance-2.5': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-slow': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-value': ['480p', '720p', '1080p', '4k'], 'seedance-2.0-fast': ['480p', '720p'], 'seedance-2.0-fast-value': ['480p', '720p'], 'kling-4.5': ['480p', '1080p'], 'kling-4.5-value': ['480p', '1080p'], 'minimax-h3-15s': ['480p', '768p', '1088p', '1440p'] };
+  const routeModelQualities = { 'seedance-2.5': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-slow': ['480p', '720p', '1080p', '4k'], 'seedance-2.5-value': ['480p', '720p', '1080p', '4k'], 'seedance-2.0-fast': ['480p', '720p'], 'seedance-2.0-fast-value': ['480p', '720p'], 'kling-4.5': ['480p', '1080p'], 'kling-4.5-value': ['480p', '1080p'], 'muse-2.0': ['720p'], 'muse-2.0-value': ['720p'], 'minimax-h3-15s': ['480p', '768p', '1088p', '1440p'] };
   const logLabels = { generations: '生成任务', credits: '积分流水', llm: 'LLM 用量', audit: '管理员审计', system: '系统异常', client: '客户端日志' };
   // 每类日志后端实际支持的筛选项；不支持的字段不展示，避免“填了却不生效”。
   const logFilterSpec = {
@@ -883,6 +885,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     $('#addUser').onclick = showCreateUser;
     await fetchUsers();
   }
+
   async function showCreateUser() {
     const created = await showAdminDialog({
       title: '新建账号',
@@ -2312,7 +2315,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   // 这样空分组（例如尚未配置的 1080p 线路池）也能稳定渲染“新增线路”和选路策略。
   function renderRoutePanel(data) {
     const root = $('#routePanel'); if (!root) return;
-    const families = ['wan-3.0', 'wan-3.0-value', 'happywan', 'happywan-value', 'kling-4.0', 'kling-4.5', 'kling-4.5-value', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'magi-2', 'magi-2-value', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s'];
+    const families = ['wan-3.0', 'wan-3.0-value', 'happywan', 'happywan-value', 'kling-4.0', 'kling-4.5', 'kling-4.5-value', 'muse-2.0', 'muse-2.0-value', 'seedance-2.0', 'seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'magi-2', 'magi-2-value', 'seedance-2.0-fast', 'seedance-2.0-fast-value', 'seedance-2.0-mini', 'seedance-2.0-mini-value', 'seedance-2.0-value', 'seedance-2.5-value', 'minimax-h3-15s'];
     const normalizeModelId = id => /^seedance-?2\.0(?:[-_](?:text|img))$/.test(id) ? 'seedance-2.0' : id;
     const uniqueRoutes = new Map();
     const replacements = new Map();
@@ -2404,11 +2407,11 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const selectedModelId = route?.logicalModelId || logicalModelId;
     return [
       { name: 'credentialId', label: '渠道 / API Key', type: 'select', value: selectedChannel, options: channelDialogOptions(channels), required: true, help: '未配置 Key 的渠道保存后会显示“密钥异常”。', span: 'full' },
-      { name: 'upstreamModelId', label: selectedModelId === 'minimax-h3-15s' ? '上游模型 ID（AutoDL 工作流 ID）' : '上游模型 ID', type: 'text', value: route?.upstreamModelId || '', placeholder: selectedModelId === 'minimax-h3-15s' ? '例如 minimax_h3_zm_u24' : ['wan-3.0', 'wan-3.0-value'].includes(selectedModelId) ? '例如 wd-wan-3.0-720p' : selectedModelId === 'kling-4.0' ? '例如 kling-4.0-720p' : ['kling-4.5', 'kling-4.5-value'].includes(selectedModelId) ? '例如 kling-4.5-1080p' : '例如 seedance2.0-select-full-720p', required: true, help: selectedModelId === 'minimax-h3-15s' ? '填写 AutoDL 工作流 ID，需支持当前分辨率。' : '需与该渠道模型列表中的 ID 完全一致。', span: 'full' },
+      { name: 'upstreamModelId', label: selectedModelId === 'minimax-h3-15s' ? '上游模型 ID（AutoDL 工作流 ID）' : '上游模型 ID', type: 'text', value: route?.upstreamModelId || '', placeholder: selectedModelId === 'minimax-h3-15s' ? '例如 minimax_h3_zm_u24' : ['wan-3.0', 'wan-3.0-value'].includes(selectedModelId) ? '例如 wd-wan-3.0-720p' : selectedModelId === 'kling-4.0' ? '例如 kling-4.0-720p' : ['kling-4.5', 'kling-4.5-value'].includes(selectedModelId) ? '例如 kling-4.5-1080p' : ['muse-2.0', 'muse-2.0-value'].includes(selectedModelId) ? '例如 muse-video-2.0' : '例如 seedance2.0-select-full-720p', required: true, help: selectedModelId === 'minimax-h3-15s' ? '填写 AutoDL 工作流 ID，需支持当前分辨率。' : '需与该渠道模型列表中的 ID 完全一致。', span: 'full' },
       { name: 'priority', label: '优先级', type: 'number', value: String(route?.priority || nextPriority), min: 1, max: 1000, step: 1, inputmode: 'numeric', required: true, help: '数字越小越优先；与已有线路相同时，原线路依次后移，保存后序号自动整理为 1、2、3…' },
-      { name: 'durations', label: '可选时长（秒）', type: 'text', value: (route?.durations || (selectedModelId === 'minimax-h3-15s' ? Array.from({ length: 15 }, (_, index) => index + 1) : [['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'seedance-2.5-value', 'magi-2', 'magi-2-value'].includes(selectedModelId) ? 30 : 15])).join(', '), placeholder: '例如 5, 10, 15', required: true, presets: [[4, 45], [4, 30], [4, 15]].map(([start, end]) => ({ label: `${start}–${end} 秒`, value: Array.from({ length: end - start + 1 }, (_, index) => start + index).join(', ') })), help: '填写整数秒，多个用逗号分隔，也可以点击快捷按钮填入。' },
-      { name: 'aspectRatios', type: 'multiselect', label: '可选画面比例', value: route?.capabilities?.ratios || (selectedModelId === 'minimax-h3-15s' ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1']), options: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], span: 'full', help: '可选择多个画面比例。' },
-      ...[['image', '图像'], ['video', '视频'], ['audio', '音频']].map(([kind, label]) => ({ name: `${kind}ReferenceCount`, label, group: 'referenceCounts', groupLabel: '参考素材数量', groupHelp: '0 表示不支持该类参考素材。', type: 'number', value: route?.capabilities?.[kind] ?? (['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-value', 'seedance-2.5-flash', 'seedance-2.5-flash-value'].includes(selectedModelId) ? (kind === 'image' ? 30 : 10) : ['happywan', 'happywan-value'].includes(selectedModelId) ? (kind === 'image' ? 50 : 10) : ['kling-4.5', 'kling-4.5-value'].includes(selectedModelId) ? (kind === 'image' ? 6 : 0) : selectedModelId === 'minimax-h3-15s' && kind === 'video' ? 0 : kind === 'image' ? 9 : 3), min: 0, step: 1, inputmode: 'numeric', required: true })),
+      { name: 'durations', label: '可选时长（秒）', type: 'text', value: (route?.durations || (selectedModelId === 'minimax-h3-15s' ? Array.from({ length: 15 }, (_, index) => index + 1) : ['muse-2.0', 'muse-2.0-value'].includes(selectedModelId) ? Array.from({ length: 27 }, (_, index) => index + 4) : [['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-flash', 'seedance-2.5-flash-value', 'seedance-2.5-value', 'magi-2', 'magi-2-value'].includes(selectedModelId) ? 30 : 15])).join(', '), placeholder: '例如 5, 10, 15', required: true, presets: [[4, 45], [4, 30], [4, 15]].map(([start, end]) => ({ label: `${start}–${end} 秒`, value: Array.from({ length: end - start + 1 }, (_, index) => start + index).join(', ') })), help: '填写整数秒，多个用逗号分隔，也可以点击快捷按钮填入。' },
+      { name: 'aspectRatios', type: 'multiselect', label: '可选画面比例', value: route?.capabilities?.ratios || (selectedModelId === 'minimax-h3-15s' ? ['16:9', '9:16'] : ['muse-2.0', 'muse-2.0-value'].includes(selectedModelId) ? ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] : ['16:9', '9:16', '1:1']), options: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], span: 'full', help: '可选择多个画面比例。' },
+      ...[['image', '图像'], ['video', '视频'], ['audio', '音频']].map(([kind, label]) => ({ name: `${kind}ReferenceCount`, label, group: 'referenceCounts', groupLabel: '参考素材数量', groupHelp: '0 表示不支持该类参考素材。', type: 'number', value: route?.capabilities?.[kind] ?? (['seedance-2.5', 'seedance-2.5-slow', 'seedance-2.5-value', 'seedance-2.5-flash', 'seedance-2.5-flash-value'].includes(selectedModelId) ? (kind === 'image' ? 30 : 10) : ['happywan', 'happywan-value'].includes(selectedModelId) ? (kind === 'image' ? 50 : 10) : ['kling-4.5', 'kling-4.5-value'].includes(selectedModelId) ? (kind === 'image' ? 6 : 0) : ['muse-2.0', 'muse-2.0-value'].includes(selectedModelId) ? (kind === 'image' ? 20 : 5) : selectedModelId === 'minimax-h3-15s' && kind === 'video' ? 0 : kind === 'image' ? 9 : 3), min: 0, step: 1, inputmode: 'numeric', required: true })),
       { name: 'textPlaceholderImage', type: 'checkbox', label: '文生视频自动补图', checked: Boolean(route?.textPlaceholderImage), help: '用于只支持图生视频的模型。开启后，没有参考图的请求会自动附带一张纯黑图片，让该线路也能处理文生视频。', span: 'full' },
       { name: 'billingUnit', label: '计费类型', type: 'select', value: route?.billingUnit || 'second', options: [{ value:'second', label:'按秒生成' }, { value:'request', label:'按次生成' }], help:'按次生成：每个视频收费相同；按秒生成：单价乘以所选秒数。', span:'full' },
       { name: 'costYuan', label: `成本（元 / ${route?.billingUnit === 'request' ? '次' : '秒'}）`, type: 'number', value: route ? Number(Number(route.costYuan).toFixed(8)) : '', placeholder: '例如 2.50', min: 0, max: 100000, step: 'any', inputmode: 'decimal', required: true },

@@ -1,9 +1,9 @@
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=5';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=21';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=22';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
-import { defaultVideoDuration } from './features/generation/video-defaults.js?v=10';
+import { defaultVideoDuration } from './features/generation/video-defaults.js?v=11';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=17';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=18';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -2328,8 +2328,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=208');
-const importDramaStudio = () => import('./drama-studio.js?v=343');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=209');
+const importDramaStudio = () => import('./drama-studio.js?v=344');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4909,7 +4909,7 @@ async function submitGeneration(type, form, payload, preparation) {
   // The click is the whole submission: the form is free again right away and
   // references, pricing and the request continue behind the progress card.
   preparation.release();
-  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
+  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
   let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
@@ -5279,7 +5279,7 @@ function updateVideoCost() {
   const sequence = ++videoQuoteSequence;
   const input = currentVideoQuoteInput();
   if (!input) { state.modelQuote = null; cost.textContent = '—'; return; }
-  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
+  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
   if (routed) {
     const signature = JSON.stringify(input);
     if (state.modelQuote?.signature === signature) { cost.textContent = creditText(state.modelQuote.credits); return; }

@@ -206,7 +206,7 @@ export function modelSpecHtml(model) {
 
 // ---------------------------------------------------------------- model cards
 
-const LOGOS = [[/^(wan|happywan)/, 'qwen-color'], [/^kling/, 'kling-color'], [/^magi/, 'sandai'], [/^(seedream|seedance)/, 'bytedance-color'],
+const LOGOS = [[/^(wan|happywan)/, 'qwen-color'], [/^kling/, 'kling-color'], [/^muse/, 'meta-color'], [/^magi/, 'sandai'], [/^(seedream|seedance)/, 'bytedance-color'],
   [/^(nano-banana|veo|oai)/, 'gemini-color'], [/^gpt-image/, 'openai'], [/^midjourney/, 'midjourney'], [/^grok/, 'grok'], [/^minimax/, 'minimax-color'], [/^suno/, 'suno']];
 
 export function modelLogoHtml(model) {

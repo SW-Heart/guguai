@@ -1,11 +1,11 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=5';
-import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=10';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=6';
+import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=11';
 import { hydrateIcons, icon } from './icons.js?v=2';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=7';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=8';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=2';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=3';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },

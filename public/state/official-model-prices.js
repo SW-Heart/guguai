@@ -31,6 +31,12 @@ const magiReference = Object.freeze({
   unit:'second', prices:{ '1080p':0.57 },
   label:'MAGI 2 官方美元价（按 1 美元 ≈ 7.1 元折算）', source:'https://sand.ai/', checkedAt:'2026-12-08',
 });
+// Meta lists Muse Video 2 at $0.08/s and renders it only at 720p; converted at
+// 7.1 CNY/USD like Kling. Checked 2026-12-17.
+const museReference = Object.freeze({
+  unit:'second', prices:{ '720p':0.57 },
+  label:'Muse Video 2 官方美元价（按 1 美元 ≈ 7.1 元折算）', source:'https://dev.meta.ai/docs/pricing-rate-limits', checkedAt:'2026-12-17',
+});
 // Official reference prices supplied by the user on 2026-10-10.
 // H3 cards use the supplied MiniMax-H3-Max reference for matching resolutions.
 const suppliedPrices = Object.freeze({
@@ -59,10 +65,10 @@ export function requestPricePerSecond(row) {
 
 export function officialPriceDiscount(modelId, sourceRow) {
   const row = priceComparisonRow(modelId, sourceRow);
-  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'kling-4.5-value':'kling-4.5', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
+  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'kling-4.5-value':'kling-4.5', 'muse-2.0-value':'muse-2.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
   // HappyWan has no tariff of its own; it is compared with Wan 3.0's list price.
-  const reference = baseModel === 'wan-3.0' || baseModel === 'happywan' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : suppliedPrices[baseModel];
+  const reference = baseModel === 'wan-3.0' || baseModel === 'happywan' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : baseModel === 'muse-2.0' ? museReference : suppliedPrices[baseModel];
   const officialYuan = reference ? reference.prices[quality] : seedancePrices[baseModel]?.[quality];
   const unit = reference?.unit || 'second';
   const perSecond = unit === 'second' ? requestPricePerSecond(row) : null;

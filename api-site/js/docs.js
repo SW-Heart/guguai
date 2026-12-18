@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=5';
+import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=6';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples

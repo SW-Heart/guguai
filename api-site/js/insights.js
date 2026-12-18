@@ -1,5 +1,5 @@
 // Task records and usage statistics.
-import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=5';
+import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=6';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- charts

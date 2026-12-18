@@ -32,3 +32,9 @@ on the surface like the other monochrome logos: #252a42 for light surfaces and
 #eceef6 in `sandai-dark.svg`, preserving the original geometry.
 
 Suno uses the monochrome mark from [Lobe Icons 1.94.0](https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@1.94.0/icons/suno.svg) with the two theme colors above.
+
+Muse 2.0 (Meta Muse Video 2) uses the Meta color mark from Lobe Icons static SVG
+package version 1.98.0, checked 2026-12-17. Source:
+https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/meta-color.svg
+The light variant preserves the original asset; the dark variant lightens the
+deep blue gradient stops just enough for contrast while preserving its geometry.
