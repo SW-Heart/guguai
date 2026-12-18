@@ -7,7 +7,7 @@
 //   so it never interrupts work on the current page;
 // - a message counts as read once it is shown; "稍后再看" leaves the rest unread;
 // - nothing pops up over another open dialog.
-import { $, $$, api, escapeHtml, formatTime, state, toast } from './core.js?v=6';
+import { $, $$, api, escapeHtml, formatTime, state, toast } from './core.js?v=7';
 
 const MAX_DIALOG_MESSAGES = 4;
 const POLL_DELAY = 60_000;

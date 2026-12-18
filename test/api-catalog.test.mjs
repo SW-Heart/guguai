@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildApiModelCatalog, normalizeImageRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
+import { buildApiModelCatalog, normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
 import { musicQuote } from '../services/music-generation.mjs';
 import { decodeDataUrl, fetchRemoteMedia, isPublicAddress, sniffMediaType } from '../lib/remote-media.mjs';
 import { generateApiKey, hashApiKey } from '../repositories/api-platform.mjs';
@@ -108,9 +108,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=18'));
+  assert.ok(html.includes('/js/app.js?v=19'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=14'));
+  assert.ok(html.includes('/styles/console.css?v=15'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -133,13 +133,13 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '6');
+  assert.equal(keys.get('core.js'), '7');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '11');
-  assert.equal(keys.get('insights.js'), '8');
+  assert.equal(keys.get('docs.js'), '12');
+  assert.equal(keys.get('insights.js'), '9');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
-  assert.equal(keys.get('notifications.js'), '3');
+  assert.equal(keys.get('notifications.js'), '4');
   await access(new URL('icons/models/suno.svg', site));
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
@@ -197,7 +197,8 @@ test('music models join the API catalog with per-song pricing and validated requ
   assert.equal(suno.type, 'music');
   assert.deepEqual(suno.endpoints, ['/v1/music']);
   assert.deepEqual(suno.pricing, [{ quality:'单曲', seconds:null, unit:'song', credits:2.5, yuan:0.25 }]);
-  assert.deepEqual(suno.modes.map(mode => mode.mode), ['simple', 'custom']);
+  assert.deepEqual(suno.modes.map(mode => mode.action || mode.mode), ['simple', 'custom', 'cover', 'extend']);
+  for (const name of ['audio_url', 'action', 'continue_at', 'audio_weight']) assert.ok(suno.parameters.some(param => param.name === name), `${name} is documented`);
   assert.deepEqual(publicModelObject(suno), { id:'suno-v6.1', object:'model', created:suno.created, owned_by:'gugu-ai', type:'music', name:'Suno v6.1' });
 
   const pricing = { version:'test', models:{} };
@@ -217,16 +218,54 @@ test('music models join the API catalog with per-song pricing and validated requ
   rejects({ prompt:'x', style:'流行' }, 'style');
   rejects({}, 'prompt');
   rejects({ prompt:'x'.repeat(501) }, 'prompt');
-  rejects({ mode:'custom', prompt:'歌词' }, 'style');
   rejects({ mode:'custom', style:'流行' }, 'prompt');
   rejects({ mode:'custom', instrumental:true, style:'钢琴', prompt:'歌词' }, 'prompt');
   rejects({ mode:'custom', instrumental:true, style:'钢琴', vocal_gender:'male' }, 'vocal_gender');
   rejects({ mode:'custom', prompt:'歌词', style:'流行', vocal_gender:'other' }, 'vocal_gender');
   rejects({ mode:'custom', prompt:'歌词', style:'流行', weirdness:101 }, 'weirdness');
   rejects({ mode:'remix', prompt:'x' }, 'mode');
+
+  // Lyrics with no style are left to the model, as in the app.
+  const noStyle = normalizeMusicRequest(suno, { mode:'custom', prompt:'歌词' });
+  assert.equal(musicQuote(noStyle.input, pricing, true).request.style, '');
+  assert.equal(noStyle.params.style, undefined);
+
+  // Cover and continuation name their source audio; the service gets it as one reference.
+  const cover = normalizeMusicRequest(suno, { audio_url:'https://example.com/a.mp3', action:'cover', prompt:'新歌词', audio_weight:70 });
+  assert.equal(cover.audioUrl, 'https://example.com/a.mp3');
+  assert.deepEqual(cover.params, { mode:'custom', instrumental:false, n:2, action:'cover', audio_weight:70 });
+  const coverQuote = musicQuote({ ...cover.input, referenceAssetIds:['apiref-1'] }, pricing, true).request;
+  assert.equal(coverQuote.musicAction, 'cover');
+  assert.equal(coverQuote.audioWeight, 70);
+  assert.deepEqual(coverQuote.referenceAssetIds, ['apiref-1']);
+  const extend = normalizeMusicRequest(suno, { audio_url:'https://example.com/a.mp3', action:'EXTEND', continue_at:'61.234', prompt:'接着唱' });
+  assert.deepEqual(extend.params, { mode:'custom', instrumental:false, n:2, action:'extend', continue_at:61.23 });
+  assert.equal(musicQuote({ ...extend.input, referenceAssetIds:['apiref-1'] }, pricing, true).request.continueAt, 61.23);
+  assert.throws(() => musicQuote(extend.input, pricing, true), /参考音频/, 'a continuation never starts without its audio');
+  const instrumentalCover = normalizeMusicRequest(suno, { audio_url:'https://example.com/a.mp3', action:'cover', instrumental:true, style:'钢琴' });
+  assert.equal(instrumentalCover.input.prompt, '钢琴');
+
+  const audio = { audio_url:'https://example.com/a.mp3', prompt:'歌词' };
+  rejects({ ...audio }, 'action');
+  rejects({ ...audio, action:'remix' }, 'action');
+  rejects({ ...audio, action:'extend' }, 'continue_at');
+  rejects({ ...audio, action:'extend', continue_at:0 }, 'continue_at');
+  rejects({ ...audio, action:'cover', continue_at:10 }, 'continue_at');
+  rejects({ ...audio, action:'cover', audio_weight:101 }, 'audio_weight');
+  rejects({ ...audio, action:'cover', mode:'simple' }, 'mode');
+  rejects({ ...audio, audio_url:'http://example.com/a.mp3', action:'cover' }, 'audio_url');
+  rejects({ ...audio, audio_url:'data:audio/mpeg;base64,AAAA', action:'cover' }, 'audio_url');
+  rejects({ audio_url:'https://example.com/a.mp3', action:'extend', continue_at:30 }, 'prompt');
+  rejects({ prompt:'x', action:'cover' }, 'action');
+  rejects({ mode:'custom', prompt:'歌词', continue_at:30 }, 'continue_at');
+
+  assert.deepEqual(normalizeLyricsRequest({ prompt:'  写一首雨夜的歌 ' }), { prompt:'写一首雨夜的歌' });
+  assert.throws(() => normalizeLyricsRequest({}), error => error.apiParam === 'prompt');
+  assert.throws(() => normalizeLyricsRequest({ prompt:'x'.repeat(501) }), error => error.apiParam === 'prompt');
 });
 
-test('API task table accepts music tasks after upgrading an older database', async () => {
+test('API task table accepts music and lyrics tasks after upgrading an older database', async () => {
+  for (const oldKinds of ["'image', 'video'", "'image', 'video', 'music'"]) {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
@@ -244,24 +283,27 @@ test('API task table accepts music tasks after upgrading an older database', asy
     const raw = new DatabaseSync(file);
     const definition = raw.prepare("SELECT sql FROM sqlite_master WHERE name = 'api_tasks'").get().sql;
     raw.exec('DROP TABLE api_tasks');
-    raw.exec(definition.replace("CHECK (kind IN ('image', 'video', 'music'))", "CHECK (kind IN ('image', 'video'))"));
+    raw.exec(definition.replace("CHECK (kind IN ('image', 'video', 'music', 'lyrics'))", `CHECK (kind IN (${oldKinds}))`));
     raw.exec(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
       VALUES('img_1', 'u1', 'k1', 'image', 'gpt-image-2', 'api1', 'h', '[]', '{}', '2026-01-01')`);
     assert.throws(() => raw.exec(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
-      VALUES('music_0', 'u1', 'k1', 'music', 'suno-v6.1', 'api0', 'h', '[]', '{}', '2026-01-01')`), /CHECK/);
+      VALUES('lyrics_0', 'u1', 'k1', 'lyrics', 'suno-lyrics', 'api0', 'h', '[]', '{}', '2026-01-01')`), /CHECK/);
     raw.close();
 
     resetForTests();
     openDatabase({ file });
     sql(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
       VALUES('music_1', 'u1', 'k1', 'music', 'suno-v6.1', 'api2', 'h', '[]', '{}', '2026-01-02')`).run();
-    assert.deepEqual(sql('SELECT id FROM api_tasks ORDER BY id').all().map(row => row.id), ['img_1', 'music_1'], 'existing tasks survive the upgrade');
+    sql(`INSERT INTO api_tasks(id, user_id, key_id, kind, model_id, request_id, request_hash, generation_ids, params_json, created_at)
+      VALUES('lyrics_1', 'u1', 'k1', 'lyrics', 'suno-lyrics', 'api3', 'h', '[]', '{}', '2026-01-03')`).run();
+    assert.deepEqual(sql('SELECT id FROM api_tasks ORDER BY id').all().map(row => row.id), ['img_1', 'lyrics_1', 'music_1'], 'existing tasks survive the upgrade');
     const indexes = sql("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'api_tasks' AND name LIKE 'idx_%' ORDER BY name").all().map(row => row.name);
     assert.deepEqual(indexes, ['idx_api_tasks_idempotency', 'idx_api_tasks_key', 'idx_api_tasks_user_kind']);
     closeDatabase();
   } finally {
     resetForTests();
     rmSync(dir, { recursive:true, force:true });
+  }
   }
 });
 

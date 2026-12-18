@@ -1,5 +1,5 @@
 // Task records and usage statistics.
-import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=6';
+import { $, $$, api, escapeHtml, formatNumber, formatTime, loadCatalog, modelLogoHtml, modelName, populateFilters, taskStatusText, toast, typeLabel } from './core.js?v=7';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- charts
@@ -213,14 +213,19 @@ export function statusBadge(task) {
 export function paramSummary(task) {
   const params = task.params || {};
   if (task.kind === 'video') return [params.seconds && `${params.seconds} 秒`, params.size, params.mode && ({ text:'文生视频', reference:'参考素材', first_last:'首尾帧' }[params.mode] || params.mode)].filter(Boolean).join(' · ');
-  if (task.kind === 'music') return [params.n && `${params.n} 首`, params.mode && ({ simple:'描述生成', custom:'自定义创作' }[params.mode] || params.mode), params.instrumental ? '纯音乐' : '', params.title].filter(Boolean).join(' · ');
+  if (task.kind === 'lyrics') {
+    const prompt = String(params.prompt || '');
+    return prompt.length > 24 ? `${prompt.slice(0, 24)}…` : prompt;
+  }
+  if (task.kind === 'music') return [params.n && `${params.n} 首`,
+    params.action === 'cover' ? '翻唱' : params.action === 'extend' ? `续写（从第 ${params.continue_at} 秒）` : params.mode && ({ simple:'描述生成', custom:'自定义创作' }[params.mode] || params.mode), params.instrumental ? '纯音乐' : '', params.title].filter(Boolean).join(' · ');
   return [params.n && `${params.n} 张`, params.size, params.quality].filter(Boolean).join(' · ');
 }
 
 function taskRow(task) {
   const credits = task.refunded ? '<span class="muted">已退回</span>' : formatNumber(task.credits, 4);
   return `<tr data-task-row="${escapeHtml(task.id)}" data-task-open="${escapeHtml(task.id)}" tabindex="0" aria-label="查看任务 ${escapeHtml(task.id)}">
-    <td data-label="任务"><span class="task-cell"><span class="kind-icon">${icon({ video:'video', music:'music' }[task.kind] || 'image')}</span><span><code class="plain">${escapeHtml(task.id)}</code><small class="muted block">${escapeHtml(task.keyName)}</small></span></span></td>
+    <td data-label="任务"><span class="task-cell"><span class="kind-icon">${icon({ video:'video', music:'music', lyrics:'mic' }[task.kind] || 'image')}</span><span><code class="plain">${escapeHtml(task.id)}</code><small class="muted block">${escapeHtml(task.keyName)}</small></span></span></td>
     <td data-label="模型">${escapeHtml(modelName(task.model))}</td>
     <td data-label="参数" class="muted">${escapeHtml(paramSummary(task) || '—')}</td>
     <td data-label="状态">${statusBadge(task)}</td>
@@ -281,7 +286,13 @@ export async function loadTasks({ reset = false } = {}) {
   } finally { more.disabled = false; }
 }
 
+function lyricsOutputHtml(task, output) {
+  if (!output.ready) return `<div class="output-tile is-empty is-audio"><span>${task.status === 'failed' ? '写词失败，费用已退回' : '生成中'}</span></div>`;
+  return `<figure class="output-tile is-audio"><div class="output-lyrics"><span class="output-audio-icon">${icon('mic')}</span><b>${escapeHtml(output.title || `第 ${output.index + 1} 份`)}</b><p>${escapeHtml(output.text)}</p></div><figcaption><span>第 ${output.index + 1} 份</span><button class="secondary-button compact" type="button" data-copy="${escapeHtml(output.text)}">${icon('copy')}复制歌词</button></figcaption></figure>`;
+}
+
 function outputHtml(task, output) {
+  if (task.kind === 'lyrics') return lyricsOutputHtml(task, output);
   const url = `/api/console/tasks/${encodeURIComponent(task.id)}/content?index=${output.index}`;
   const name = `${task.id}${task.kind === 'video' ? '' : `-${output.index + 1}`}`;
   const music = task.kind === 'music';
@@ -305,7 +316,7 @@ function renderTaskDrawer(task) {
     ['扣费', task.refunded ? '生成失败，积分已退回' : `${formatNumber(task.credits, 4)} 积分`],
     ['创建时间', formatTime(task.createdAt)],
     ['完成时间', formatTime(task.completedAt)],
-    ['结果保存至', task.expiresAt ? formatTime(task.expiresAt) : '—'],
+    ...(task.kind === 'lyrics' ? [] : [['结果保存至', task.expiresAt ? formatTime(task.expiresAt) : '—']]),
   ];
   const model = { id:task.model, name:modelName(task.model) };
   $('#taskDrawerBody').innerHTML = `

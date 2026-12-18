@@ -214,7 +214,7 @@ export function createApiConsoleRoute({
 
     if (url.pathname === '/api/console/tasks' && req.method === 'GET') {
       const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit')) || 20));
-      const kind = ['image', 'video', 'music'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : '';
+      const kind = ['image', 'video', 'music', 'lyrics'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : '';
       const keys = new Map(repo.listKeys(user.id).map(key => [key.id, key.name]));
       const page = repo.listConsoleTasks(user.id, {
         kind, limit,
@@ -229,7 +229,7 @@ export function createApiConsoleRoute({
       });
       return true;
     }
-    const taskMatch = url.pathname.match(/^\/api\/console\/tasks\/((?:img|video|music)_[a-f0-9]{8,64})(\/content)?$/);
+    const taskMatch = url.pathname.match(/^\/api\/console\/tasks\/((?:img|video|music|lyrics)_[a-f0-9]{8,64})(\/content)?$/);
     if (taskMatch && req.method === 'GET') {
       if (taskMatch[2]) {
         const index = Number(url.searchParams.get('index') || 0);

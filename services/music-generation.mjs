@@ -3,6 +3,9 @@ import { musicSongPrice } from '../lib/pricing.mjs';
 import { generationRequestFingerprint } from '../lib/generation-service.mjs';
 import { musicModels, musicPayload, musicSettings } from '../public/features/music/catalog.js';
 
+// One AI lyrics request costs a fixed price, in the app and through the API.
+export const LYRICS_CREDITS = 1;
+
 // Songs of one request get stable IDs from the request's idempotency key, so a
 // retried request finds the same records. The API reads its tasks back by them.
 export function musicGenerationIds(userId, generationRequestId, quantity, fingerprint = generationRequestFingerprint) {

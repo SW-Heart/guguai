@@ -1,7 +1,7 @@
 import { joinMusic } from './services/music-join.mjs';
 import { musicModels } from './public/features/music/catalog.js';
 import { createSunoProvider, sunoCoverUrl } from './providers/duomi-suno.mjs';
-import { advanceMusicJob } from './services/music-generation.mjs';
+import { advanceMusicJob, LYRICS_CREDITS } from './services/music-generation.mjs';
 import { createSpeechService } from './services/speech-generation.mjs';
 import { generateMinimaxSpeech } from './providers/minimax-speech.mjs';
 import { speechModels } from './public/features/speech/catalog.js';
@@ -515,6 +515,7 @@ function videoUpscaleFailure(task) {
   return task.creditStatus === 'refund_failed' ? { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING } : failure;
 }
 function generationFailure(task) {
+  if(task.type==='lyrics'&&task.creditStatus!=='refund_failed')return {code:'LYRICS_FAILED',message:'写词失败',suggestion:'请调整写词要求后重试。',action:'edit_input'};
   if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',suggestion:'请检查参考音频，或换一段音乐重试。',action:'edit_input'};
   if(task.musicMode&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:'音乐生成失败',suggestion:'请调整音乐描述或歌词后重试。',action:'edit_input'};
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
@@ -3247,12 +3248,23 @@ async function lyricsRoute(req, res, url) {
     if (previous.prompt !== prompt) return sendJson(res, 409, {error:'写词要求已变化，请重新提交'}), true;
     return sendJson(res, 202, present(previous)), true;
   }
-  if (!process.env.DUOMI_API_KEY) return sendJson(res, 503, {error:'AI 写词暂不可用，请稍后重试'}), true;
+  const created = await createLyricsTask({ user, scope, id, prompt });
+  if (created.error) return sendJson(res, created.status, {error:created.error,...(created.balance !== undefined ? {balance:created.balance} : {})}), true;
+  return sendJson(res, 202, present(created.task)), true;
+}
+
+// Shared by the client's lyrics route and the open API: charges once, saves
+// the record and queues it. The caller owns ID derivation and replay.
+async function createLyricsTask({ user, scope, id, prompt, maxCostMicro = Infinity, taskExtras = {} }) {
+  if (!process.env.DUOMI_API_KEY) return { status:503, error:'AI 写词暂不可用，请稍后重试' };
+  const costMicro = creditsToMicro(LYRICS_CREDITS);
+  if (costMicro > maxCostMicro) return { status:409, error:'费用超过本次预算', code:'AGENT_BUDGET_EXCEEDED' };
   const timestamp = now();
   const task = {
+    ...taskExtras,
     id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
-    type:'lyrics', modelId:'suno-lyrics', provider:'duomi', prompt, status:'queued', creditCost:1,
-    creditCostMicro:creditsToMicro(1), creditStatus:'charged', createdAt:timestamp, updatedAt:timestamp,
+    type:'lyrics', modelId:'suno-lyrics', provider:'duomi', prompt, status:'queued', creditCost:LYRICS_CREDITS,
+    creditCostMicro:costMicro, creditStatus:'charged', createdAt:timestamp, updatedAt:timestamp,
   };
   const charged = await chargeGenerationMicro(user.id, id, task.creditCostMicro, {
     modelId:task.modelId, note:'AI 写词', onCharged:() => {
@@ -3260,10 +3272,10 @@ async function lyricsRoute(req, res, url) {
       enqueueGenerationJob({ userId:user.id, generationId:id });
     },
   });
-  if (charged.error) return sendJson(res, charged.status, {error:charged.error,balance:charged.balance}), true;
+  if (charged.error) return { status:charged.status, error:charged.error, balance:charged.balance };
   const saved = findGeneration(user.id, id, scope);
-  if (saved.prompt !== prompt) return sendJson(res, 409, {error:'写词要求已变化，请重新提交'}), true;
-  return sendJson(res, 202, present(saved)), true;
+  if (saved.prompt !== prompt) return { status:409, error:'写词要求已变化，请重新提交' };
+  return { task:saved };
 }
 
 const generationRoute = createGenerationRouteHandler({
@@ -3434,6 +3446,7 @@ const openAiRoute = createOpenAiCompatRoute({
   repo:apiPlatform,
   apiCatalog:apiModelCatalog,
   submitGeneration:generationRoute.submit,
+  submitLyrics:createLyricsTask,
   findGeneration,
   publicGeneration,
   findAsset,

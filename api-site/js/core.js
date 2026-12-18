@@ -82,8 +82,9 @@ export async function loadCatalog({ force = false } = {}) {
   return state.catalog;
 }
 
-export const modelName = id => state.catalog?.find(model => model.id === id)?.name || id;
-export const typeLabel = type => ({ image:'图片', video:'视频', music:'音乐' })[type] || '视频';
+// AI lyrics is billed as its own item but is not a model in the catalog.
+export const modelName = id => state.catalog?.find(model => model.id === id)?.name || (id === 'suno-lyrics' ? 'AI 写词' : id);
+export const typeLabel = type => ({ image:'图片', video:'视频', music:'音乐', lyrics:'写词' })[type] || '视频';
 export const taskStatusText = { queued:'排队中', in_progress:'生成中', completed:'已完成', failed:'失败' };
 
 export function priceUnit(model, row) {
@@ -187,8 +188,8 @@ export function modelSpecHtml(model) {
   const params = `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">参数</th><th scope="col">类型</th><th scope="col">必填</th><th scope="col">默认值</th><th scope="col">可选值</th><th scope="col">说明</th></tr></thead><tbody>${
     model.parameters.map(param => `<tr><td><code>${escapeHtml(param.name)}</code></td><td>${escapeHtml(param.type)}</td><td>${param.required ? '是' : '否'}</td><td>${param.default === undefined ? '—' : `<code>${escapeHtml(param.default)}</code>`}</td><td class="values-cell">${valuesText(param, model)}</td><td>${escapeHtml(param.description)}${param.endpoints ? `<br><span class="muted">仅用于 ${param.endpoints.map(escapeHtml).join('、')}</span>` : ''}</td></tr>`).join('')
   }</tbody></table></div>`;
-  const musicModes = model.type === 'music' && model.modes?.length ? `<h4>创作方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">说明</th></tr></thead><tbody>${
-    model.modes.map(mode => `<tr><td><code>${escapeHtml(mode.mode)}</code> ${escapeHtml(mode.label)}</td><td>${escapeHtml(mode.description || '')}</td></tr>`).join('')
+  const musicModes = model.type === 'music' && model.modes?.length ? `<h4>创作方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">写法</th><th scope="col">说明</th></tr></thead><tbody>${
+    model.modes.map(mode => `<tr><td><code>${escapeHtml(mode.action ? `action: ${mode.action}` : `mode: ${mode.mode}`)}</code> ${escapeHtml(mode.label)}</td><td>${escapeHtml(mode.description || '')}</td></tr>`).join('')
   }</tbody></table></div>` : '';
   const modes = model.type === 'video' ? `<h4>生成方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">时长（秒，整数）</th><th scope="col">画幅</th><th scope="col">清晰度</th><th scope="col">参考素材上限</th></tr></thead><tbody>${
     model.modes.map(mode => {

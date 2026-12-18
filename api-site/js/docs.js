@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=6';
+import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=7';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
@@ -45,6 +45,8 @@ export function sampleScenarios(model) {
     { id:'simple', label:'描述生成' },
     { id:'custom', label:'自定义歌词' },
     { id:'instrumental', label:'纯音乐' },
+    { id:'cover', label:'翻唱' },
+    { id:'extend', label:'续写' },
   ];
   if (model.type === 'video') {
     const reference = model.modes?.find(mode => mode.mode === 'reference');
@@ -67,12 +69,17 @@ const SCENARIO_NOTES = {
   first_last:'input_reference 按顺序传首帧和尾帧两张图片，可以是链接、data URL 或上传的文件。',
   custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
   instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
+  cover:'audio_url 填原音频的 https 链接，prompt 填新歌词，style 可以换成新的曲风；旋律沿用原曲。',
+  extend:'continue_at 是从原音频第几秒接着写，prompt 只写接下来要唱的歌词；返回的是接好的完整歌曲。',
 };
 
 const pyValue = value => Array.isArray(value) ? `[${value.map(pyValue).join(', ')}]` : typeof value === 'number' ? String(value) : `"${value}"`;
 const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', ')}]` : typeof value === 'number' ? String(value) : `'${value}'`;
 
 const MUSIC_LYRICS = '[主歌]\n路灯把雨丝拉长\n我在街角等月亮\n\n[副歌]\n把今晚唱成一首歌';
+const MUSIC_EXTEND_LYRICS = '[副歌]\n雨停在天亮以前\n我把歌唱到明天';
+// AI lyrics is billed per request at this fixed price.
+const LYRICS_CREDITS = 1;
 
 /** Ready-to-run music samples: create a task, then query it until the songs are ready. */
 function musicSamples(model, scenario) {
@@ -81,7 +88,11 @@ function musicSamples(model, scenario) {
     ? [['model', model.id], ['mode', 'custom'], ['title', '雨夜街角'], ['prompt', MUSIC_LYRICS], ['style', '城市流行，钢琴，温暖'], ['vocal_gender', 'female'], ['n', 2]]
     : scenario === 'instrumental'
       ? [['model', model.id], ['mode', 'custom'], ['instrumental', true], ['style', '轻柔钢琴与弦乐，舒缓，适合阅读'], ['n', 2]]
-      : [['model', model.id], ['prompt', '雨夜城市里的一首温柔流行歌，钢琴和弦乐'], ['n', 2]];
+      : scenario === 'cover'
+        ? [['model', model.id], ['audio_url', EXAMPLE.audio], ['action', 'cover'], ['prompt', MUSIC_LYRICS], ['style', '原声吉他，民谣，温暖'], ['n', 2]]
+        : scenario === 'extend'
+          ? [['model', model.id], ['audio_url', EXAMPLE.audio], ['action', 'extend'], ['continue_at', 60], ['prompt', MUSIC_EXTEND_LYRICS], ['n', 2]]
+          : [['model', model.id], ['prompt', '雨夜城市里的一首温柔流行歌，钢琴和弦乐'], ['n', 2]];
   const py = value => typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? String(value) : JSON.stringify(value);
   const js = value => typeof value === 'string' ? (value.includes('\n') ? `\`${value}\`` : `'${value}'`) : String(value);
   const python = `import time
@@ -132,7 +143,7 @@ else console.log('生成失败:', task.error.message);`;
   const curl = `# 1. 创建任务，返回 JSON 中的 id 就是任务 ID（例如 music_xxx）
 curl ${base}/music \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
   -d '${body}'
 
 # 2. 用任务 ID 查询：未完成时返回 status 和 progress，
@@ -252,7 +263,7 @@ ${fields.map(([key, value]) => `  -F "${key}=${value}" \\`).join('\n')}
   -F "${imageField}=@reference.png"`
     : `curl ${base}${path} \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
   -d '{
 ${fields.map(([key, value]) => `    "${key}": ${JSON.stringify(value).replace(/","/g, '", "')}`).join(',\n')}
   }'`;
@@ -319,7 +330,7 @@ export async function renderDocs() {
   const videoSeconds = String(videoMode?.default_seconds || videoMode?.seconds?.[0] || 5);
   const music = catalog.find(model => model.type === 'music');
   const sections = [
-    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['request', '请求格式'], ['models-api', '查询模型'], ['images', '图片生成'], ['videos', '视频生成'], ...(music ? [['music', '音乐生成']] : []), ['references', '参考素材'],
+    ['auth', '认证与接口地址'], ['endpoints', '接口一览'], ['request', '请求格式'], ['models-api', '查询模型'], ['images', '图片生成'], ['videos', '视频生成'], ...(music ? [['music', '音乐生成'], ['music-audio', '翻唱与续写'], ['lyrics', 'AI 写词']] : []), ['references', '参考素材'],
     ['tasks', '任务状态与字段'], ['list', '任务列表与删除'], ['download', '下载结果'], ['errors', '错误处理'], ['billing', '计费'], ['limits', '频率限制与重试'], ['models', '模型参数'],
   ];
   toc.innerHTML = `<b>目录</b>${sections.map(([id, title]) => `<a href="#${id}">${title}</a>`).join('')}<div class="toc-models">${catalog.map(model => `<a href="#doc-${escapeHtml(model.id)}">${escapeHtml(model.name)}</a>`).join('')}</div>`;
@@ -351,18 +362,34 @@ export async function renderDocs() {
       <tr><td><code>GET /v1/music/{id}</code></td><td>查询音乐任务</td></tr>
       <tr><td><code>GET /v1/music/{id}/content?index=0</code></td><td>下载第 index 首歌曲</td></tr>
       <tr><td><code>GET /v1/music</code></td><td>列出音乐任务，支持 <code>limit</code>、<code>after</code>、<code>order</code></td></tr>
-      <tr><td><code>DELETE /v1/music/{id}</code></td><td>删除已结束的音乐任务及其结果</td></tr>` : ''}
+      <tr><td><code>DELETE /v1/music/{id}</code></td><td>删除已结束的音乐任务及其结果</td></tr>
+      <tr><td><code>POST /v1/music/lyrics</code></td><td>创建 AI 写词任务</td></tr>
+      <tr><td><code>GET /v1/music/lyrics/{id}</code></td><td>查询写词任务，完成后直接返回歌词</td></tr>
+      <tr><td><code>GET /v1/music/lyrics</code></td><td>列出写词任务，支持 <code>limit</code>、<code>after</code>、<code>order</code></td></tr>
+      <tr><td><code>DELETE /v1/music/lyrics/{id}</code></td><td>删除已结束的写词任务</td></tr>` : ''}
     </tbody></table></div>
 
     <h2 id="request">请求格式</h2>
     <ul>
-      <li>创建任务的请求体用 JSON（<code>Content-Type: application/json</code>）；需要上传本地文件时改用 <code>multipart/form-data</code>，其他参数作为普通表单字段一起提交。</li>
+      <li>创建任务的请求体用 JSON（<code>Content-Type: application/json; charset=utf-8</code>）；需要上传本地文件时改用 <code>multipart/form-data</code>，其他参数作为普通表单字段一起提交。</li>
       <li>数组参数（如多张参考图）在 JSON 中写成数组；在表单中重复同一个字段名即可，字段名也可以写成 <code>image[]</code> 这类带 <code>[]</code> 的形式。</li>
       <li>表单字段都是文本：数字直接写数字，布尔值写 <code>true</code> 或 <code>false</code>。</li>
       <li><code>model</code> 必填，取值为 <a href="#models">模型参数</a> 中各模型标题后的 ID；图片模型只能用于图片接口，视频${music ? '、音乐' : ''}同理。</li>
       <li>各参数的可选值以 <a href="#models">模型参数</a> 为准，请按文档原样填写。</li>
       <li>所有时间字段（<code>created_at</code>、<code>completed_at</code>、<code>expires_at</code>）都是 Unix 时间戳，单位为秒。</li>
     </ul>
+    <h3 id="encoding">中文内容请用 UTF-8 发送</h3>
+    <p>请求体必须使用 UTF-8 编码。如果编码不对，<code>prompt</code>、<code>style</code>、<code>title</code> 等参数里的中文会在发出前变成 <code>?</code>，生成结果会和你写的内容不一致，而且照常计费。</p>
+    <p>Windows PowerShell 默认不会用 UTF-8 发送请求，请先把请求体转换成 UTF-8 字节；脚本文件也请保存为 UTF-8 编码：</p>
+    ${codeBlock(`$body = @{ model = "${music?.id || image?.id || 'gpt-image-2'}"; prompt = "${music ? '雨夜城市里的一首温柔流行歌' : '一只在雨夜霓虹街头散步的橘猫'}" } | ConvertTo-Json
+$request = @{
+  Method      = "Post"
+  Uri         = "${base}/${music ? 'music' : 'images/generations'}"
+  Headers     = @{ Authorization = "Bearer $env:GUGU_API_KEY" }
+  ContentType = "application/json; charset=utf-8"
+  Body        = [System.Text.Encoding]::UTF8.GetBytes($body)
+}
+Invoke-RestMethod @request`)}
 
     <h2 id="models-api">查询模型</h2>
     <p><code>GET /v1/models</code> 返回当前可调用的模型列表，与 OpenAI 格式一致，额外的 <code>type</code> 标明模型类别（<code>image</code>、<code>video</code>${music ? '、<code>music</code>' : ''}）：</p>
@@ -394,7 +421,7 @@ export async function renderDocs() {
     <p><code>/v1/images/edits</code> 同时支持 multipart/form-data 上传文件，字段名为 <code>image</code> 或 <code>image[]</code>；JSON 请求中 <code>image</code> 可以是图片的 https 链接、data URL 或它们组成的数组。</p>
     ${codeBlock(`curl ${base}/images/generations \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
   -d '{
     "model": "${image?.id || 'gpt-image-2'}",
     "prompt": "一只在雨夜霓虹街头散步的橘猫",
@@ -441,7 +468,7 @@ export async function renderDocs() {
     </tbody></table></div>
     ${codeBlock(`curl ${base}/videos \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
   -d '{
     "model": "${video?.id || 'seedance-2.0'}",
     "prompt": "镜头缓慢推进，海浪拍打礁石",
@@ -478,15 +505,15 @@ export async function renderDocs() {
     <p>需要参考图、参考视频或参考音频时，见下方 <a href="#references">参考素材</a>。</p>
 ${music ? `
     <h2 id="music">音乐生成</h2>
-    <p>一次请求生成 <code>n</code> 首歌（2–10 的偶数，默认 2），每首单独计费。有两种创作方式：</p>
+    <p>一次请求生成 <code>n</code> 首歌（2–10 的偶数，默认 2），每首单独计费。有两种创作方式，也可以用已有的音频 <a href="#music-audio">翻唱或续写</a>：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">mode</th><th scope="col">需要提供</th><th scope="col">适合</th></tr></thead><tbody>
       <tr><td><code>simple</code>（默认）</td><td><code>prompt</code>：一句音乐描述，最多 500 字</td><td>只有想法，歌词和曲风交给模型</td></tr>
-      <tr><td><code>custom</code></td><td><code>prompt</code>：歌词，最多 5000 字；<code>style</code>：曲风，最多 1000 字</td><td>已经写好歌词，或想精确控制曲风、歌名和人声</td></tr>
+      <tr><td><code>custom</code></td><td><code>prompt</code>：歌词，最多 5000 字；<code>style</code>：曲风，可选，最多 1000 字，不填由模型决定</td><td>已经写好歌词，或想精确控制曲风、歌名和人声</td></tr>
     </tbody></table></div>
-    <p>设置 <code>instrumental: true</code> 生成纯音乐。custom 模式下的纯音乐只需要 <code>style</code>，不传 <code>prompt</code>。</p>
+    <p>设置 <code>instrumental: true</code> 生成纯音乐。custom 模式下的纯音乐必须提供 <code>style</code>，不传 <code>prompt</code>。</p>
     ${codeBlock(`curl ${base}/music \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
-  -H "Content-Type: application/json" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
   -d '{
     "model": "${music.id}",
     "prompt": "雨夜城市里的一首温柔流行歌，钢琴和弦乐",
@@ -511,6 +538,79 @@ ${music ? `
 }`)}
     <p>音乐通常需要 1–3 分钟，建议每 10 秒查询一次。同一任务中只有部分歌曲失败时，任务仍为 <code>completed</code>，失败的歌曲不计费，<code>error</code> 中会说明。三种写法的完整示例：</p>
     ${sampleWidgetHtml('doc-music', music)}
+
+    <h3 id="music-audio">翻唱与续写</h3>
+    <p>在 <code>POST /v1/music</code> 中加上 <code>audio_url</code> 和 <code>action</code>，就能用一段已有的音频翻唱或续写。提供 <code>audio_url</code> 时 <code>mode</code> 默认为 <code>custom</code>，其他 custom 参数（<code>title</code>、<code>style</code>、<code>exclude_style</code>、<code>vocal_gender</code>、<code>style_weight</code>、<code>weirdness</code>、<code>instrumental</code>）照常可用，价格与普通生成相同。</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">action</th><th scope="col">需要提供</th><th scope="col">结果</th></tr></thead><tbody>
+      <tr><td class="nowrap"><code>cover</code> 翻唱</td><td><code>audio_url</code>；<code>prompt</code>：新歌词（纯音乐不需要）；<code>style</code>：新曲风，可选</td><td>沿用原曲旋律，按新的歌词和曲风重新演绎</td></tr>
+      <tr><td class="nowrap"><code>extend</code> 续写</td><td><code>audio_url</code>；<code>continue_at</code>：从原音频第几秒接着写；<code>prompt</code>：接下来要唱的歌词</td><td>保留原音频 <code>continue_at</code> 之前的部分，接上新写的内容，返回完整歌曲</td></tr>
+    </tbody></table></div>
+    <p>新增的参数：</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td class="nowrap"><code>audio_url</code></td><td>原音频的 https 链接，需要能被公网直接访问；MP3、WAV、M4A、OGG 或 FLAC，不超过 25 MB</td></tr>
+      <tr><td class="nowrap"><code>action</code></td><td><code>cover</code> 翻唱或 <code>extend</code> 续写，提供 <code>audio_url</code> 时必填</td></tr>
+      <tr><td class="nowrap"><code>continue_at</code></td><td>续写起点，单位为秒，可以带小数；需大于 0 且不超过音频时长。仅续写时使用，且必填</td></tr>
+      <tr><td class="nowrap"><code>audio_weight</code></td><td>0–100，可选，贴近原音频的程度，越高越像原曲</td></tr>
+    </tbody></table></div>
+    <p>创建任务时会先读取这段音频：链接打不开、格式不支持或 <code>continue_at</code> 超过音频时长，会直接返回 400，不创建任务也不扣费。读取成功后链接就不再使用，不需要在生成期间保持有效。</p>
+    ${codeBlock(`curl ${base}/music \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
+  -d '{
+    "model": "${music.id}",
+    "audio_url": "https://example.com/my-song.mp3",
+    "action": "extend",
+    "continue_at": 60,
+    "prompt": "[副歌]\\n雨停在天亮以前\\n我把歌唱到明天",
+    "n": 2
+  }'`)}
+    <p>任务对象与普通音乐任务相同，另外带有 <code>action</code>，续写时还有 <code>continue_at</code>。上方示例中的“翻唱”“续写”页签给出了三种写法的完整代码。</p>
+
+    <h2 id="lyrics">AI 写词</h2>
+    <p>用一句话描述想要的歌，模型会写出完整歌词，通常一次给出 2 份可选。每次 ${LYRICS_CREDITS} 积分，失败自动退回。写好的歌词可以直接作为 custom 模式的 <code>prompt</code> 生成歌曲。</p>
+    <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">必填</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td class="nowrap"><code>prompt</code></td><td>是</td><td>写词要求，1–500 字，例如主题、情绪、风格和想写进去的画面</td></tr>
+    </tbody></table></div>
+    ${codeBlock(`# 1. 创建写词任务，返回 JSON 中的 id 就是任务 ID（例如 lyrics_xxx）
+curl ${base}/music/lyrics \\
+  -H "Authorization: Bearer $GUGU_API_KEY" \\
+  -H "Content-Type: application/json; charset=utf-8" \\
+  -d '{ "prompt": "写一首关于雨夜晚归的城市民谣，温柔一点" }'
+
+# 2. 用任务 ID 查询，status 为 completed 时 data 中就是歌词
+curl ${base}/music/lyrics/lyrics_xxx -H "Authorization: Bearer $GUGU_API_KEY"`)}
+    <p>写词通常在 30 秒内完成，建议每 3 秒查询一次。完成后的任务对象：</p>
+    ${codeBlock(`{
+  "id": "lyrics_7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a",
+  "object": "music.lyrics",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1765000000,
+  "completed_at": 1765000018,
+  "prompt": "写一首关于雨夜晚归的城市民谣，温柔一点",
+  "credits": ${LYRICS_CREDITS},
+  "data": [
+    { "index": 0, "title": "雨夜", "text": "[主歌]\\n路灯照着晚归的人\\n..." },
+    { "index": 1, "title": "微光", "text": "[主歌]\\n一行灯火等我回家\\n..." }
+  ],
+  "error": null
+}`)}
+    <p>歌词直接放在 <code>data[].text</code> 中返回，不需要单独下载；<code>title</code> 是建议的歌名。用 Python 调用：</p>
+    ${codeBlock(`import time
+from openai import OpenAI
+
+client = OpenAI(base_url="${base}", api_key="sk-gugu-...")
+
+task = client.post("/music/lyrics", cast_to=dict, body={"prompt": "写一首关于雨夜晚归的城市民谣，温柔一点"})
+while task["status"] in ("queued", "in_progress"):
+    time.sleep(3)
+    task = client.get(f"/music/lyrics/{task['id']}", cast_to=dict)
+
+if task["status"] == "completed":
+    for draft in task["data"]:
+        print(draft["title"], draft["text"], sep="\\n")
+else:
+    print("写词失败:", task["error"]["message"])`)}
 ` : ''}
     <h2 id="references">参考素材</h2>
     <p>参考素材和其他参数放在同一个创建请求里提交，不需要单独上传接口。每个素材可以用下面三种方式之一传入，同一个请求里也可以混用：</p>
@@ -524,6 +624,7 @@ ${music ? `
       <tr><td><code>input_reference</code></td><td><code>POST /v1/videos</code></td><td>参考图片，单张或数组；首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧</td></tr>
       <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频，单个或数组，仅部分模型支持</td></tr>
       <tr><td><code>reference_audios</code></td><td><code>POST /v1/videos</code></td><td>参考音频，单个或数组，仅部分模型支持</td></tr>
+      ${music ? '<tr><td><code>audio_url</code></td><td><code>POST /v1/music</code></td><td>翻唱或续写的原音频，只支持 https 链接，见 <a href="#music-audio">翻唱与续写</a></td></tr>' : ''}
     </tbody></table></div>
     <ul>
       <li>链接只支持 https，需要能被公网直接访问（不能要求登录或带特殊请求头），并直接返回文件本身。带有效期的签名链接请保证在任务完成前不过期。</li>
@@ -547,8 +648,8 @@ ${music ? `
     <p>建议图片每 5 秒、视频${music ? '和音乐' : ''}每 10 秒查询一次。多张图片${music ? '或多首歌曲' : ''}中只有部分失败时，任务仍为 <code>completed</code>，失败的部分不计费，<code>error</code> 中会说明。</p>
     <p>任务对象的字段：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">字段</th><th scope="col">适用</th><th scope="col">说明</th></tr></thead><tbody>
-      <tr><td><code>id</code></td><td>全部</td><td>任务 ID，图片以 <code>img_</code>、视频以 <code>video_</code>${music ? '、音乐以 <code>music_</code>' : ''} 开头</td></tr>
-      <tr><td><code>object</code></td><td>全部</td><td><code>image</code>、<code>video</code>${music ? ' 或 <code>music</code>' : ''}</td></tr>
+      <tr><td><code>id</code></td><td>全部</td><td>任务 ID，图片以 <code>img_</code>、视频以 <code>video_</code>${music ? '、音乐以 <code>music_</code>、写词以 <code>lyrics_</code>' : ''} 开头</td></tr>
+      <tr><td><code>object</code></td><td>全部</td><td><code>image</code>、<code>video</code>${music ? '、<code>music</code> 或 <code>music.lyrics</code>' : ''}</td></tr>
       <tr><td><code>model</code></td><td>全部</td><td>使用的模型 ID</td></tr>
       <tr><td><code>status</code> · <code>progress</code></td><td>全部</td><td>任务状态和大致进度（0–100）</td></tr>
       <tr><td><code>created_at</code></td><td>全部</td><td>创建时间</td></tr>
@@ -561,11 +662,13 @@ ${music ? `
       <tr><td><code>data</code></td><td>图片${music ? '、音乐' : ''}</td><td>已生成的结果，每项含 <code>index</code>（第几项，从 0 开始）和 <code>url</code>${music ? '；音乐另有 <code>title</code>、<code>duration</code>（秒）和 <code>cover_url</code>' : ''}。失败的项不会出现</td></tr>
       <tr><td><code>seconds</code> · <code>size</code> · <code>aspect_ratio</code> · <code>resolution</code> · <code>mode</code></td><td>视频</td><td>本次使用的时长、size 写法、画幅、清晰度和生成方式</td></tr>
       <tr><td><code>url</code></td><td>视频</td><td>视频链接，完成前为 <code>null</code></td></tr>
-      ${music ? '<tr><td><code>mode</code> · <code>instrumental</code></td><td>音乐</td><td>创作方式，是否为纯音乐</td></tr>' : ''}
+      ${music ? `<tr><td><code>mode</code> · <code>instrumental</code></td><td>音乐</td><td>创作方式，是否为纯音乐</td></tr>
+      <tr><td><code>action</code> · <code>continue_at</code></td><td>音乐</td><td>翻唱或续写时出现：<code>cover</code> 或 <code>extend</code>，续写起点（秒）</td></tr>
+      <tr><td><code>prompt</code> · <code>data</code></td><td>写词</td><td>写词要求；生成的歌词，每项含 <code>index</code>、<code>title</code> 和 <code>text</code>。写词任务没有 <code>expires_at</code></td></tr>` : ''}
     </tbody></table></div>
 
     <h2 id="list">任务列表与删除</h2>
-    <p><code>GET /v1/images</code>、<code>GET /v1/videos</code>${music ? '、<code>GET /v1/music</code>' : ''} 按创建时间列出当前账号的任务（包括其他密钥创建的任务），支持以下查询参数：</p>
+    <p><code>GET /v1/images</code>、<code>GET /v1/videos</code>${music ? '、<code>GET /v1/music</code>、<code>GET /v1/music/lyrics</code>' : ''} 按创建时间列出当前账号的任务（包括其他密钥创建的任务），支持以下查询参数：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
       <tr><td><code>limit</code></td><td>每页数量，1–100，默认 20</td></tr>
       <tr><td><code>order</code></td><td><code>desc</code>（默认，最新在前）或 <code>asc</code></td></tr>
@@ -579,7 +682,7 @@ ${music ? `
   "has_more": false
 }`)}
     <p><code>has_more</code> 为 <code>true</code> 时，把 <code>last_id</code> 作为 <code>after</code> 再次请求即可取下一页。</p>
-    <p><code>DELETE /v1/images/{id}</code>、<code>DELETE /v1/videos/{id}</code>${music ? '、<code>DELETE /v1/music/{id}</code>' : ''} 删除已结束（完成或失败）的任务及其结果，删除后无法恢复；生成中的任务不能删除，会返回 409 <code>task_in_progress</code>。</p>
+    <p><code>DELETE /v1/images/{id}</code>、<code>DELETE /v1/videos/{id}</code>${music ? '、<code>DELETE /v1/music/{id}</code>、<code>DELETE /v1/music/lyrics/{id}</code>' : ''} 删除已结束（完成或失败）的任务及其结果，删除后无法恢复；生成中的任务不能删除，会返回 409 <code>task_in_progress</code>。</p>
     ${codeBlock(`{ "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d", "object": "video.deleted", "deleted": true }`)}
 
     <h2 id="download">下载结果</h2>
@@ -635,7 +738,7 @@ ${music ? `
     <ul>
       <li>价格与 GuGu AI 官网、客户端一致，1 积分 = ¥0.1。各模型价格见 <a href="#models">模型参数</a>，也可以在 <a href="/models" data-route="/models">模型</a> 页面查看。</li>
       <li>创建任务时按所选参数扣除积分，任务对象的 <code>credits</code> 为本次实际扣除的积分；生成失败会自动退回。</li>
-      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张。${music ? '音乐按首计费。' : ''}</li>
+      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
       <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
       <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>

@@ -76,7 +76,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
       const id = new URL(req.url, 'http://local').searchParams.get('task_id');
       res.writeHead(200, { 'Content-Type':'application/json' });
       if (id.startsWith('lyrics-')) {
-        const success = id === 'lyrics-1';
+        const success = id !== 'lyrics-2';
         return res.end(JSON.stringify({code:200,data:{
           task_id:id, action:'lyrics', state:success?'succeeded':'error',
           data:success?{ret_a:{status:'complete',title:'雨夜',text:'路灯照着晚归的人'},ret_b:{status:'complete',title:'微光',text:'一行灯火等我回家'}}:null,
@@ -494,6 +494,49 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   const otherWorkspaceHistory = await desktopLyrics('GET',lyricsUrl,{headers:{...desktop,'X-GuGu-Workspace-Id':'desktop-workspace-2'}});
   assert.equal(otherWorkspaceHistory.status,200);
   assert.deepEqual(otherWorkspaceHistory.body.items,[]);
+
+  // Cover/extend source audio is read before anything is charged.
+  const balanceBeforeApiMusic = (await call('GET', '/api/credits')).body.balance;
+  const privateAudio = await call('POST', '/v1/music', { bearer:secret, body:{ model:'suno-v6.1', audio_url:'https://127.0.0.1/a.mp3', action:'cover', prompt:'新歌词' } });
+  assert.equal(privateAudio.status, 400, JSON.stringify(privateAudio.body));
+  assert.equal(privateAudio.body.error.param, 'audio_url');
+  assert.equal(privateAudio.body.error.code, 'invalid_reference');
+  const missingStart = await call('POST', '/v1/music', { bearer:secret, body:{ model:'suno-v6.1', audio_url:'https://example.com/a.mp3', action:'extend', prompt:'接着唱' } });
+  assert.equal(missingStart.body.error.param, 'continue_at');
+  assert.equal((await call('GET', '/api/credits')).body.balance, balanceBeforeApiMusic);
+
+  // AI lyrics through the API: its own endpoint, billed once, returned inline.
+  assert.equal((await call('POST', '/v1/music/lyrics', { bearer:secret, body:{} })).body.error.param, 'prompt');
+  const apiLyricsRequest = { prompt:'写一首雨夜晚归的民谣' };
+  const written = await call('POST', '/v1/music/lyrics', { bearer:secret, body:apiLyricsRequest, headers:{ 'Idempotency-Key':'lyrics-key-1' } });
+  assert.equal(written.status, 200, JSON.stringify(written.body));
+  assert.match(written.body.id, /^lyrics_[a-f0-9]+$/);
+  assert.equal(written.body.object, 'music.lyrics');
+  assert.equal(written.body.prompt, apiLyricsRequest.prompt);
+  assert.equal(written.body.credits, 1);
+  assert.equal((await call('GET', '/api/credits')).body.balance, balanceBeforeApiMusic - 1);
+  assert.equal((await call('POST', '/v1/music/lyrics', { bearer:secret, body:apiLyricsRequest, headers:{ 'Idempotency-Key':'lyrics-key-1' } })).body.id, written.body.id, 'retries return the same lyrics task');
+  assert.equal((await call('POST', '/v1/music/lyrics', { bearer:secret, body:{ prompt:'别的歌' }, headers:{ 'Idempotency-Key':'lyrics-key-1' } })).body.error.code, 'idempotency_key_reused');
+  let writtenTask = written.body;
+  for (let attempt = 0; attempt < 120 && !['completed', 'failed'].includes(writtenTask.status); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    writtenTask = (await call('GET', `/v1/music/lyrics/${written.body.id}`, { bearer:secret })).body;
+  }
+  assert.equal(writtenTask.status, 'completed', JSON.stringify(writtenTask));
+  assert.deepEqual(writtenTask.data, [{ index:0, title:'雨夜', text:'路灯照着晚归的人' }, { index:1, title:'微光', text:'一行灯火等我回家' }]);
+  assert.equal(writtenTask.credits, 1);
+  assert.equal(writtenTask.error, null);
+  assert.equal((await call('GET', '/api/credits')).body.balance, balanceBeforeApiMusic - 1, 'lyrics are billed once');
+  assert.deepEqual((await call('GET', '/v1/music/lyrics', { bearer:secret })).body.data.map(item => item.id), [written.body.id]);
+  assert.ok(!(await call('GET', '/v1/music', { bearer:secret })).body.data.some(item => item.id === written.body.id), 'lyrics stay out of the song list');
+  assert.equal((await call('GET', `/v1/music/${written.body.id}`, { bearer:secret })).status, 404);
+  const consoleLyrics = (await call('GET', '/api/console/tasks?kind=lyrics')).body.tasks;
+  assert.deepEqual(consoleLyrics.map(item => item.id), [written.body.id]);
+  assert.deepEqual(consoleLyrics[0].outputs.map(item => item.text), ['路灯照着晚归的人', '一行灯火等我回家']);
+  assert.equal((await call('GET', `/api/console/tasks/${written.body.id}`)).body.task.kind, 'lyrics');
+  assert.equal((await desktopLyrics('GET', lyricsUrl)).body.items.length, 1, 'API lyrics stay out of the app history');
+  assert.deepEqual((await call('DELETE', `/v1/music/lyrics/${written.body.id}`, { bearer:secret })).body, { id:written.body.id, object:'music.lyrics.deleted', deleted:true });
+  assert.equal((await call('GET', `/v1/music/lyrics/${written.body.id}`, { bearer:secret })).status, 404);
 });
 
 test('API platform stays paused unless explicitly enabled', { timeout:30_000 }, async t => {

@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { normalizeImageRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
+import { normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
 import { assertPublicUrl, decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
 import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
+import { generationRequestFingerprint } from '../../lib/generation-service.mjs';
 import { musicGenerationIds } from '../../services/music-generation.mjs';
 import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 
@@ -11,7 +12,9 @@ import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 // (models, images, videos); image creation is asynchronous like videos, and
 // results are read back with GET /v1/images/{id} the same way as videos.
 // Music has no OpenAI counterpart and follows the same task shape as images
-// at /v1/music: one task, several songs in data[].
+// at /v1/music: one task, several songs in data[]. A cover or continuation
+// names its source audio with audio_url. AI lyrics is its own task kind at
+// /v1/music/lyrics: one task, the written drafts in data[].
 
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -31,9 +34,10 @@ const KINDS = Object.freeze({
   image:Object.freeze({ path:'images', prefix:'img', label:'图片', unit:'张图片' }),
   video:Object.freeze({ path:'videos', prefix:'video', label:'视频', unit:'个视频' }),
   music:Object.freeze({ path:'music', prefix:'music', label:'音乐', unit:'首音乐' }),
+  lyrics:Object.freeze({ path:'music/lyrics', prefix:'lyrics', label:'写词', unit:'份歌词' }),
 });
 const KIND_BY_PATH = Object.freeze(Object.fromEntries(Object.entries(KINDS).map(([kind, item]) => [item.path, kind])));
-const TASK_ID = '((?:img|video|music)_[a-f0-9]{8,64})';
+const TASK_ID = '((?:img|video|music|lyrics)_[a-f0-9]{8,64})';
 const ERROR_TYPES = Object.freeze({ 400:'invalid_request_error', 401:'invalid_request_error', 403:'permission_error', 404:'invalid_request_error', 405:'invalid_request_error', 409:'invalid_request_error', 410:'invalid_request_error', 413:'invalid_request_error', 415:'invalid_request_error', 429:'rate_limit_error' });
 
 export class ApiError extends Error {
@@ -75,6 +79,7 @@ export function createOpenAiCompatRoute({
   repo,
   apiCatalog,
   submitGeneration,
+  submitLyrics,
   findGeneration,
   publicGeneration,
   findAsset,
@@ -177,7 +182,9 @@ export function createOpenAiCompatRoute({
   const listOf = value => value === undefined || value === null || value === '' ? [] : [].concat(value).filter(item => item !== undefined && item !== null && item !== '');
 
   function referenceSources(body, kind) {
-    if (kind === 'music') return [];
+    // The cover/extend source is read from our own copy: its length is checked
+    // and a continuation is joined onto it.
+    if (kind === 'music') return listOf(body.audio_url).slice(0, 1).map(source => ({ source, slot:'audio', param:'audio_url', download:true }));
     if (kind === 'image') return listOf(body.image).map(source => ({ source, slot:'image', param:'image' }));
     return [
       ...listOf(body.input_reference).map(source => ({ source, slot:'image', param:'input_reference' })),
@@ -218,8 +225,8 @@ export function createOpenAiCompatRoute({
   // A public https link is handed to the model provider as it is: nothing is
   // downloaded or stored on our side. Uploaded files and data URLs have no
   // link, so they are kept as short-lived reference files.
-  function externalReference({ source, slot, param }, modelId) {
-    if (typeof source !== 'string' || source.startsWith('data:')) return null;
+  function externalReference({ source, slot, param, download }, modelId) {
+    if (download || typeof source !== 'string' || source.startsWith('data:')) return null;
     let url;
     try { url = new URL(source); } catch { throw new ApiError(400, `${param}：素材链接格式不正确`, { code:'invalid_reference', param }); }
     if (url.protocol !== 'https:') throw new ApiError(400, `${param}：素材链接需为 https 地址`, { code:'invalid_reference', param });
@@ -392,6 +399,8 @@ export function createOpenAiCompatRoute({
       n:task.generationIds.length,
       mode:task.params.mode,
       instrumental:task.params.instrumental,
+      ...(task.params.action ? { action:task.params.action } : {}),
+      ...(task.params.continue_at !== undefined ? { continue_at:task.params.continue_at } : {}),
       credits:state.credits,
       data:state.completed.map(generation => {
         const index = task.generationIds.indexOf(generation.id);
@@ -408,7 +417,34 @@ export function createOpenAiCompatRoute({
     };
   }
 
-  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(req, userId, task) : task.kind === 'music' ? musicObject(req, userId, task) : imageObject(req, userId, task);
+  // Written lyrics are text and are returned inline; nothing to download.
+  function lyricsDrafts(task, state) {
+    const generation = state.completed[0];
+    return (Array.isArray(generation?.lyrics) ? generation.lyrics : [])
+      .map((item, index) => ({ index, title:String(item?.title || '') || null, text:String(item?.text || '') }))
+      .filter(item => item.text);
+  }
+
+  function lyricsObject(req, userId, task) {
+    const state = taskState(userId, task);
+    return {
+      id:task.id,
+      object:'music.lyrics',
+      status:state.status,
+      progress:state.progress,
+      created_at:unix(task.createdAt),
+      completed_at:state.status === 'completed' ? unix(state.finishedAt) : null,
+      prompt:task.params.prompt,
+      credits:state.credits,
+      data:lyricsDrafts(task, state),
+      error:state.error,
+    };
+  }
+
+  const objectFor = (req, userId, task) => task.kind === 'video' ? videoObject(req, userId, task)
+    : task.kind === 'music' ? musicObject(req, userId, task)
+      : task.kind === 'lyrics' ? lyricsObject(req, userId, task)
+        : imageObject(req, userId, task);
 
   function submissionError(result) {
     const data = result.data || {};
@@ -419,6 +455,73 @@ export function createOpenAiCompatRoute({
     if (result.status === 503) return new ApiError(503, message, { code:'model_unavailable', type:'server_error' });
     if (result.status >= 500) return new ApiError(result.status, message, { code:'server_error', type:'server_error' });
     return new ApiError(result.status === 409 ? 409 : 400, message, { code:result.status === 409 ? 'conflict' : 'invalid_parameter' });
+  }
+
+  function idempotencyKeyOf(req) {
+    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
+    if (idempotencyKey && (idempotencyKey.length > 200 || /[\u0000-\u001f]/.test(idempotencyKey))) throw new ApiError(400, 'Idempotency-Key 需为 1–200 个可见字符', { code:'invalid_parameter' });
+    return idempotencyKey;
+  }
+
+  const requestIdFor = (userId, idempotencyKey) => idempotencyKey
+    ? `api${sha256(`${userId}:${idempotencyKey}`).slice(0, 40)}`
+    : `api${randomBytes(16).toString('hex')}`;
+
+  // Charges against the key's own limit when it has one; one at a time per key.
+  function withinKeyLimit(key, submit) {
+    if (key.creditLimitMicro === null) return submit(Infinity);
+    return withKeyLock(key.id, () => {
+      const remaining = key.creditLimitMicro - repo.keyUsageMicro(key.id);
+      if (remaining <= 0) return { status:409, data:{ error:'已达到该 API 密钥的额度上限', code:'AGENT_BUDGET_EXCEEDED' } };
+      return submit(remaining);
+    });
+  }
+
+  async function createLyrics(req, res, ctx) {
+    const { user, key } = ctx.auth;
+    limitRate(createLimiter, key.id);
+    const body = await readBody(req);
+    ctx.modelId = 'suno-lyrics';
+    let normalized;
+    try { normalized = normalizeLyricsRequest(body); }
+    catch (error) { throw new ApiError(error.statusCode || 400, error.message, { code:error.apiCode || 'invalid_parameter', param:error.apiParam || null }); }
+    const idempotencyKey = idempotencyKeyOf(req);
+    const requestHash = sha256(JSON.stringify({ kind:'lyrics', input:normalized }));
+    if (idempotencyKey) {
+      const existing = repo.findTaskByIdempotencyKey(user.id, idempotencyKey);
+      if (existing) {
+        if (existing.requestHash !== requestHash || existing.kind !== 'lyrics') throw new ApiError(409, '同一个 Idempotency-Key 不能用于不同请求', { code:'idempotency_key_reused' });
+        ctx.taskId = existing.id;
+        return sendApiJson(res, 200, objectFor(req, user.id, existing));
+      }
+    }
+    const requestId = requestIdFor(user.id, idempotencyKey);
+    const generationId = generationRequestFingerprint({ type:'lyrics', userId:user.id, scope:API_SCOPE, requestId });
+    const taskId = `${KINDS.lyrics.prefix}_${requestId.slice(3, 35)}`;
+    ctx.taskId = taskId;
+    const task = { id:taskId, userId:user.id, keyId:key.id, kind:'lyrics', modelId:'suno-lyrics', requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds:[generationId], params:{ prompt:normalized.prompt }, createdAt:now() };
+    try { repo.createTask(task); }
+    catch (error) {
+      const existing = idempotencyKey ? repo.findTaskByIdempotencyKey(user.id, idempotencyKey) : null;
+      if (existing) return sendApiJson(res, 200, objectFor(req, user.id, existing));
+      throw error;
+    }
+    let result;
+    try {
+      result = await withinKeyLimit(key, async maxCostMicro => {
+        const created = await submitLyrics({ user, scope:API_SCOPE, id:generationId, prompt:normalized.prompt, maxCostMicro, taskExtras:{ apiTaskId:taskId, apiKeyId:key.id } });
+        return created.error ? { status:created.status, data:{ error:created.error, code:created.code } } : { status:202, data:created.task };
+      });
+    } catch (error) {
+      repo.removeTask(user.id, taskId);
+      throw error;
+    }
+    if (result.status >= 400) {
+      repo.removeTask(user.id, taskId);
+      throw submissionError(result);
+    }
+    ctx.costMicro = Number(result.data.creditCostMicro || 0);
+    return sendApiJson(res, 200, objectFor(req, user.id, task));
   }
 
   async function createTask(req, res, kind, ctx, { requireImage = false } = {}) {
@@ -446,8 +549,7 @@ export function createOpenAiCompatRoute({
       throw new ApiError(error.statusCode || 400, error.message, { code:error.apiCode || 'invalid_parameter', param:error.apiParam || null });
     }
 
-    const idempotencyKey = String(req.headers['idempotency-key'] || '').trim();
-    if (idempotencyKey && (idempotencyKey.length > 200 || /[\u0000-\u001f]/.test(idempotencyKey))) throw new ApiError(400, 'Idempotency-Key 需为 1–200 个可见字符', { code:'invalid_parameter' });
+    const idempotencyKey = idempotencyKeyOf(req);
     const requestHash = sha256(JSON.stringify({ kind, input:normalized.input, references:sources.map(item => [item.slot, sourceFingerprint(item.source)]) }));
     if (idempotencyKey) {
       const existing = repo.findTaskByIdempotencyKey(user.id, idempotencyKey);
@@ -458,9 +560,7 @@ export function createOpenAiCompatRoute({
       }
     }
 
-    const requestId = idempotencyKey
-      ? `api${sha256(`${user.id}:${idempotencyKey}`).slice(0, 40)}`
-      : `api${randomBytes(16).toString('hex')}`;
+    const requestId = requestIdFor(user.id, idempotencyKey);
     const quantity = Number(normalized.input.quantity || 1);
     // Songs are stored under IDs derived from the request ID (see the music service).
     const generationIds = kind === 'music' ? musicGenerationIds(user.id, requestId, quantity)
@@ -482,16 +582,10 @@ export function createOpenAiCompatRoute({
     try {
       const submit = maxCostMicro => submitGeneration({
         user, scope:API_SCOPE, headerRequestId:requestId, maxCostMicro,
-        input:kind === 'music' ? normalized.input : { ...normalized.input, referenceAssetIds:assets.map(asset => asset.id) },
+        input:kind === 'music' && !assets.length ? normalized.input : { ...normalized.input, referenceAssetIds:assets.map(asset => asset.id) },
         taskExtras:{ apiTaskId:taskId, apiKeyId:key.id },
       });
-      result = key.creditLimitMicro === null
-        ? await submit(Infinity)
-        : await withKeyLock(key.id, () => {
-          const remaining = key.creditLimitMicro - repo.keyUsageMicro(key.id);
-          if (remaining <= 0) return { status:409, data:{ error:'已达到该 API 密钥的额度上限', code:'AGENT_BUDGET_EXCEEDED' } };
-          return submit(remaining);
-        });
+      result = await withinKeyLimit(key, submit);
     } catch (error) {
       repo.removeTask(user.id, taskId);
       await discardAssets(user.id, assets);
@@ -533,7 +627,7 @@ export function createOpenAiCompatRoute({
     }
     for (const generation of generations) await hideGenerationForUser(userId, generation);
     repo.markTaskDeleted(userId, task.id);
-    return sendApiJson(res, 200, { id:task.id, object:`${task.kind}.deleted`, deleted:true });
+    return sendApiJson(res, 200, { id:task.id, object:`${task.kind === 'lyrics' ? 'music.lyrics' : task.kind}.deleted`, deleted:true });
   }
 
   async function sendContent(res, userId, task, index) {
@@ -596,6 +690,15 @@ export function createOpenAiCompatRoute({
     if (pathname === '/v1/videos' && req.method === 'POST') return createTask(req, res, 'video', ctx);
     if (pathname === '/v1/images' && req.method === 'GET') return listTasks(req, res, url, 'image', userId);
     if (pathname === '/v1/videos' && req.method === 'GET') return listTasks(req, res, url, 'video', userId);
+    if (pathname === '/v1/music/lyrics' && req.method === 'POST') return createLyrics(req, res, ctx);
+    if (pathname === '/v1/music/lyrics' && req.method === 'GET') return listTasks(req, res, url, 'lyrics', userId);
+    const lyricsMatch = pathname.match(new RegExp(`^/v1/music/lyrics/${TASK_ID}$`));
+    if (lyricsMatch && ['GET', 'DELETE'].includes(req.method)) {
+      const task = findOwnTask(userId, lyricsMatch[1], 'lyrics');
+      ctx.taskId = task.id;
+      ctx.modelId = task.modelId;
+      return req.method === 'GET' ? sendApiJson(res, 200, objectFor(req, userId, task)) : deleteTask(res, userId, task);
+    }
     if (pathname === '/v1/music' && req.method === 'POST') return createTask(req, res, 'music', ctx);
     if (pathname === '/v1/music' && req.method === 'GET') return listTasks(req, res, url, 'music', userId);
 
@@ -677,6 +780,15 @@ export function createOpenAiCompatRoute({
   function consoleTask(userId, task) {
     const state = taskState(userId, task);
     const completedAt = state.status === 'completed' ? state.finishedAt : null;
+    if (task.kind === 'lyrics') {
+      const drafts = lyricsDrafts(task, state);
+      return {
+        id:task.id, kind:task.kind, model:task.modelId, keyId:task.keyId, requestId:task.requestId,
+        status:state.status, progress:state.progress, credits:state.credits, refunded:state.refunded, error:state.error,
+        params:task.params, createdAt:task.createdAt, completedAt, expiresAt:null, expired:false,
+        outputs:drafts.length ? drafts.map(item => ({ ...item, ready:true, mediaType:'lyrics' })) : [{ index:0, ready:false, mediaType:'lyrics' }],
+      };
+    }
     const outputs = task.generationIds.map((generationId, index) => {
       const generation = state.completed.find(item => item.id === generationId);
       const output = { index, ready:Boolean(generation?.assetId), mediaType:task.kind };
