@@ -1,4 +1,4 @@
-import { changeMusicMode } from './catalog.js?v=6';
+import { changeMusicMode } from './catalog.js?v=7';
 
 export function selectMusicReference(draft, file, action = 'cover') {
   const same = file && draft.attachments?.[0]?.id === file.id;

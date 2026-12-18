@@ -69,7 +69,7 @@ const SCENARIO_NOTES = {
   first_last:'input_reference 按顺序传首帧和尾帧两张图片，可以是链接、data URL 或上传的文件。',
   custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
   instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
-  cover:'audio_url 填原音频的 https 链接，prompt 填新歌词，style 可以换成新的曲风；旋律沿用原曲。',
+  cover:'audio_url 填原音频的 https 链接，prompt 填原歌词可以只换唱法，填新歌词就是改词；留空时不会唱出原歌词。style 可以换成新的曲风，vocal_gender 可以换人声；旋律沿用原曲。',
   extend:'continue_at 是从原音频第几秒接着写，prompt 只写接下来要唱的歌词；返回的是接好的完整歌曲。',
 };
 
@@ -542,12 +542,12 @@ ${music ? `
     <h3 id="music-audio">翻唱与续写</h3>
     <p>在 <code>POST /v1/music</code> 中加上 <code>audio_url</code> 和 <code>action</code>，就能用一段已有的音频翻唱或续写。提供 <code>audio_url</code> 时 <code>mode</code> 默认为 <code>custom</code>，其他 custom 参数（<code>title</code>、<code>style</code>、<code>exclude_style</code>、<code>vocal_gender</code>、<code>style_weight</code>、<code>weirdness</code>、<code>instrumental</code>）照常可用，价格与普通生成相同。</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">action</th><th scope="col">需要提供</th><th scope="col">结果</th></tr></thead><tbody>
-      <tr><td class="nowrap"><code>cover</code> 翻唱</td><td><code>audio_url</code>；<code>prompt</code>：新歌词（纯音乐不需要）；<code>style</code>：新曲风，可选</td><td>沿用原曲旋律，按新的歌词和曲风重新演绎</td></tr>
+      <tr><td class="nowrap"><code>cover</code> 翻唱</td><td><code>audio_url</code>；<code>prompt</code>：要唱的歌词，可选，保持原词请传入原歌词；<code>style</code>：新曲风，可选</td><td>沿用原曲旋律，按新的歌词和曲风重新演绎</td></tr>
       <tr><td class="nowrap"><code>extend</code> 续写</td><td><code>audio_url</code>；<code>continue_at</code>：从原音频第几秒接着写；<code>prompt</code>：接下来要唱的歌词</td><td>保留原音频 <code>continue_at</code> 之前的部分，接上新写的内容，返回完整歌曲</td></tr>
     </tbody></table></div>
     <p>新增的参数：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
-      <tr><td class="nowrap"><code>audio_url</code></td><td>原音频的 https 链接，需要能被公网直接访问；MP3、WAV、M4A、OGG 或 FLAC，不超过 25 MB</td></tr>
+      <tr><td class="nowrap"><code>audio_url</code></td><td>原音频的 https 链接，需要能被公网直接访问；MP3、WAV、M4A、OGG 或 FLAC，不超过 50 MB</td></tr>
       <tr><td class="nowrap"><code>action</code></td><td><code>cover</code> 翻唱或 <code>extend</code> 续写，提供 <code>audio_url</code> 时必填</td></tr>
       <tr><td class="nowrap"><code>continue_at</code></td><td>续写起点，单位为秒，可以带小数；需大于 0 且不超过音频时长。仅续写时使用，且必填</td></tr>
       <tr><td class="nowrap"><code>audio_weight</code></td><td>0–100，可选，贴近原音频的程度，越高越像原曲</td></tr>

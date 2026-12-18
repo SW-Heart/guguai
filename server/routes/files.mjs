@@ -152,7 +152,7 @@ export function createFilesRouteHandler({
       const size = Number(input.size);
       const sizeLimit = uploadSizeLimit(mimeType);
       if (!Number.isSafeInteger(size) || size <= 0) { sendJson(res, 400, { error:'文件大小无效' }); return true; }
-      if (size > sizeLimit) { sendJson(res, 413, { error:imageTypes.has(mimeType) ? '单张图片不能超过 20 MB' : '视频或音频不能超过 25 MB' }); return true; }
+      if (size > sizeLimit) { sendJson(res, 413, { error:imageTypes.has(mimeType) ? '单张图片不能超过 20 MB' : uploadKind(mimeType) === 'audio' ? '音频不能超过 50 MB' : '视频不能超过 25 MB' }); return true; }
       const name = String(input.name || 'file').replace(/[\r\n\u0000-\u001f]/g, '').trim().slice(0, 160) || 'file';
       const suppliedHash = input.sha256 === undefined || input.sha256 === null || input.sha256 === '' ? '' : String(input.sha256).trim().toLowerCase();
       if (suppliedHash && !/^[a-f0-9]{64}$/.test(suppliedHash)) { sendJson(res, 400, { error:'sha256 格式无效' }); return true; }

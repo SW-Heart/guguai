@@ -108,7 +108,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=19'));
+  assert.ok(html.includes('/js/app.js?v=20'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=15'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -135,7 +135,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '7');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '12');
+  assert.equal(keys.get('docs.js'), '13');
   assert.equal(keys.get('insights.js'), '9');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
@@ -334,4 +334,16 @@ test('API docs show complete option lists instead of a count', async () => {
   assert.equal(numberRangesText(Array.from({ length:27 }, (_, index) => index + 4)), '4–30');
   assert.equal(numberRangesText([10, 15, 20, 30]), '10、15、20、30');
   assert.equal(numberRangesText([2, 3, 5, 6, 7, 9]), '2、3、5–7、9');
+});
+
+test('API covers accept an empty prompt but extend and plain custom songs still need lyrics', () => {
+  const suno = buildApiModelCatalog({
+    musicModels:[{ id:'suno-v6.1', label:'Suno v6.1', description:'更贴合描述' }],
+    prices:[{ modelId:'suno-v6.1', quality:'单曲', duration:null, credits:2.5, yuan:0.25, unit:'song', available:true }],
+  }).find(model => model.id === 'suno-v6.1');
+  const cover = normalizeMusicRequest(suno, { audio_url:'https://example.org/song.mp3', action:'cover', style:'爵士', vocal_gender:'male' });
+  assert.equal(cover.input.prompt, '');
+  assert.equal(cover.input.musicAction, 'cover');
+  assert.throws(() => normalizeMusicRequest(suno, { audio_url:'https://example.org/song.mp3', action:'extend', continue_at:10 }), /prompt/);
+  assert.throws(() => normalizeMusicRequest(suno, { mode:'custom', style:'流行' }), /prompt/);
 });

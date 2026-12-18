@@ -1,6 +1,6 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
-import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=1';
-import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=6';
+import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=2';
+import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
 import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=22';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=11';
@@ -2330,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=212');
-const importDramaStudio = () => import('./drama-studio.js?v=347');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=213');
+const importDramaStudio = () => import('./drama-studio.js?v=348');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3610,10 +3610,7 @@ function handleTaskAction(action, id, button = null) {
       if (task.instrumental) musicDraft.prompt = musicDraft.style;
     }
     setMusicAudio(file,action);
-    if (action === 'cover' && !musicDraft.instrumental && !musicDraft.prompt && !task.instrumental && task.musicMode === 'custom') {
-      musicDraft.prompt = task.prompt || '';
-      syncMusicForm();
-    }
+    fillCoverLyrics(file);
     return;
   }
   if (action === 'regenerate') { void regenerateFromTask(task); return; }
@@ -3946,10 +3943,11 @@ async function desktopImportToContext(context, { multiple = true, maxFiles = Inf
       toast(imageReferenceTooLargeText(item));
       continue;
     }
-    const sizeLimit = kind === 'image' ? 20 * 1024 * 1024 : 25 * 1024 * 1024;
-    if (item.size > sizeLimit) {
+    // Audio for music may be up to 50 MB; video model references stay at 25 MB.
+    const sizeLimitMb = kind === 'image' ? 20 : kind === 'audio' && !isVideoReference ? 50 : 25;
+    if (item.size > sizeLimitMb * 1024 * 1024) {
       discardImported();
-      toast(`${item.name || '文件'} 超过 ${kind === 'image' ? '20' : '25'} MB`);
+      toast(`${item.name || '文件'} 超过 ${sizeLimitMb} MB`);
       continue;
     }
     if (!kind || ((inDialog || canvasOnly) && (!allowedKinds.has(kind) || (inDialog && limits[kind] <= 0)))) {
@@ -4308,7 +4306,7 @@ function renderReferenceDialog() {
   const counts = Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, selectedFiles.filter(file => file.kind === kind).length]));
   const totalSelected = limitSelectionIds.length;
   $('#referenceDialog h2').textContent = isMusic ? '选择参考音频' : isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : '选择参考素材';
-  $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 25 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
+  $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 50 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
   $('#dialogUpload').innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>${isCanvas ? '上传文件' : isFrame ? '上传首尾帧图片' : '上传素材'}</span>`;
   $('#selectionCount').textContent = isCanvas ? (Number.isFinite(canvasLimit)?`已选择 ${totalSelected} / ${canvasLimit}`:`已选择 ${totalSelected} 个`) : isFrame ? `已选择 ${totalSelected} / 1` : `已选择 ${totalSelected} / ${limits.total}（图片 ${counts.image}、视频 ${counts.video}、音频 ${counts.audio}）`;
   const confirmLabel = isMusic ? '使用此音频' : isCanvas ? (isProjectAssets?'添加资产':canvasAssetRequest?.generation?'使用此素材':isChat?'添加到对话':'添加到画布') : isFrame ? '使用此图片' : promptMentionMode ? '插入并使用所选素材' : '使用所选素材';
@@ -4654,15 +4652,23 @@ function syncVideoModelParameters({ reset = false } = {}) {
 function closeProductSelects(except=null) { $$('.product-select').forEach(widget => { if (widget === except) return; widget.querySelector('.product-select-menu')?.classList.add('hidden'); widget.querySelector('.product-select-trigger')?.setAttribute('aria-expanded', 'false'); }); }
 let musicDraft = newMusicDraft();
 function setMusicAudio(file,action) {
-  if (file?.size > 25 * 1024 ** 2) return toast('请选择不超过 25 MB 的参考音频');
+  if (file?.size > 50 * 1024 ** 2) return toast('请选择不超过 50 MB 的参考音频');
   selectMusicReference(musicDraft,file,action);
   syncMusicForm();
   $('#musicReference').scrollIntoView({block:'nearest'});
 }
+// A cover sings only the lyrics it is given, so a song made here starts with its own lyrics.
+function fillCoverLyrics(file) {
+  const source = file?.sourceGenerationId && taskById(file.sourceGenerationId);
+  if (musicDraft.musicAction !== 'cover' || musicDraft.instrumental || musicDraft.prompt.trim()) return;
+  if (source?.musicMode !== 'custom' || source.instrumental || !source.prompt) return;
+  musicDraft.prompt = source.prompt;
+  syncMusicForm();
+}
 async function pickMusicAudio(){
   const draft=musicDraft;
   const file=await pickAndImportDramaCanvasAsset({generation:true,music:true});
-  if (file?.kind==='audio' && draft===musicDraft) setMusicAudio(file,draft.musicAction || 'cover');
+  if (file?.kind==='audio' && draft===musicDraft) { setMusicAudio(file,draft.musicAction || 'cover'); fillCoverLyrics(file); }
 }
 const musicSliders = { musicStyleWeight:'styleWeight', musicWeirdness:'weirdness' };
 function syncMusicForm() {
@@ -4733,6 +4739,7 @@ function showMusicPromptError(message) {
 }
 function musicMissingPrompt(draft) {
   if (draft.prompt.trim()) return '';
+  if (!draft.instrumental && draft.musicMode === 'custom' && draft.musicAction === 'cover' && draft.attachments?.length) return '';
   if (draft.musicMode === 'simple') return '写下想要的音乐描述后即可生成';
   if (!draft.instrumental && draft.musicAction === 'extend') return '请填写接下来要唱的歌词';
   return draft.instrumental ? '描述想要的曲风、乐器或节奏后即可生成' : '写下歌词后即可生成，也可以切换到灵感创作';

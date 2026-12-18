@@ -66,7 +66,9 @@ export function musicPayload(draft) {
   // Lyrics carry a song; its style is optional and the model picks one when left empty.
   const style = instrumental ? prompt : draft.style.trim();
   if ((instrumental && !style) || style.length > 1000) throw new Error('请描述想要的曲风，最多 1000 字');
-  if (!instrumental && (!prompt || prompt.length > 5000)) throw new Error('请填写歌词，最多 5000 字');
+  // A cover may leave the lyrics empty and only change the voice or style.
+  const lyricsOptional = draft.musicAction === 'cover' && Boolean(draft.attachments?.length);
+  if (!instrumental && ((!prompt && !lyricsOptional) || prompt.length > 5000)) throw new Error('请填写歌词，最多 5000 字');
   return { ...basic, title:draft.title.trim(), style, exclude:draft.exclude.trim(),
     vocalGender:instrumental ? '' : draft.vocalGender, styleWeight:draft.styleWeight, weirdness:draft.weirdness };
 }
@@ -75,6 +77,7 @@ export function musicPromptField(draft) {
   if (draft.musicMode === 'simple') return { label:'音乐描述', limit:500, placeholder:'描述想要的音乐，例如雨夜的城市，轻柔钢琴与弦乐…' };
   if (draft.instrumental) return { label:'音乐风格', limit:1000, placeholder:'描述曲风、乐器和节奏，例如木吉他与钢琴，舒缓温暖…' };
   if (draft.musicAction === 'extend') return { label:'续写歌词', limit:5000, placeholder:'只写接下来要唱的歌词…' };
+  if (draft.musicAction === 'cover') return { label:'歌词（选填）', limit:5000, placeholder:'想保持原歌词，请粘贴原歌词；不填写时不会唱出原歌词…' };
   return { label:'歌词', limit:5000, placeholder:'写下歌词，用空行分隔主歌和副歌…' };
 }
 

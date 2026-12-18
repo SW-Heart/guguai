@@ -130,11 +130,11 @@ test('project inventory inherits entity types for results and merges imported an
 test('asset drawer and persistence changes are connected through fresh cache versions',()=>{
   const read=file=>readFileSync(new URL(`../public/${file}`,import.meta.url),'utf8');
   for(const [file,urls] of [
-    ['index.html',['/app.js?v=684','/styles.css?v=457']],
-    ['app.js',['./drama-studio.js?v=347','./features/agent/workspace.js?v=212']],
-    ['drama-studio.js',['./features/drama/director-workspace.js?v=236']],
-    ['features/agent/workspace.js',['../drama/director-workspace.js?v=236','../drama/director-actions.js?v=27']],
-    ['features/drama/director-workspace.js',['./director-actions.js?v=27','./project-assets.js?v=4','./media-name-editor.js?v=1','../../vendor/director/reference-canvas.js?v=43']],
+    ['index.html',['/app.js?v=685','/styles.css?v=457']],
+    ['app.js',['./drama-studio.js?v=348','./features/agent/workspace.js?v=213']],
+    ['drama-studio.js',['./features/drama/director-workspace.js?v=237']],
+    ['features/agent/workspace.js',['../drama/director-workspace.js?v=237','../drama/director-actions.js?v=28']],
+    ['features/drama/director-workspace.js',['./director-actions.js?v=28','./project-assets.js?v=4','./media-name-editor.js?v=1','../../vendor/director/reference-canvas.js?v=43']],
     ['features/drama/director-actions.js',['./project-assets.js?v=4']],
   ])for(const url of urls)assert.ok(read(file).includes(url),`${file}: ${url}`);
 });

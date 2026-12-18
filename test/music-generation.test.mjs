@@ -10,7 +10,7 @@ import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 import { modelPriceFields } from '../lib/pricing.mjs';
 import { createSunoProvider, sunoPayload, sunoCoverUrl } from '../providers/duomi-suno.mjs';
 import { musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
-import { changeMusicMode, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
+import { changeMusicMode, musicPayload, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
 import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
 import { openLyricsWriter } from '../public/features/music/lyrics.js';
 import { createCreditPresentation } from '../public/features/credits/presentation.js';
@@ -415,11 +415,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=684'],
-    ['app.js', './drama-studio.js?v=347'],
-    ['app.js', './features/agent/workspace.js?v=212'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=236'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=236'],
+    ['index.html', '/app.js?v=685'],
+    ['app.js', './drama-studio.js?v=348'],
+    ['app.js', './features/agent/workspace.js?v=213'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=237'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=237'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
@@ -689,4 +689,20 @@ test('AI lyrics writer previews two versions before replacing, shows refund stat
   } finally {
     globalThis.document = originalDocument;
   }
+});
+
+test('a cover may keep the lyrics empty and only change the voice or style, while extend still needs lyrics', () => {
+  const draft = { ...newMusicDraft(), style:'爵士', vocalGender:'m' };
+  selectMusicReference(draft, { id:'a1', kind:'audio', name:'原曲.mp3', duration:120 }, 'cover');
+  assert.equal(musicPromptField(draft).label, '歌词（选填）');
+  const payload = musicPayload(draft);
+  assert.equal(payload.prompt, '');
+  assert.equal(payload.musicAction, 'cover');
+  assert.equal(payload.vocalGender, 'm');
+  assert.equal(sunoPayload({ ...payload, musicReferenceClipId:'clip-1' }).prompt, '');
+  const extend = { ...newMusicDraft() };
+  selectMusicReference(extend, { id:'a1', kind:'audio', name:'原曲.mp3', duration:120 }, 'extend');
+  extend.continueAt = 30;
+  assert.throws(() => musicPayload(extend), /歌词/);
+  assert.throws(() => musicPayload(newMusicDraft()), /歌词/);
 });

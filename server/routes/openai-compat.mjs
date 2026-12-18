@@ -19,6 +19,8 @@ import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 const MAX_BODY_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+// Source audio for a cover or continuation may be longer lossless audio.
+const MAX_MUSIC_AUDIO_BYTES = 50 * 1024 * 1024;
 // API results are kept for 24 hours after they finish (see media retention).
 const RESULT_RETENTION_SECONDS = 24 * 3600;
 // Result links in task responses open without an API key; they stay valid
@@ -200,7 +202,7 @@ export function createOpenAiCompatRoute({
   }
 
   async function loadSource({ source, slot, param }) {
-    const maxBytes = slot === 'image' ? MAX_IMAGE_BYTES : MAX_MEDIA_BYTES;
+    const maxBytes = slot === 'image' ? MAX_IMAGE_BYTES : param === 'audio_url' ? MAX_MUSIC_AUDIO_BYTES : MAX_MEDIA_BYTES;
     let loaded;
     try {
       if (typeof source === 'object' && source?.file) {

@@ -14,10 +14,10 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=684', '/styles.css?v=457']],
-    ['app.js', ['./drama-studio.js?v=347', './features/agent/workspace.js?v=212']],
-    ['drama-studio.js', ['./features/drama/director-workspace.js?v=236']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=236']],
+    ['index.html', ['/app.js?v=685', '/styles.css?v=457']],
+    ['app.js', ['./drama-studio.js?v=348', './features/agent/workspace.js?v=213']],
+    ['drama-studio.js', ['./features/drama/director-workspace.js?v=237']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=237']],
     ['features/drama/director-workspace.js', ['./canvas-layout.js?v=2']],
   ];
   for (const [file, urls] of entries) {
@@ -34,29 +34,29 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=684'],
+    ['index.html', '/app.js?v=685'],
     ['index.html', '/styles.css?v=457'],
-    ['app.js', './drama-studio.js?v=347'],
-    ['app.js', './features/agent/workspace.js?v=212'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=236'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=236'],
+    ['app.js', './drama-studio.js?v=348'],
+    ['app.js', './features/agent/workspace.js?v=213'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=237'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=237'],
     ['features/drama/director-workspace.js', '../../vendor/director/reference-canvas.js?v=43'],
-    ['features/drama/director-workspace.js', './canvas-generation-references.js?v=32'],
-    ['features/drama/director-workspace.js', './storyboard-drafts.js?v=31'],
-    ['features/drama/storyboard-drafts.js', './canvas-generation-references.js?v=32'],
+    ['features/drama/director-workspace.js', './canvas-generation-references.js?v=33'],
+    ['features/drama/director-workspace.js', './storyboard-drafts.js?v=32'],
+    ['features/drama/storyboard-drafts.js', './canvas-generation-references.js?v=33'],
     ['features/drama/director-workspace.js', './canvas-links.js?v=5'],
     ['features/drama/director-workspace.js', './canvas-connect.js?v=3'],
-    ['features/drama/director-workspace.js', './canvas-ops.js?v=27'],
+    ['features/drama/director-workspace.js', './canvas-ops.js?v=28'],
     ['features/drama/director-workspace.js', '../agent/frames.js?v=4'],
     ['features/drama/director-workspace.js', './document-card.js?v=3'],
     ['features/drama/director-actions.js', './canvas-links.js?v=5'],
     ['features/drama/storyboard-drafts.js', './canvas-links.js?v=5'],
-    ['features/agent/workspace.js', '../drama/director-actions.js?v=27'],
-    ['features/drama/canvas-generation-references.js', './canvas-generation.js?v=40'],
+    ['features/agent/workspace.js', '../drama/director-actions.js?v=28'],
+    ['features/drama/canvas-generation-references.js', './canvas-generation.js?v=41'],
     ['app.js', './features/media/controller.js?v=15'],
     ['features/drama/director-workspace.js', './director-mentions.js?v=5'],
     ['features/drama/director-workspace.js', './canvas-media-library.js?v=3'],
-    ['features/drama/director-workspace.js', './director-actions.js?v=27'],
+    ['features/drama/director-workspace.js', './director-actions.js?v=28'],
     ['features/drama/director-workspace.js', './canvas-generation-editor.js?v=6'],
     ['features/drama/director-workspace.js', './document-card.js?v=3'],
     ['features/drama/canvas-generation-editor.js', './director-mentions.js?v=5'],
@@ -74,11 +74,11 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=684'],
-    ['app.js', './drama-studio.js?v=347'],
-    ['app.js', './features/agent/workspace.js?v=212'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=236'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=236'],
+    ['index.html', '/app.js?v=685'],
+    ['app.js', './drama-studio.js?v=348'],
+    ['app.js', './features/agent/workspace.js?v=213'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=237'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=237'],
     ['features/drama/director-workspace.js', '../../vendor/director/reference-canvas.js?v=43'],
   ];
   for (const [file, url] of entries) {
@@ -89,16 +89,16 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=684', '/styles.css?v=457'],
-    ['app.js', './features/credits/presentation.js?v=11', './features/agent/workspace.js?v=212', './drama-studio.js?v=347', './features/assistant/workspace.js?v=22'],
-    ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=236', '../drama/director-actions.js?v=27'],
+    ['index.html', '/app.js?v=685', '/styles.css?v=457'],
+    ['app.js', './features/credits/presentation.js?v=11', './features/agent/workspace.js?v=213', './drama-studio.js?v=348', './features/assistant/workspace.js?v=22'],
+    ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=237', '../drama/director-actions.js?v=28'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],
     ['features/agent/welcome.js', '../drama/canvas-icons.js?v=2'],
     ['features/drama/generation-status.js', './canvas-icons.js?v=2'],
-    ['features/drama/director-workspace.js', './canvas-icons.js?v=2', './canvas-generation.js?v=40', './canvas-links.js?v=5', '../music/catalog.js?v=6'],
-    ['features/drama/director-actions.js', '../music/catalog.js?v=6'],
-    ['features/drama/canvas-generation.js', '../music/catalog.js?v=6'],
-    ['app.js', './features/music/catalog.js?v=6', './features/generation/presentation.js?v=7', './state/account-state.js?v=3'],
+    ['features/drama/director-workspace.js', './canvas-icons.js?v=2', './canvas-generation.js?v=41', './canvas-links.js?v=5', '../music/catalog.js?v=7'],
+    ['features/drama/director-actions.js', '../music/catalog.js?v=7'],
+    ['features/drama/canvas-generation.js', '../music/catalog.js?v=7'],
+    ['app.js', './features/music/catalog.js?v=7', './features/generation/presentation.js?v=7', './state/account-state.js?v=3'],
     ['price-catalog.js', './components/model-logo.js?v=22'],
     ['marketing.js', './price-catalog.js?v=13'],
     ...['home','features','pricing','help'].map(page => [page+'.html','/marketing.js?v=46']),
@@ -111,18 +111,18 @@ test('music controls, credit labels and pricing pages all reference their curren
 
 test('music reference controls, pricing and canvas links use the same current modules', async () => {
   const entries = {
-    'index.html':['/styles.css?v=457','/app.js?v=684'],
-    'app.js':['./features/music/reference.js?v=1','./features/music/catalog.js?v=6','./features/agent/workspace.js?v=212','./drama-studio.js?v=347'],
-    'features/music/reference.js':['./catalog.js?v=6'],
-    'features/agent/workspace.js':['./model-preference-picker.js?v=40','../drama/director-workspace.js?v=236','../drama/director-actions.js?v=27'],
-    'features/agent/model-preference-picker.js':['../drama/canvas-generation.js?v=40'],
-    'drama-studio.js':['./features/drama/director-workspace.js?v=236'],
-    'features/drama/director-workspace.js':['../music/reference.js?v=1','../music/catalog.js?v=6','./canvas-links.js?v=5','./canvas-ops.js?v=27','./storyboard-drafts.js?v=31','./canvas-generation-references.js?v=32','./director-actions.js?v=27','./canvas-generation.js?v=40'],
-    'features/drama/canvas-generation.js':['../music/catalog.js?v=6'],
-    'features/drama/canvas-generation-references.js':['./canvas-generation.js?v=40'],
-    'features/drama/director-actions.js':['../music/catalog.js?v=6','./canvas-links.js?v=5'],
+    'index.html':['/styles.css?v=457','/app.js?v=685'],
+    'app.js':['./features/music/reference.js?v=2','./features/music/catalog.js?v=7','./features/agent/workspace.js?v=213','./drama-studio.js?v=348'],
+    'features/music/reference.js':['./catalog.js?v=7'],
+    'features/agent/workspace.js':['./model-preference-picker.js?v=41','../drama/director-workspace.js?v=237','../drama/director-actions.js?v=28'],
+    'features/agent/model-preference-picker.js':['../drama/canvas-generation.js?v=41'],
+    'drama-studio.js':['./features/drama/director-workspace.js?v=237'],
+    'features/drama/director-workspace.js':['../music/reference.js?v=2','../music/catalog.js?v=7','./canvas-links.js?v=5','./canvas-ops.js?v=28','./storyboard-drafts.js?v=32','./canvas-generation-references.js?v=33','./director-actions.js?v=28','./canvas-generation.js?v=41'],
+    'features/drama/canvas-generation.js':['../music/catalog.js?v=7'],
+    'features/drama/canvas-generation-references.js':['./canvas-generation.js?v=41'],
+    'features/drama/director-actions.js':['../music/catalog.js?v=7','./canvas-links.js?v=5'],
     'features/drama/canvas-ops.js':['./canvas-links.js?v=5'],
-    'features/drama/storyboard-drafts.js':['./canvas-links.js?v=5','./canvas-generation-references.js?v=32'],
+    'features/drama/storyboard-drafts.js':['./canvas-links.js?v=5','./canvas-generation-references.js?v=33'],
   };
   for (const [file,refs] of Object.entries(entries)) {
     const source = await readFile(new URL('../public/'+file,import.meta.url),'utf8');
@@ -132,10 +132,10 @@ test('music reference controls, pricing and canvas links use the same current mo
 
 test('AI lyrics reaches quick creation and both director canvas entries', async () => {
   const entries = {
-    'index.html':['/app.js?v=684','/styles.css?v=457'],
-    'app.js':['./features/music/lyrics.js?v=2','./features/credits/presentation.js?v=11','./drama-studio.js?v=347','./features/agent/workspace.js?v=212'],
-    'drama-studio.js':['./features/drama/director-workspace.js?v=236'],
-    'features/agent/workspace.js':['../drama/director-workspace.js?v=236'],
+    'index.html':['/app.js?v=685','/styles.css?v=457'],
+    'app.js':['./features/music/lyrics.js?v=2','./features/credits/presentation.js?v=11','./drama-studio.js?v=348','./features/agent/workspace.js?v=213'],
+    'drama-studio.js':['./features/drama/director-workspace.js?v=237'],
+    'features/agent/workspace.js':['../drama/director-workspace.js?v=237'],
     'features/drama/director-workspace.js':['../music/lyrics.js?v=2'],
   };
   for (const [file, links] of Object.entries(entries)) {

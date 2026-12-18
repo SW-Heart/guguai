@@ -263,6 +263,8 @@ const supportLogLimitPerHour = Math.max(1, Number(process.env.SUPPORT_LOG_LIMIT_
 const supportLogAttempts = new Map();
 const sessionMaxAge = 60 * 60 * 24 * 14;
 const maxUploadBytes = 25 * 1024 * 1024;
+// Music covers and continuations accept longer lossless audio; video models keep the 25 MB reference limit.
+const maxMusicAudioBytes = 50 * 1024 * 1024;
 const maxReferenceImageBytes = 20 * 1024 * 1024;
 // Image models download references themselves and refuse files of 10 MB or more.
 const maxImageGenerationReferenceBytes = 10 * 1024 * 1024;
@@ -1497,7 +1499,7 @@ function supportLogRateAllowed(userId, timestamp = Date.now()) {
   current.count += 1;
   return true;
 }
-function uploadSizeLimit(mimeType) { return imageTypes.has(mimeType) ? maxReferenceImageBytes : maxUploadBytes; }
+function uploadSizeLimit(mimeType) { return imageTypes.has(mimeType) ? maxReferenceImageBytes : audioTypes.has(mimeType) ? maxMusicAudioBytes : maxUploadBytes; }
 function uploadKind(mimeType) { return imageTypes.has(mimeType) ? 'image' : videoTypes.has(mimeType) ? 'video' : 'audio'; }
 function normalizeUploadMime(mimeType, name = '') {
   const declared = String(mimeType || '').split(';')[0].trim().toLowerCase();
@@ -1738,7 +1740,7 @@ async function resolveRefs(userId, ids, task = {}) {
     return refs;
   });
 }
-async function validateReferenceAssets(userId, value, limits = null, { requireReadable = true, scope = {}, maxImageBytes = maxReferenceImageBytes } = {}) {
+async function validateReferenceAssets(userId, value, limits = null, { requireReadable = true, scope = {}, maxImageBytes = maxReferenceImageBytes, maxMediaBytes = maxUploadBytes } = {}) {
   if (value !== undefined && !Array.isArray(value)) throw Object.assign(new Error('参考素材 referenceAssetIds 必须使用数组格式'), { statusCode: 400 });
   const ids = (value || []).map(safeId).filter(Boolean);
   const referenceLimits = limits || { image: 7, video: 0, audio: 0, total: 7 };
@@ -1754,7 +1756,7 @@ async function validateReferenceAssets(userId, value, limits = null, { requireRe
     if (counts[asset.kind] > Number(referenceLimits[asset.kind] || 0)) throw Object.assign(new Error(`参考${asset.kind === 'image' ? '图片' : asset.kind === 'video' ? '视频' : '音频'}最多支持 ${referenceLimits[asset.kind]} 个`), { statusCode: 400 });
     if (asset.kind === 'image' && Number(asset.size) > maxReferenceImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 20 MB`), { statusCode: 400 });
     if (asset.kind === 'image' && Number(asset.size) >= maxImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 ${maxImageBytes / 1024 / 1024} MB，请选择小于 ${maxImageBytes / 1024 / 1024} MB 的图片`), { statusCode: 400 });
-    if (asset.kind !== 'image' && Number(asset.size) > maxUploadBytes) throw Object.assign(new Error(`参考素材“${asset.name}”超过 25 MB`), { statusCode: 400 });
+    if (asset.kind !== 'image' && Number(asset.size) > maxMediaBytes) throw Object.assign(new Error(`参考素材“${asset.name}”超过 ${maxMediaBytes / 1024 / 1024} MB`), { statusCode: 400 });
     if (requireReadable && !readable.has(id)) {
       if (!await referenceAssetHasReadableSource(userId, asset)) throw referenceNotReady(asset);
       readable.add(id);
@@ -2416,7 +2418,7 @@ function scheduleProviderTaskIdTimeout(userId, task) {
   providerTaskIdTimeoutTimers.set(task.id, timer);
 }
 async function validateMusicReference(userId, request, scope) {
-  const [id] = await validateReferenceAssets(userId, request.referenceAssetIds, {image:0,video:0,audio:1,total:1}, {scope});
+  const [id] = await validateReferenceAssets(userId, request.referenceAssetIds, {image:0,video:0,audio:1,total:1}, {scope,maxMediaBytes:maxMusicAudioBytes});
   const asset = id && findAsset(userId,id,scope);
   if (!asset || id !== request.referenceAssetIds[0] || asset.externalUrl || asset.kind !== 'audio') {
     throw Object.assign(new Error('请重新选择参考音频'), {statusCode:400});

@@ -545,8 +545,8 @@ async function importMediaBytes({ name, bytes }) {
   const mimeType = mimeFromName(fileName);
   if (!/^(image|video|audio)\//.test(mimeType)) throw new Error('只支持图片、视频或音频文件');
   if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error('文件内容为空');
-  const limit = mimeType.startsWith('image/') ? 20 * 1024 * 1024 : 25 * 1024 * 1024;
-  if (bytes.length > limit) throw new Error(`文件超过 ${mimeType.startsWith('image/') ? 20 : 25} MB`);
+  const limitMb = mimeType.startsWith('image/') ? 20 : mimeType.startsWith('audio/') ? 50 : 25;
+  if (bytes.length > limitMb * 1024 * 1024) throw new Error(`文件超过 ${limitMb} MB`);
   const directory = await fs.mkdtemp(path.join(app.getPath('temp'), 'gugu-import-'));
   try {
     const temporary = path.join(directory, `${randomUUID()}${path.extname(fileName).toLowerCase()}`);
