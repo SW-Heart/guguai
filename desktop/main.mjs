@@ -1,7 +1,7 @@
 import { createLocalSkillRegistry } from './local-skills.mjs';
 import { createStartupUpdateGate } from './startup-update.mjs';
 import { createUpdateCheckScheduler } from './update-check-scheduler.mjs';
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, shell, Tray, WebContentsView } from 'electron';
+import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, shell, Tray, WebContentsView } from 'electron';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, readFileSync, openAsBlob } from 'node:fs';
@@ -30,7 +30,7 @@ import {
   upsertLocalDeliveryTask,
   upsertLocalAsset,
 } from './local-library.mjs';
-import { macDmgInstallerLauncher, macDmgUpdateFile } from './manual-update.mjs';
+import { downloadMacUpdate, installMacUpdate } from './mac-update.mjs';
 import { appendDesktopLog, collectDesktopLogBundle, desktopLogDirectory, flushDesktopLog, initDesktopLogging } from './desktop-log.mjs';
 import { createMainErrorReporter } from './error-reporter.mjs';
 import { createIpcRegistrar, ipcId, ipcIdList, ipcRecord, ipcText } from './ipc/registration.mjs';
@@ -38,7 +38,6 @@ import { normalizeControlledUrl } from './remote-settings.mjs';
 import { installResponseHeaderGuard } from './response-headers.mjs';
 import { fetchWithTimeout } from './network.mjs';
 import { createConcurrencyLimit, uploadFailedMessage, uploadToCloud } from './cloud-upload.mjs';
-import { downloadUpdateToFile } from './update-download.mjs';
 import { runDesktopAction, sendToWindow } from './window-events.mjs';
 import { openWindowsUpdateInstaller } from './windows-update.mjs';
 import { renameMediaFile } from './media-rename.mjs';
@@ -119,10 +118,7 @@ let trustedOrigin;
 let packageMetadata = {};
 let updateConfigured = false;
 let updateCheckInFlight = false;
-let macUpdateDownloadPromise;
-let downloadedMacUpdatePath = '';
-let downloadedMacUpdateVersion = '';
-let macUpdateInstallStarted = false;
+let macUpdateInstallPromise;
 let desktopRequestHeaderInstalled = false;
 let downloadedUpdatePath = '';
 let downloadedUpdateVersion = '';
@@ -142,8 +138,7 @@ const updateCheckScheduler = createUpdateCheckScheduler({
   check: () => checkForUpdates(),
   getStatus: () => currentUpdateStatus.status,
   canCheck: () => app.isPackaged && updateConfigured && !isQuitting && !updateCheckInFlight
-    && !macUpdateDownloadPromise && !downloadedMacUpdatePath && !downloadedUpdatePath
-    && !macUpdateInstallStarted && !updateInstallStarted,
+    && !downloadedUpdatePath && !updateInstallStarted,
   onError: error => console.warn('[desktop] 后台检查更新失败', error),
 });
 const checkUpdatesAfterResume = () => { void updateCheckScheduler.checkIfDue(); };
@@ -1064,72 +1059,20 @@ function snoozeUpdateReminder() {
   return currentUpdateStatus;
 }
 
-async function macUpdateDigest(filePath) {
-  const hash = createHash('sha512');
-  let size = 0;
-  await new Promise((resolve, reject) => {
-    const stream = createReadStream(filePath);
-    stream.on('data', chunk => { size += chunk.length; hash.update(chunk); });
-    stream.on('error', reject);
-    stream.on('end', resolve);
-  });
-  return { size, sha512: hash.digest('base64') };
-}
-
-async function launchMacUpdateInstaller() {
-  if (macUpdateInstallStarted) return true;
-  if (!downloadedMacUpdatePath) return false;
-  await fs.access(downloadedMacUpdatePath);
-  const launcher = macDmgInstallerLauncher(downloadedMacUpdatePath);
-  const child = spawn(launcher.command, launcher.args, { detached: true, stdio: 'ignore' });
-  await new Promise((resolve, reject) => {
-    child.once('spawn', resolve);
-    child.once('error', reject);
-  });
-  child.unref();
-  macUpdateInstallStarted = true;
-  sendUpdateStatus('installing', { version: downloadedMacUpdateVersion });
-  app.quit();
-  return true;
-}
-
-function macUpdateReady(filePath, version) {
-  downloadedMacUpdatePath = filePath;
-  downloadedMacUpdateVersion = version;
-  sendUpdateStatus('downloaded', { version });
-  return true;
-}
-
-async function downloadMacUpdate(updateInfo) {
-  const file = macDmgUpdateFile(updateInfo, updateFeedUrl());
-  if (!file.sha512 || !Number.isFinite(Number(file.size)) || Number(file.size) <= 0) throw new Error('DMG 更新清单缺少完整性校验信息');
-  const updateDir = path.join(app.getPath('cache'), 'gugu-ai-updates');
-  const target = path.join(updateDir, safeName(file.fileName, `GuGu-AI-${updateInfo.version}.dmg`));
-  const temporary = `${target}.${process.pid}.${randomUUID()}.part`;
-  await fs.mkdir(updateDir, { recursive: true });
-  try {
-    const cached = await macUpdateDigest(target).catch(() => null);
-    if (cached?.size === Number(file.size) && cached.sha512 === file.sha512) return macUpdateReady(target, updateInfo.version);
-    await downloadUpdateToFile((...args) => net.fetch(...args), file, temporary, {
-      onProgress: progress => sendUpdateStatus('downloading', progress),
-    });
-    await fs.rm(target, { force: true });
-    await fs.rename(temporary, target);
-    return macUpdateReady(target, updateInfo.version);
-  } catch (error) {
-    await fs.rm(temporary, { force: true }).catch(() => {});
+function launchMacUpdateInstaller() {
+  if (macUpdateInstallPromise) return macUpdateInstallPromise;
+  if (!downloadedUpdatePath || currentUpdateStatus.status !== 'downloaded') return false;
+  updateInstallStarted = true;
+  sendUpdateStatus('installing', { version: downloadedUpdateVersion });
+  macUpdateInstallPromise = installMacUpdate(autoUpdater, nativeUpdater).catch(error => {
+    macUpdateInstallPromise = undefined;
+    updateInstallStarted = false;
+    downloadedUpdatePath = '';
+    console.warn('[desktop] macOS 更新安装失败', error.cause || error);
+    sendUpdateStatus('error', { message: error.message, version: downloadedUpdateVersion });
     throw error;
-  }
-}
-
-function startMacUpdateDownload(updateInfo) {
-  if (!macUpdateDownloadPromise) {
-    const promise = downloadMacUpdate(updateInfo)
-      .catch(error => { sendUpdateStatus('error', { message: error.message }); return false; })
-      .finally(() => { if (macUpdateDownloadPromise === promise) macUpdateDownloadPromise = undefined; });
-    macUpdateDownloadPromise = promise;
-  }
-  return macUpdateDownloadPromise;
+  });
+  return macUpdateInstallPromise;
 }
 
 async function launchDownloadedUpdateInstaller() {
@@ -1194,11 +1137,8 @@ function configureAutoUpdater() {
       const updaterModule = await import('electron-updater');
       autoUpdater = updaterModule.autoUpdater || updaterModule.default?.autoUpdater;
       if (!autoUpdater) throw new Error('自动更新模块不可用');
-      const manualMacUpdate = process.platform === 'darwin';
-      autoUpdater.autoDownload = !manualMacUpdate;
-      // The renderer owns the confirmation step. Closing the app must never
-      // silently install an update because this client cannot complete a true
-      // in-place restart/reinstall flow reliably on every platform.
+      // Validate the macOS feed before starting its background ZIP download.
+      autoUpdater.autoDownload = process.platform !== 'darwin';
       autoUpdater.autoInstallOnAppQuit = false;
       // Keep electron-updater's blockmap/range-request path enabled. If a
       // differential download cannot be assembled, electron-updater falls back
@@ -1209,30 +1149,34 @@ function configureAutoUpdater() {
       // still performs a differential download without falling back to the
       // complete installer.
       autoUpdater.setFeedURL({ provider: 'generic', url: `${url}/`, useMultipleRangeRequest:false });
-      updateConfigured = true;
       autoUpdater.on('checking-for-update', () => sendUpdateStatus('checking'));
       autoUpdater.on('update-available', info => {
         sendUpdateStatus('available', {
           version: info.version,
           mandatory: Boolean(info.mandatory || info.forceUpdate || info.critical),
         });
-        if (manualMacUpdate) startMacUpdateDownload(info);
       });
       autoUpdater.on('update-not-available', info => sendUpdateStatus('current', { version: info.version }));
       autoUpdater.on('download-progress', progress => sendUpdateStatus('downloading', { percent: Math.round(progress.percent), transferred: progress.transferred, total: progress.total }));
-      autoUpdater.on('update-downloaded', info => {
-        if (manualMacUpdate) return;
-        downloadedUpdatePath = String(info.downloadedFile || '').trim();
-        downloadedUpdateVersion = info.version;
-        sendUpdateStatus('downloaded', { version: info.version });
-      });
-      autoUpdater.on('error', error => sendUpdateStatus('error', { message: error.message }));
-
+      // macOS waits for ZIP verification and handles failures through the
+      // download and native installation promises rather than these events.
+      if (process.platform !== 'darwin') {
+        autoUpdater.on('update-downloaded', info => {
+          downloadedUpdatePath = String(info.downloadedFile || '').trim();
+          downloadedUpdateVersion = info.version;
+          sendUpdateStatus('downloaded', { version: info.version });
+        });
+        autoUpdater.on('error', error => sendUpdateStatus('error', { message: error.message }));
+      }
+      updateConfigured = true;
     } catch (error) {
-      sendUpdateStatus('error', { message: error.message });
+      console.warn('[desktop] 初始化更新失败', error);
+      sendUpdateStatus('error', { message: '暂时无法检查更新，请稍后重试。' });
     }
   })();
-  return autoUpdaterConfigPromise;
+  return autoUpdaterConfigPromise.finally(() => {
+    if (!updateConfigured) autoUpdaterConfigPromise = undefined;
+  });
 }
 async function checkForUpdates({ promptOnStartup = false } = {}) {
   if (!app.isPackaged) {
@@ -1242,6 +1186,7 @@ async function checkForUpdates({ promptOnStartup = false } = {}) {
     return { status: 'unconfigured' };
   }
   if (updateCheckInFlight) return currentUpdateStatus;
+  if (process.platform === 'darwin' && (isQuitting || downloadedUpdatePath || updateInstallStarted)) return currentUpdateStatus;
   updateCheckInFlight = true;
   try {
     updatePromptOnStartup = Boolean(promptOnStartup) && !startupUpdateGate?.finished;
@@ -1253,10 +1198,18 @@ async function checkForUpdates({ promptOnStartup = false } = {}) {
     // 自动下载失败时 electron-updater 已经通过 error 事件把状态推给界面，
     // 这里只接住返回的下载 Promise，免得同一次失败再记成未处理异常。
     result?.downloadPromise?.catch?.(() => {});
+    if (process.platform === 'darwin' && result?.isUpdateAvailable) {
+      downloadedUpdatePath = await downloadMacUpdate(autoUpdater, result, updateFeedUrl());
+      downloadedUpdateVersion = result.updateInfo.version;
+      sendUpdateStatus('downloaded', { version: downloadedUpdateVersion });
+      return currentUpdateStatus;
+    }
     return { status: result?.isUpdateAvailable ? 'available' : 'current', version: result?.updateInfo?.version || '' };
   } catch (error) {
-    sendUpdateStatus('error', { message: error.message });
-    return { status: 'error', message: error.message };
+    const message = process.platform === 'darwin' ? '更新暂时无法完成，请检查网络后重试。' : error.message;
+    if (process.platform === 'darwin') console.warn('[desktop] 检查或下载更新失败', error);
+    sendUpdateStatus('error', { message });
+    return { status: 'error', message };
   } finally {
     updateCheckInFlight = false;
   }
@@ -1986,6 +1939,11 @@ if (singleInstance) app.whenReady().then(bootstrap).catch(async error => {
   await runDesktopAction('显示启动提示', () => openOfflinePage(`客户端启动失败：${error.message}`));
 });
 
+// Electron closes windows before app.before-quit during a native update.
+// Let those closes through without turning them into a hide-to-tray action.
+if (process.platform === 'darwin') {
+  nativeUpdater.on('before-quit-for-update', () => { isQuitting = true; });
+}
 app.on('before-quit', () => { isQuitting = true; });
 app.on('will-quit', () => {
   updateCheckScheduler.stop();
@@ -2001,7 +1959,7 @@ app.on('will-quit', () => {
 app.on('window-all-closed', () => {
   // Keep the process alive for the tray when the last window is hidden or
   // otherwise removed. Explicit quit and update installation still exit.
-  if (isQuitting) app.quit();
+  if (isQuitting && !(process.platform === 'darwin' && updateInstallStarted)) app.quit();
 });
 app.on('activate', () => {
   showMainWindow();

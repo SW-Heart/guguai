@@ -219,3 +219,45 @@ test('macOS install does not use Windows modal controls', async () => {
   await controller.install();
   assert.deepEqual(calls, [['install']]);
 });
+
+test('macOS accepts only a ready update, shares confirmation, and releases the tray after native approval', async () => {
+  const { EventEmitter } = await import('node:events');
+  const { installMacUpdate } = await import('../desktop/mac-update.mjs');
+  const main = await readFile(new URL('../desktop/main.mjs', import.meta.url), 'utf8');
+  const nativeUpdater = new EventEmitter();
+  const app = new EventEmitter();
+  app.quit = assert.fail;
+  let requests = 0;
+  nativeUpdater.checkForUpdates = () => { requests++; };
+  const ctx = vm.createContext({
+    nativeUpdater, installMacUpdate, app, process: { platform: 'darwin' },
+    console: { warn() {} }, isQuitting: false, updateInstallStarted: false,
+    macUpdateInstallPromise: undefined, downloadedUpdatePath: '', downloadedUpdateVersion: '1.0.1',
+    currentUpdateStatus: { status: 'downloading' },
+    sendUpdateStatus(status) { ctx.currentUpdateStatus = { status }; },
+    autoUpdater: { quitAndInstall() { nativeUpdater.emit('before-quit-for-update'); } },
+  });
+  vm.runInContext(main.slice(main.indexOf('function launchMacUpdateInstaller()'), main.indexOf('async function launchDownloadedUpdateInstaller()')), ctx);
+  vm.runInContext(main.slice(main.indexOf("if (process.platform === 'darwin') {\n  nativeUpdater.on"), main.indexOf("app.on('activate'")), ctx);
+  assert.equal(ctx.launchMacUpdateInstaller(), false);
+  ctx.currentUpdateStatus.status = 'downloaded';
+  ctx.downloadedUpdatePath = '/cache/client.zip';
+  const pending = ctx.launchMacUpdateInstaller();
+  assert.equal(ctx.launchMacUpdateInstaller(), pending);
+  assert.equal(requests, 1);
+  assert.equal(ctx.isQuitting, false);
+  nativeUpdater.emit('error', Error('signature mismatch'));
+  await assert.rejects(pending, /重新检查/);
+  assert.equal(ctx.currentUpdateStatus.status, 'error');
+  assert.equal(ctx.updateInstallStarted, false);
+  assert.equal(ctx.downloadedUpdatePath, '');
+  assert.equal(ctx.isQuitting, false);
+  assert.equal(ctx.launchMacUpdateInstaller(), false);
+  ctx.currentUpdateStatus.status = 'downloaded';
+  ctx.downloadedUpdatePath = '/cache/client.zip';
+  const retry = ctx.launchMacUpdateInstaller();
+  nativeUpdater.emit('update-downloaded');
+  assert.equal(await retry, true);
+  assert.equal(ctx.isQuitting, true);
+  app.emit('window-all-closed');
+});

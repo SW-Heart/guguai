@@ -333,7 +333,8 @@
         $('#updateMessage').textContent = '正在安装新版本。';
         progress.style.width = '100%';
         progressWrap.setAttribute('aria-label', '正在退出…');
-        $('#updateHint').textContent = '按安装程序提示完成更新。';
+        $('#updateHint').textContent = document.body.classList.contains('desktop-darwin')
+          ? '更新完成后将自动重新打开客户端。' : '按安装程序提示完成更新。';
         $('#updateAction').textContent = '正在退出…';
         $('#updateAction').disabled = true;
       } else if (status === 'error') {

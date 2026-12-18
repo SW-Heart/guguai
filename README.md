@@ -418,7 +418,7 @@ Windows 构建结束后，CI 更新 Microsoft Defender 病毒库，并对安装�
 4. 在 Actions 中等待 `quality`、Windows x64 和 macOS arm64 三个 job 成功。
 5. 下载两个 Artifact，保留 Windows 的 EXE、同名 .exe.sha256、.exe.blockmap 和 latest.yml，分别测试 Windows 安装包和 macOS arm64 DMG/ZIP。
 6. 测试正式包确认无误后，调用 `$gugu-desktop-oss-publish` Skill；Skill 会再次核对版本、feed、blockmap、官网稳定别名和目标目录，并在上传前要求明确确认。
-7. 已安装客户端会自动检查更新；也可以点击页面左侧导航底部的「更新」。客户端刚启动或从托盘重新打开时，发现可用更新会弹窗提示；用户已经在工作台中操作时则静默下载，下载完成后只在左下角显示“重启更新”。确认后客户端会关闭并打开对应安装包，用户按系统提示重新安装覆盖。
+7. 客户端启动时自动检查更新。使用工作台期间，普通更新在后台下载，用户可从左下角打开更新窗口。点击“重启更新”后，macOS 自动替换应用并重新打开，Windows 打开安装程序。
 
 如果新版本包含不兼容的客户端接口、数据格式或其他无法与旧版共存的改动，发布时必须使用 `--mandatory` 标记：
 
@@ -434,7 +434,9 @@ npm run desktop:release -- --mandatory --publish
 
 OSS 上传仍然是人工步骤，不属于 GitHub Actions。`$gugu-desktop-oss-publish` Skill 会读取本地 `.env.desktop-release` 或当前 shell 中的 OSS 配置，执行 `npm run desktop:release -- --publish --skip-build`。它会先上传当前版本的安装包、feed 和 blockmap，最后同步 `latest-mac.dmg`、`latest-windows.exe` 两个官网稳定别名和 `latest-windows.exe.sha256`；不会构建新包、不会删除旧版本，且不会把 OSS 密钥写入仓库或 CI。当前 Codex 环境同时提供 `gugu-desktop-release` skill；下次说明“更新版本”即可按本项目流程完成版本修改、校验、远端写入确认、CI 构建和 Artifact 验收。
 
-macOS 客户端沿用 DMG 覆盖安装流程，兼容旧版未签名客户端。客户端仅借助 Generic feed 检查版本，并从同源 HTTPS 地址下载 DMG；下载完成后会按 `latest-mac.yml` 中的文件大小和 SHA-512 校验安装包。用户确认“退出并安装”后，会启动独立安装引导进程，GuGu AI 完全退出后才挂载并打开 DMG，避免 Finder 因旧版本仍在运行而无法覆盖。随后用户在 Finder 中将新版本拖入「应用程序」并选择覆盖即可。
+macOS 原生更新要求前后版本使用兼容的 Developer ID 签名，并保持应用标识 `com.guguai.studio`。客户端从同源 HTTPS 地址下载 ZIP，校验大小和 SHA-512。只有用户点击“重启更新”后才由 macOS 验证签名、安装并重新启动。正常退出不会安装更新。首次更新缺少旧 ZIP 缓存时会完整下载。
+
+0.8.8 及更早的 macOS 客户端仍会下载 DMG。首次升级到支持原生更新的版本时，需要退出旧版并将新版拖入“应用程序”覆盖安装一次。后续发布必须同时保留 DMG、ZIP 和各自的 blockmap。DMG 也供官网首次安装和自动更新失败时手动恢复使用。
 
 ## 生产部署与域名
 
