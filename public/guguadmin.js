@@ -860,7 +860,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   async function loadUsers() {
     const root = $('#view-users');
     const filters = state.filters.users;
-    root.innerHTML = pageHead('usersTitle', '用户管理', '查询账号、余额与消耗，处理积分调账和账号状态', refreshButton('users')) + `
+    root.innerHTML = pageHead('usersTitle', '用户管理', '查询账号、余额与消耗，处理积分调账和账号状态', `${refreshButton('users')}<button class="btn btn-primary" id="addUser" type="button">${icon('plus')}新建账号</button>`) + `
       <div class="panel">
         <form id="userFilters" class="toolbar" role="search">
           <label class="field is-wide"><span class="field-label">搜索</span><span class="search-input">${icon('search')}<input id="userQuery" data-search value="${esc(filters.query)}" placeholder="备注名、用户名、昵称、手机号或完整用户 ID（按 / 快速聚焦）" autocomplete="off" spellcheck="false"></span></label>
@@ -880,7 +880,45 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     $('#userStatus').onchange = $('#userRole').onchange = $('#userSort').onchange = apply;
     $('[data-reset]', root).onclick = () => { $('#userQuery').value = ''; $('#userStatus').value = ''; $('#userRole').value = ''; $('#userSort').value = ''; apply(); };
     bindRefresh($('[data-refresh="users"]', root), fetchUsers);
+    $('#addUser').onclick = showCreateUser;
     await fetchUsers();
+  }
+  async function showCreateUser() {
+    const created = await showAdminDialog({
+      title: '新建账号',
+      description: '用手机号作为登录账号，无需短信验证。之后用这个手机号收验证码登录，进入的也是同一个账号。',
+      submit: '创建账号',
+      busyLabel: '创建中…',
+      fields: [
+        { name: 'phone', label: '手机号', type: 'text', value: '', placeholder: '11 位手机号', inputmode: 'numeric', required: true },
+        { name: 'password', label: '登录密码', type: 'text', value: '', placeholder: '留空自动生成', help: '8–128 位。留空会自动生成 12 位密码。' },
+        { name: 'adminNote', label: '备注', type: 'textarea', value: '', placeholder: '例如这个账号给谁使用，仅管理员可见。' },
+      ],
+      validate: values => {
+        const phone = String(values.phone).trim().replace(/[\s-]/g, '').replace(/^\+?86(?=1\d{10}$)/, '');
+        if (!/^1[3-9]\d{9}$/.test(phone)) return '请输入正确的 11 位手机号。';
+        const password = String(values.password);
+        if (password && (password.length < 8 || password.length > 128)) return '密码长度需为 8–128 位。';
+        return null;
+      },
+      onSubmit: async values => {
+        const password = String(values.password);
+        const result = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ phone: String(values.phone).trim(), password, adminNote: values.adminNote }) });
+        return { ...result, password: result.password || password };
+      },
+    });
+    if (!created?.user) return;
+    resetPager('users');
+    void fetchUsers();
+    const account = created.user.username;
+    const login = `账号：${account}\n密码：${created.password}`;
+    await showAdminDialog({
+      title: '账号已创建',
+      description: '请把账号和密码发给使用者。关闭后不会再显示这个密码。',
+      tone: 'success', submit: '完成', hideCancel: true,
+      html: `<label class="field span-full"><span class="field-label">登录信息</span><textarea id="createdUserLogin" rows="2" readonly spellcheck="false">${esc(login)}</textarea></label><div class="span-full"><button id="copyCreatedUserLogin" class="btn btn-primary" type="button">复制账号和密码</button></div>`,
+      onRender: () => { $('#copyCreatedUserLogin').onclick = () => { void copyText(login, '账号和密码'); }; },
+    });
   }
 
   async function fetchUsers() {

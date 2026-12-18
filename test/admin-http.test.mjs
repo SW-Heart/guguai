@@ -130,7 +130,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=108/);
+  assert.match(adminHtml, /guguadmin\.js\?v=109/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -254,6 +254,24 @@ test('admin HTTP permissions and core workflows', async t => {
     } while (cursor);
     assert.deepEqual(pagedItems, all.data.items);
   });
+  const userWrite = { Origin: base, 'X-CSRF-Token': csrf };
+  assert.equal((await admin.call('/api/admin/users', { method: 'POST', body: { phone: '13900139000' } })).response.status, 403);
+  assert.equal((await admin.call('/api/admin/users', { method: 'POST', headers: userWrite, body: { phone: '12345' } })).response.status, 400);
+  assert.equal((await admin.call('/api/admin/users', { method: 'POST', headers: userWrite, body: { phone: '13900139000', password: 'short' } })).response.status, 400);
+  const createdUser = await admin.call('/api/admin/users', { method: 'POST', headers: userWrite, body: { phone: '+86 139-0013-9000', adminNote: '内部测试' } });
+  assert.equal(createdUser.response.status, 201, JSON.stringify(createdUser.data));
+  assert.deepEqual({ username: createdUser.data.user.username, phoneNumber: createdUser.data.user.phoneNumber, role: createdUser.data.user.role, status: createdUser.data.user.status, credits: createdUser.data.user.credits }, { username: '13900139000', phoneNumber: '13900139000', role: 'user', status: 'active', credits: 0 });
+  assert.match(createdUser.data.password, /^[A-Za-z0-9]{12}$/);
+  const createdLogin = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ username: '13900139000', password: createdUser.data.password }) });
+  assert.equal(createdLogin.status, 200);
+  assert.equal((await admin.call('/api/admin/users', { method: 'POST', headers: userWrite, body: { phone: '13900139000' } })).response.status, 409);
+  const typedPasswordUser = await admin.call('/api/admin/users', { method: 'POST', headers: userWrite, body: { phone: '13900139001', password: 'typed-pass-123' } });
+  assert.equal(typedPasswordUser.response.status, 201);
+  assert.equal(typedPasswordUser.data.password, null);
+  openDatabase({ file:path.join(workDir, 'studio.db') });
+  assert.equal(sql("SELECT COUNT(*) AS count FROM audit_events WHERE action = 'user.create'").get().count, 2);
+  assert.equal(sql("SELECT admin_note AS note FROM users WHERE phone_number = '13900139000'").get().note, '内部测试');
+  closeDatabase({ checkpoint:false });
   const refundedUser = await admin.call('/api/admin/users?query=refunded_user');
   assert.equal(refundedUser.data.items[0].totalSpent, 0);
   const phoneUser = await admin.call('/api/admin/users?query=13800138000');
