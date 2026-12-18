@@ -9,9 +9,13 @@ const seedancePrices = Object.freeze({
   // Checked 2026-12-08 on the same page. Volcengine sells Flash only at
   // 480p and 720p, so 1080p has no official reference and shows no badge.
   'seedance-2.5-flash': { '480p':0.44, '720p':0.99 },
+  // Supplied by the user on 2026-12-18. Seedance 2.6 starts at 720p and
+  // Flash has no 4K tier.
+  'seedance-2.6': { '720p':1.51, '1080p':3.74, '4k':6.03 },
+  'seedance-2.6-flash': { '720p':0.60, '1080p':1.22 },
 });
 // Seedance 2.5 4K official price (¥6.03/s) supplied by the user on 2026-12-03.
-const seedanceCheckedAt = (model, quality) => model === 'seedance-2.5-flash' ? '2026-12-08' : model === 'seedance-2.5' && quality === '4k' ? '2026-12-03' : '2026-10-10';
+const seedanceCheckedAt = (model, quality) => ['seedance-2.6', 'seedance-2.6-flash'].includes(model) ? '2026-12-18' : model === 'seedance-2.5-flash' ? '2026-12-08' : model === 'seedance-2.5' && quality === '4k' ? '2026-12-03' : '2026-10-10';
 const source = 'https://docs.volcengine.com/docs/ark/model-pricing?lang=zh';
 // Alibaba Cloud's Beijing list prices in CNY, excluding limited-time offers.
 // Checked 2026-10-27: https://help.aliyun.com/zh/model-studio/wan3-0-video
@@ -65,7 +69,7 @@ export function requestPricePerSecond(row) {
 
 export function officialPriceDiscount(modelId, sourceRow) {
   const row = priceComparisonRow(modelId, sourceRow);
-  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'kling-4.5-value':'kling-4.5', 'muse-2.0-value':'muse-2.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2' }[modelId] || modelId;
+  const baseModel = { 'wan-3.0-value':'wan-3.0', 'happywan-value':'happywan', 'kling-4.5-value':'kling-4.5', 'muse-2.0-value':'muse-2.0', 'seedance-2.0-mini-value':'seedance-2.0-mini', 'seedance-2.0-fast-value':'seedance-2.0-fast', 'seedance-2.0-value':'seedance-2.0', 'seedance-2.5-value':'seedance-2.5', 'seedance-2.5-slow':'seedance-2.5', 'seedance-2.5-flash-value':'seedance-2.5-flash', 'magi-2-value':'magi-2', 'seedance-2.6-value':'seedance-2.6', 'seedance-2.6-flash-value':'seedance-2.6-flash' }[modelId] || modelId;
   const quality = String(row?.quality || '').toLowerCase();
   // HappyWan has no tariff of its own; it is compared with Wan 3.0's list price.
   const reference = baseModel === 'wan-3.0' || baseModel === 'happywan' ? wanReference : baseModel === 'kling-4.0' ? klingReference : baseModel === 'magi-2' ? magiReference : baseModel === 'muse-2.0' ? museReference : suppliedPrices[baseModel];

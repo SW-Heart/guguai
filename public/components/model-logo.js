@@ -3,6 +3,7 @@ const files = Object.freeze({
   'wan-3.0': 'qwen-color', 'wan-3.0-value': 'qwen-color', 'happywan': 'qwen-color', 'happywan-value': 'qwen-color',
   'kling-4.0': 'kling-color', 'kling-4.5': 'kling-color', 'kling-4.5-value': 'kling-color',
   'muse-2.0': 'meta-color', 'muse-2.0-value': 'meta-color',
+  'seedance-2.6': 'bytedance-color', 'seedance-2.6-value': 'bytedance-color', 'seedance-2.6-flash': 'bytedance-color', 'seedance-2.6-flash-value': 'bytedance-color',
   'magi-2': 'sandai', 'magi-2-value': 'sandai',
   'seedream-5.0': 'bytedance-color', 'seedream-5.5': 'bytedance-color',
   'nano-banana-2.1': 'gemini-color', 'nano-banana-3': 'gemini-color',

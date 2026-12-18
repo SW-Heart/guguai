@@ -1,11 +1,11 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
 import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=2';
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=22';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=23';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
-import { defaultVideoDuration } from './features/generation/video-defaults.js?v=11';
+import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=18';
+import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=19';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
 import { replaceAssetMentions } from './video-prompt.js?v=6';
@@ -2330,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=213');
-const importDramaStudio = () => import('./drama-studio.js?v=348');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=214');
+const importDramaStudio = () => import('./drama-studio.js?v=349');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -5010,7 +5010,7 @@ async function submitGeneration(type, form, payload, preparation) {
   // The click is the whole submission: the form is free again right away and
   // references, pricing and the request continue behind the progress card.
   preparation.release();
-  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
+  const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.6','seedance-2.6-value','seedance-2.6-flash','seedance-2.6-flash-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
   let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
@@ -5389,7 +5389,7 @@ function updateVideoCost() {
   const sequence = ++videoQuoteSequence;
   const input = currentVideoQuoteInput();
   if (!input) { state.modelQuote = null; cost.textContent = '—'; return; }
-  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
+  const routed = ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.6','seedance-2.6-value','seedance-2.6-flash','seedance-2.6-flash-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(input.modelId);
   if (routed) {
     const signature = JSON.stringify(input);
     if (state.modelQuote?.signature === signature) { cost.textContent = creditText(state.modelQuote.credits); return; }

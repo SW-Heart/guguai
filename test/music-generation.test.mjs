@@ -415,11 +415,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=685'],
-    ['app.js', './drama-studio.js?v=348'],
-    ['app.js', './features/agent/workspace.js?v=213'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=237'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=237'],
+    ['index.html', '/app.js?v=686'],
+    ['app.js', './drama-studio.js?v=349'],
+    ['app.js', './features/agent/workspace.js?v=214'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=238'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=238'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
