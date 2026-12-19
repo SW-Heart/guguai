@@ -2,7 +2,7 @@ import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '..
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
 import { modelLogoUrl } from '../../components/model-logo.js?v=23';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=12';
-import { replaceAssetMentions } from '../../video-prompt.js?v=6';
+import { replaceAssetMentions } from '../../video-prompt.js?v=7';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];
 const imageRatiosFor=modelId=>modelId==='gpt-image-2.6'?imageRatios.filter(ratio=>!['1:2','2:1'].includes(ratio)):imageRatios;
 const tuziDimensions={
@@ -97,7 +97,7 @@ export function canvasGenerationPayload(draft,config={}){
     prompt=draft.promptSegments.map(segment=>typeof segment==='string'?segment:tokens.get(segment.id)||`@${segment.label}`).join('').trim();
   }
   if(!prompt)throw new Error('请填写画面描述');
-  const limit=draft.type==='image'?5000:draft.modelId==='minimax-h3-15s'?10000:4096;
+  const limit=draft.type==='image'?5000:10000;
   if(Array.from(prompt).length>limit)throw new Error(`画面描述不能超过 ${limit} 个字符`);
   if(!draft.modelId)throw new Error('请先选择模型');
   const referenceAssetIds=draft.attachments.map(file=>file.id);

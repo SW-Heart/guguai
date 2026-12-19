@@ -72,7 +72,6 @@ export function createGenerationRouteHandler({
   tuziImageTiers,
   tuziImageCredits,
   videoModelIds,
-  legacyVideoModelIds,
   storyboardEngineVersion,
   r2ReferenceConfigured,
   r2ReferencePublicBaseUrl,
@@ -428,7 +427,7 @@ export function createGenerationRouteHandler({
     const isGptImage26 = requestedImageModelId === GPT_IMAGE_26_MODEL_ID;
     const isTuziImage = requestedImageModelId === tuziImageModelId;
     const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions) : null;
-    const promptMaxLength = type === 'image' ? 5000 : [videoModelIds.MINIMAX_H3_15S, legacyVideoModelIds.GUGU_2].includes(requestedVideoModelId) ? 10000 : 4096;
+    const promptMaxLength = type === 'image' ? 5000 : 10000;
     if (charLength(prompt) > promptMaxLength) return sendJson(res, 400, { error:`${type === 'image' ? '图片' : '视频'}提示词不能超过 ${promptMaxLength} 个字符` }), true;
     const userPrompt = prompt;
     const styleSnapshot = projectDramaStyleSnapshot(dramaProject);

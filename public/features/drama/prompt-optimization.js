@@ -103,7 +103,7 @@ export function createCenterMorphDialog(dialog, { canDismiss = () => true, onDis
 }
 
 // Keep drafts separate from the project until the user accepts a version.
-export function createPromptOptimizationSession({ original, maxLength = 4096, request, isCurrent = () => true, onBalance = () => {}, onChange = () => {} }) {
+export function createPromptOptimizationSession({ original, maxLength = 10000, request, isCurrent = () => true, onBalance = () => {}, onChange = () => {} }) {
   const state = { original, draft:'', suggestions:[], busy:false, ready:false, error:'', maxLength, closed:false };
   let sequence = 0;
   const canConfirm = () => !state.closed && !state.busy && state.ready && Boolean(state.draft.trim()) && Array.from(state.draft.trim()).length <= maxLength;

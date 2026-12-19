@@ -1,8 +1,10 @@
 const clean = value => String(value || '').trim();
 const clip = (value, limit) => Array.from(clean(value)).slice(0, limit).join('');
 
-export function videoPromptMaxLength(modelId) {
-  return ['minimax-h3-15s','grok-15'].includes(String(modelId || '').trim().toLowerCase()) ? 10000 : 4096;
+export const VIDEO_PROMPT_MAX_LENGTH = 10000;
+
+export function videoPromptMaxLength() {
+  return VIDEO_PROMPT_MAX_LENGTH;
 }
 
 export function orderedShotReferenceMentions(shot, references = []) {

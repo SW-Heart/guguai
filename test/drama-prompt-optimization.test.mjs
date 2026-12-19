@@ -13,10 +13,10 @@ test('the optimization button precedes generation and every changed frontend ent
   const read = file => readFileSync(new URL(`../public/${file}`,import.meta.url),'utf8');
   const studio = read('drama-studio.js');
   assert.match(studio, /promptOptimizationButton\(shot,locked\)\}<button type="button" class="wb-generate-button"/);
-  assert.ok(studio.includes('./features/drama/prompt-optimization.js?v=4'));
+  assert.ok(studio.includes('./features/drama/prompt-optimization.js?v=5'));
   assert.ok(read('features/drama/prompt-optimization.js').includes('./prompt-optimization-loading.js?v=1'));
-  assert.ok(read('app.js').includes('./drama-studio.js?v=350'));
-  assert.ok(read('index.html').includes('/app.js?v=687'));
+  assert.ok(read('app.js').includes('./drama-studio.js?v=351'));
+  assert.ok(read('index.html').includes('/app.js?v=688'));
   assert.ok(read('index.html').includes('/styles.css?v=458'));
   const css = read('styles.css');
   assert.match(css,/prompt-optimization-comparison\{[^}]*grid-template-columns:1fr 1fr/);
@@ -162,7 +162,7 @@ test('optimization API requires the owned workspace and valid shot and limits be
     optimizeShotPrompt:async value => { calls++;assert.equal(value.shot.id,'s');assert.deepEqual(value.mentionLabels,['小美.png']);return {prompt:'结果',suggestions:['建议']}; } });
   const req = {method:'POST'}, url = new URL('http://localhost/api/drama/projects/p/shots/s/optimize-prompt');
   assert.equal(await handler(req,{},url), true); assert.equal(status,200);assert.equal(result.prompt,'结果');
-  input = {prompt:'字'.repeat(4097)}; await handler(req,{},url);assert.equal(status,400);
+  input = {prompt:'字'.repeat(10001)}; await handler(req,{},url);assert.equal(status,400);
   input = {prompt:'有效',direction:'字'.repeat(1001)};await handler(req,{},url);assert.equal(status,400);
   project = null; await handler(req,{},url);assert.equal(status,404);assert.equal(calls,1);
 });

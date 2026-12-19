@@ -7,7 +7,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=23'
 import { isRemoteReferenceReady, withoutSupersededLocalFiles } from './desktop-media-sync.js?v=16';
 import { canvasSnapshotKey, readCanvasSnapshot, writeCanvasSnapshot, deleteCanvasSnapshot } from './features/drama/local-snapshot.js?v=1';
 import { buildResourceImagePrompt } from './resource-prompt.js?v=4';
-import { buildShotVideoPrompt, orderedShotReferenceMentions, videoPromptMaxLength } from './video-prompt.js?v=6';
+import { buildShotVideoPrompt, orderedShotReferenceMentions, videoPromptMaxLength } from './video-prompt.js?v=7';
 import { linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
 import {
   buildDramaVideoQuoteInput,
@@ -27,7 +27,7 @@ import {
   videoTaskProgress,
 } from './features/drama/pure.js?v=4';
 import { mergeProjectThreeWay, projectConflictChoiceMap } from './features/drama/merge.js?v=2';
-import { createPromptOptimizationDialog, promptOptimizationButton } from './features/drama/prompt-optimization.js?v=4';
+import { createPromptOptimizationDialog, promptOptimizationButton } from './features/drama/prompt-optimization.js?v=5';
 import { createVideoGenerationLoadingController, renderVideoGenerationLoading, updateVideoGenerationProgress } from './features/drama/video-generation-loading.js?v=1';
 
 export {
@@ -71,7 +71,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   // Only smart projects use the canvas engine, the largest part of this page's
   // code, so it is fetched when one opens and warmed up while the list is idle.
   let canvasModule = null, createDirectorWorkspace = null, canvasWarmup = 0;
-  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=239'), loadCanvasStyles()]).then(([module]) => {
+  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=240'), loadCanvasStyles()]).then(([module]) => {
     createDirectorWorkspace = module.createDirectorWorkspace;
     return module;
   }).catch(error => {
