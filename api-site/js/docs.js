@@ -66,7 +66,7 @@ export function sampleScenarios(model) {
 const SCENARIO_NOTES = {
   url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
-  first_last:'input_reference 按顺序传首帧和尾帧两张图片，可以是链接、data URL 或上传的文件。',
+  first_last:'input_reference 按顺序传首帧和尾帧两张图片，也可以只传首帧；可以是链接、data URL 或上传的文件。',
   custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
   instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
   cover:'audio_url 填原音频的 https 链接，prompt 填原歌词可以只换唱法，填新歌词就是改词；留空时不会唱出原歌词。style 可以换成新的曲风，vocal_gender 可以换人声；旋律沿用原曲。',
@@ -463,7 +463,7 @@ Invoke-RestMethod @request`)}
       <tr><td><code>seconds</code></td><td>时长（秒），字符串或整数均可。可选范围因模型、生成方式和清晰度而异；不传时使用各模型的默认时长</td></tr>
       <tr><td><code>size</code></td><td>画幅和清晰度的组合写法，如 <code>1280x720</code> 表示 16:9、720p。模型按画幅和清晰度生成，输出视频的实际像素以生成结果为准；每个模型的对照表见 <a href="#models">模型参数</a></td></tr>
       <tr><td><code>aspect_ratio</code> · <code>resolution</code></td><td>不传 <code>size</code> 时可分别指定画幅（如 <code>16:9</code>）和清晰度（如 <code>720p</code>）；都不传时优先 16:9、720p，模型不支持时使用它的第一项</td></tr>
-      <tr><td><code>mode</code></td><td>生成方式：<code>text</code> 文生视频，<code>reference</code> 参考素材生成${catalog.some(model => model.modes?.some(mode => mode.mode === 'first_last')) ? '，<code>first_last</code> 首尾帧' : ''}。不传时自动判断：有参考素材为 <code>reference</code>，否则为 <code>text</code></td></tr>
+      <tr><td><code>mode</code></td><td>生成方式：<code>text</code> 文生视频，<code>reference</code> 参考素材生成${catalog.some(model => model.modes?.some(mode => mode.mode === 'first_last')) ? '，<code>first_last</code> 首尾帧' : ''}。不传时自动判断：有参考素材为 <code>reference</code>（只支持首尾帧的模型为 <code>first_last</code>），否则为 <code>text</code></td></tr>
       <tr><td><code>input_reference</code> · <code>reference_videos</code> · <code>reference_audios</code></td><td>参考图片、视频、音频，见 <a href="#references">参考素材</a>；各模型的数量上限见模型参数中的生成方式表</td></tr>
     </tbody></table></div>
     ${codeBlock(`curl ${base}/videos \\

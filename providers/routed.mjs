@@ -52,6 +52,27 @@ export function createRoutedProvider({
     const candidate = value?.task_id || value?.taskId || value?.id || value?.data?.task_id || value?.data?.taskId || value?.data?.id;
     return typeof candidate === 'string' || typeof candidate === 'number' ? String(candidate) : '';
   }
+  // A first frame, optionally followed by a last frame, in each channel's own
+  // fields; these requests carry no videos or audio.
+  function firstLastPayload(task, model, images) {
+    const frames = images.filter(Boolean).slice(0, 2);
+    if (!frames.length) throw Object.assign(new Error('请添加首帧图片'), { upstreamTerminal: true });
+    const base = { model, prompt: task.prompt };
+    if (task.routeAdapter === 'yk-video') return {
+      ...base, duration: Number(task.duration), resolution: task.quality, ratio: task.aspectRatio, sound: true,
+      generation_mode: frames.length === 2 ? 'first_last_frame' : 'first_frame',
+      media: frames.map((url, index) => ({ type: 'image', label: `图片${index + 1}`, url })),
+    };
+    if (task.routeAdapter === 'wj-video') return {
+      ...base, seconds: Number(task.duration), aspect_ratio: task.aspectRatio,
+      first_frame: frames[0], ...(frames[1] ? { last_frame: frames[1] } : {}),
+    };
+    if (task.routeAdapter === 'diw-video') return {
+      ...base, duration: Number(task.duration), aspect_ratio: task.aspectRatio, resolution: task.quality,
+      kling_mode: 'frames', images: frames,
+    };
+    throw Object.assign(new Error('当前线路不支持首帧或首尾帧生成，请稍后重试'), { upstreamTerminal: true });
+  }
   function payload(task, refs) {
     const groups = Array.isArray(refs) ? { images: refs, videos: [], audios: [] } : (refs || { images: [], videos: [], audios: [] });
     const limits = task.referenceLimits || {};
@@ -59,6 +80,7 @@ export function createRoutedProvider({
     const videos = groups.videos?.slice(0, limits.video || 0) || [];
     const audios = groups.audios?.slice(0, limits.audio || 0) || [];
     const model = minimaxH3SubmitModel(task, task.model, images.some(Boolean));
+    if (String(task.generationType || '').toUpperCase() === 'FIRST&LAST') return firstLastPayload(task, model, groups.images || []);
     if (task.routeAdapter === 'yk-video') return {
       model, prompt: task.prompt, duration: Number(task.duration),
       resolution: task.quality, ratio: task.aspectRatio,
