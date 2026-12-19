@@ -124,7 +124,7 @@ test('Kling 4.0 compares 720p and 1080p against its converted official list pric
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /\/app\.js\?v=687/);
-  assert.match(html, /\/styles\.css\?v=457/);
+  assert.match(html, /\/styles\.css\?v=458/);
   assert.match(app, /official-model-prices\.js\?v=19'/);
 });
 

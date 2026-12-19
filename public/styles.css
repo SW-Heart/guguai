@@ -6781,7 +6781,6 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.agent-proj
   #appView:not(.drama-project-open) { grid-template-rows: minmax(0, 1fr); grid-template-areas: "rail creator content"; }
   #appView.library-mode:not(.drama-project-open),
   #appView.wide-mode:not(.drama-project-open) { grid-template-areas: "rail content"; }
-  #appView.agent-route:not(.drama-project-open) { grid-template-areas: "rail history content"; }
   #appView:not(.drama-project-open) > .topbar { display: none; }
 
   /* The agent workspace sits on a raised layer; keep the dock's popovers above it. */
@@ -6853,7 +6852,7 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.agent-proj
 /* 创作 home sits in the workspace frame. Opening a project takes over the
    whole window; its back button returns home. */
 @media (min-width: 781px) {
-  #appView.agent-route:not(.agent-project-open):not(.drama-director-open) { grid-template-columns: var(--rail-width) minmax(0, 1fr); grid-template-areas: "rail top" "rail content"; }
+  #appView.agent-route:not(.agent-project-open):not(.drama-director-open) { grid-template-columns: var(--rail-width) minmax(0, 1fr); grid-template-areas: "rail content"; }
 
   #appView.agent-route.agent-project-open:not(.drama-director-open) { padding: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "content"; }
   #appView.agent-route.agent-project-open:not(.drama-director-open) > .rail { display: none !important; }

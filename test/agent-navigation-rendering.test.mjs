@@ -145,10 +145,19 @@ test('loading a project after returning home cannot remount its canvas',async()=
 
 test('navigation fixes reach both workspace imports and the versioned HTML entry',()=>{
   const html=read('index.html');
-  assert.ok(html.includes('/app.js?v=687'));assert.ok(html.includes('/styles.css?v=457'));
+  assert.ok(html.includes('/app.js?v=687'));assert.ok(html.includes('/styles.css?v=458'));
   assert.ok(app.includes('./features/agent/workspace.js?v=215'));assert.ok(app.includes('./drama-studio.js?v=350'));
   assert.ok(agent.includes('../drama/director-workspace.js?v=239'));
   assert.ok(read('drama-studio.js').includes('./features/drama/director-workspace.js?v=239'));
+});
+
+test('the desktop creation loading state is centered in the full-height workspace row',()=>{
+  const styles=read('styles.css');
+  assert.match(styles, /#appView:not\(\.drama-project-open\)\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+  assert.match(styles, /#appView\.agent-route:not\(\.agent-project-open\):not\(\.drama-director-open\)\s*\{[^}]*grid-template-areas:\s*"rail content"\s*;\s*\}/);
+  assert.match(styles, /#agentView\s*\{[^}]*height:\s*100%/);
+  assert.match(styles, /#agentView \.agent-project-loading\s*\{[^}]*height:\s*100%/);
+  assert.match(styles, /#agentView \.agent-project-loading\.is-opening\s*\{[^}]*align-content:\s*center;\s*justify-items:\s*center/);
 });
 
 test('the creation route shows a loading state until its page is ready and starts downloading at startup',()=>{
