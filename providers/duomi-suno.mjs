@@ -133,7 +133,10 @@ export function createSunoProvider({
     if (!['succeeded', 'complete', 'completed', 'success'].includes(state)) return { pending:true };
     if (!row.audio_url) throw new Error('暂时无法获取完整音乐');
     const { buffer } = await download(row.audio_url, { maxBytes:64 * 1024 ** 2, signal:AbortSignal.timeout(60_000) });
-    const mimeType = sniffMediaType(buffer);
+    const sniffed = sniffMediaType(buffer);
+    // The service sometimes returns the original clip: Opus audio in a plain
+    // MP4 container ('isom' rather than an M4A brand). Saving checks it really holds sound.
+    const mimeType = sniffed === 'video/mp4' ? 'audio/mp4' : sniffed;
     const format = ({ 'audio/mpeg':'mp3', 'audio/wav':'wav', 'audio/mp4':'m4a' })[mimeType];
     if (!format) throw new Error('音乐文件无法播放');
     const clipId = row.clip_id || row.id;

@@ -9,7 +9,10 @@ import { insertUser, findGeneration, findAsset, listGenerations, saveGenerationR
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 import { modelPriceFields } from '../lib/pricing.mjs';
 import { createSunoProvider, sunoPayload, sunoCoverUrl, musicReferenceTooShortMessage } from '../providers/duomi-suno.mjs';
-import { MUSIC_EXCLUDE_MAX, musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
+import { MUSIC_EXCLUDE_MAX, MUSIC_POLL_ERROR_LIMIT, musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
+import { musicSoundEnd, encodeMusicMp3 } from '../services/music-join.mjs';
+import { probeAudioTrack } from '../services/agent-video-analysis.mjs';
+import { writeFileSync } from 'node:fs';
 import { changeMusicMode, musicPayload, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
 import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
 import { openLyricsWriter } from '../public/features/music/lyrics.js';
@@ -163,6 +166,8 @@ function wave(){
   data.writeUInt32LE(16,16);data.writeUInt16LE(1,20);data.writeUInt16LE(1,22);
   data.writeUInt32LE(16000,24);data.writeUInt32LE(32000,28);data.writeUInt16LE(2,32);
   data.writeUInt16LE(16,34);data.write('data',36);data.writeUInt32LE(16000,40);
+  // An audible tone: a silent fixture would read as a reference with nothing to continue.
+  for(let i=0;i<8000;i++)data.writeInt16LE(Math.round(Math.sin(i/16000*2*Math.PI*440)*8000),44+i*2);
   return data;
 }
 
@@ -746,4 +751,73 @@ test('a cover may keep the lyrics empty and only change the voice or style, whil
   extend.continueAt = 30;
   assert.throws(() => musicPayload(extend), /歌词/);
   assert.throws(() => musicPayload(newMusicDraft()), /歌词/);
+});
+
+// Mono 16 kHz PCM: an audible tone for `tone` seconds, then `silence` seconds of silence.
+function toneThenSilence(tone,silence){
+  const samples=Math.round((tone+silence)*16000), data=Buffer.alloc(44+samples*2);
+  data.write('RIFF');data.writeUInt32LE(data.length-8,4);data.write('WAVEfmt ',8);
+  data.writeUInt32LE(16,16);data.writeUInt16LE(1,20);data.writeUInt16LE(1,22);
+  data.writeUInt32LE(16000,24);data.writeUInt32LE(32000,28);data.writeUInt16LE(2,32);
+  data.writeUInt16LE(16,34);data.write('data',36);data.writeUInt32LE(samples*2,40);
+  for(let i=0;i<tone*16000;i++)data.writeInt16LE(Math.round(Math.sin(i/16000*2*Math.PI*440)*8000),44+i*2);
+  return data;
+}
+
+test('Suno songs in a plain MP4 container are kept as M4A audio and stored as MP3',async()=>{
+  const id=randomUUID();
+  const mp4=Buffer.concat([Buffer.from([0,0,0,0x1c]),Buffer.from('ftypisom'),Buffer.alloc(20)]);
+  const provider=createSunoProvider({apiKey:'test',fetchImpl:async()=>({ok:true,json:async()=>({code:200,data:{task_id:id,state:'succeeded',clip_id:id,audio_url:'http://cn4.example.org/'+id+'.m4a'}})}),download:async()=>({buffer:mp4})});
+  const result=await provider.poll(id);
+  assert.equal(result.format,'m4a');
+  assert.equal(result.mimeType,'audio/mp4');
+  const dir=mkdtempSync(path.join(tmpdir(),'music-encode-'));
+  try {
+    const encoded=await encodeMusicMp3(dir,{data:toneThenSilence(1,0),format:'wav',mimeType:'audio/wav',title:'歌'});
+    assert.equal(encoded.format,'mp3');
+    assert.equal(encoded.mimeType,'audio/mpeg');
+    assert.equal(encoded.title,'歌');
+    assert.equal(encoded.data.subarray(0,3).toString(),'ID3');
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  assert.match(server,/task\.musicAction !== 'extend' && result\.format === 'm4a'\) \{\n\s+audio = await withMediaTempDir\('music-encode', dir => encodeMusicMp3\(dir, result\)\);/);
+});
+
+test('a music poll error is recorded and the same error repeated fails the song early',async()=>{
+  const task={id:'song',providerTaskId:'a',musicIds:['a','b'],submittedAt:new Date(0).toISOString()}, second={};
+  let reply='音乐文件无法播放';
+  const deps={second,save:async()=>{},deliver:async()=>{},now:()=>60_000,
+    provider:{poll:async id=>{if(id==='a')throw new Error(reply);return {pending:true};}}};
+  const warn=console.warn, logged=[];
+  console.warn=(...args)=>logged.push(args);
+  try {
+    for(let i=1;i<MUSIC_POLL_ERROR_LIMIT;i++)await advanceMusicJob(task,deps);
+    assert.deepEqual(task.musicFailures,[]);
+    assert.equal(task.lastPollError,'音乐文件无法播放');
+    assert.ok(task.lastPollErrorAt);
+    // A different error starts the count again.
+    reply='暂时无法获取音乐';
+    await advanceMusicJob(task,deps);
+    assert.equal(task.musicPollErrors.a.count,1);
+    reply='音乐文件无法播放';
+    for(let i=0;i<MUSIC_POLL_ERROR_LIMIT;i++)await advanceMusicJob(task,deps);
+    assert.deepEqual(task.musicFailures,['a']);
+  } finally { console.warn=warn; }
+  assert.deepEqual(logged[0],['[music] poll failed',{generationId:'song',providerTaskId:'a',count:1,message:'音乐文件无法播放'}]);
+});
+
+test('the silent ending of a reference is found so a continuation is not started inside it',async()=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'music-silence-'));
+  try {
+    const cases=[[toneThenSilence(2,1.5),2],[toneThenSilence(2,0.2),2.2],[toneThenSilence(0,2),0]];
+    for(const [index,[data,expected]] of cases.entries()){
+      const file=path.join(dir,`case-${index}.wav`);
+      writeFileSync(file,data);
+      const {durationSeconds}=await probeAudioTrack(file);
+      assert.ok(Math.abs(await musicSoundEnd(file,durationSeconds)-expected)<0.1,`case ${index}`);
+    }
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+  const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
+  assert.match(server,/request\.continueAt > soundEnd \+ 0\.5/);
+  assert.match(server,/续写起点在音频结尾的静音里，请选在 \$\{Math\.floor\(soundEnd \* 10\) \/ 10\} 秒之前/);
 });

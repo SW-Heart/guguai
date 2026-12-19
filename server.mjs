@@ -1,4 +1,4 @@
-import { joinMusic } from './services/music-join.mjs';
+import { joinMusic, encodeMusicMp3, musicSoundEnd } from './services/music-join.mjs';
 import { musicModels } from './public/features/music/catalog.js';
 import { createSunoProvider, musicReferenceMinSeconds, musicReferenceTooShortMessage, sunoCoverUrl } from './providers/duomi-suno.mjs';
 import { advanceMusicJob, LYRICS_CREDITS } from './services/music-generation.mjs';
@@ -2427,15 +2427,27 @@ async function validateMusicReference(userId, request, scope) {
   const extend = request.musicAction === 'extend';
   const uploaded = !reusableMusicClip(userId, request, asset, scope);
   if (!extend && !uploaded) return;
-  let duration = asset.duration;
-  if (!duration) {
-    const probe = withMediaTempDir('music-duration', async dir =>
-      (await probeAudioTrack(await ensureLocalAsset(userId,asset,dir))).durationSeconds);
+  let duration = asset.duration, soundEnd = null;
+  if (!duration || extend) {
+    const probe = withMediaTempDir('music-duration', async dir => {
+      const file = await ensureLocalAsset(userId,asset,dir);
+      const length = duration || (await probeAudioTrack(file)).durationSeconds;
+      // A failed silence check never blocks the request.
+      if (extend && length > 0) soundEnd = await musicSoundEnd(file,length).catch(() => null);
+      return length;
+    });
     // A cover can still go ahead when the length cannot be read here; the music service checks it again.
-    duration = extend ? await probe : await probe.catch(() => 0);
+    duration = extend && !asset.duration ? await probe : await probe.catch(() => asset.duration || 0);
   }
   if (uploaded && duration > 0 && duration < musicReferenceMinSeconds) throw Object.assign(new Error(musicReferenceTooShortMessage), {statusCode:400});
   if (extend && !(duration > 0 && request.continueAt <= duration)) throw Object.assign(new Error('请在音频时长内选择续写起点'), {statusCode:400});
+  if (extend && soundEnd !== null) {
+    if (soundEnd < 0.1) throw Object.assign(new Error('这段参考音频几乎没有声音，请换一段音频'), {statusCode:400});
+    // Starting inside the silent ending gives back little more than silence.
+    if (request.continueAt > soundEnd + 0.5) {
+      throw Object.assign(new Error(`续写起点在音频结尾的静音里，请选在 ${Math.floor(soundEnd * 10) / 10} 秒之前`), {statusCode:400});
+    }
+  }
 }
 // Songs this service generated are reused by their Suno clip instead of being uploaded again.
 function reusableMusicClip(userId, task, source, scope) {
@@ -2474,7 +2486,9 @@ async function runMusicGeneration(userId, task, provider = createSunoProvider())
     deliver:async (output, result) => {
       const name = String(result.title || task.title || '原创音乐').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 60);
       let audio = result;
-      if (task.musicAction === 'extend') {
+      if (task.musicAction !== 'extend' && result.format === 'm4a') {
+        audio = await withMediaTempDir('music-encode', dir => encodeMusicMp3(dir, result));
+      } else if (task.musicAction === 'extend') {
         try {
           audio = await withMediaTempDir('music-join', async dir =>
             joinMusic(dir, await ensureLocalAsset(userId,source,dir), result, task.continueAt));

@@ -47,6 +47,11 @@ export function musicQuote(input, pricing, enabled) {
       unitPriceMicro, unitPrice:microToCredits(unitPriceMicro), totalMicro:unitPriceMicro, total:microToCredits(unitPriceMicro) } };
 }
 
+// The same poll error this many times in a row means the song will not come
+// back usable, so the request fails and is refunded instead of waiting out
+// the full 20 minutes.
+export const MUSIC_POLL_ERROR_LIMIT = 6;
+
 // One provider submission per pair. Keep the controlling job open until both outcomes are known.
 export async function advanceMusicJob(task, { provider, second, save, deliver, now = Date.now }) {
   if (!task.providerTaskId) {
@@ -82,6 +87,7 @@ export async function advanceMusicJob(task, { provider, second, save, deliver, n
     if (second.providerTaskId === id || task.musicFailures.includes(id)) continue;
     try {
       const result = await provider.poll(id);
+      if (task.musicPollErrors) delete task.musicPollErrors[id];
       if (result.pending && !expired) continue;
       if (result.failed || result.pending) {
         task.musicFailures.push(id);
@@ -100,7 +106,14 @@ export async function advanceMusicJob(task, { provider, second, save, deliver, n
       if (output === second) await save(output);
     } catch (error) {
       if (error.code === 'GENERATION_JOB_LEASE_LOST') throw error;
-      if (expired) task.musicFailures.push(id);
+      const message = String(error?.message || error).slice(0, 300);
+      const previous = task.musicPollErrors?.[id];
+      const count = previous?.message === message ? previous.count + 1 : 1;
+      task.musicPollErrors = { ...task.musicPollErrors, [id]:{ message, count } };
+      task.lastPollError = message;
+      task.lastPollErrorAt = new Date(now()).toISOString();
+      console.warn('[music] poll failed', { generationId:task.id, providerTaskId:id, count, message });
+      if (expired || count >= MUSIC_POLL_ERROR_LIMIT) task.musicFailures.push(id);
       else task.pollFailureCount = (task.pollFailureCount || 0) + 1;
     }
   }
