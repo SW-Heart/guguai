@@ -14,7 +14,7 @@ import { musicSoundEnd, encodeMusicMp3 } from '../services/music-join.mjs';
 import { probeAudioTrack } from '../services/agent-video-analysis.mjs';
 import { writeFileSync } from 'node:fs';
 import { changeMusicMode, musicPayload, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
-import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
+import { selectMusicReference, musicCut, musicTime, musicSoundEnd as clientSoundEnd } from '../public/features/music/reference.js';
 import { openLyricsWriter } from '../public/features/music/lyrics.js';
 import { createCreditPresentation } from '../public/features/credits/presentation.js';
 import vm from 'node:vm';
@@ -448,11 +448,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=690'],
-    ['app.js', './drama-studio.js?v=352'],
-    ['app.js', './features/agent/workspace.js?v=217'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=241'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=241'],
+    ['index.html', '/app.js?v=691'],
+    ['app.js', './drama-studio.js?v=353'],
+    ['app.js', './features/agent/workspace.js?v=218'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=242'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=242'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
@@ -820,4 +820,27 @@ test('the silent ending of a reference is found so a continuation is not started
   const server=readFileSync(new URL('../server.mjs',import.meta.url),'utf8');
   assert.match(server,/request\.continueAt > soundEnd \+ 0\.5/);
   assert.match(server,/续写起点在音频结尾的静音里，请选在 \$\{Math\.floor\(soundEnd \* 10\) \/ 10\} 秒之前/);
+});
+
+test('the music picker starts a continuation where the sound ends and warns inside a silent ending',()=>{
+  const rate=11025;
+  const clip=(tone,silence)=>{
+    const samples=new Float32Array(Math.round((tone+silence)*rate));
+    for(let i=0;i<tone*rate;i++)samples[i]=Math.sin(i/rate*2*Math.PI*440)*.25;
+    return samples;
+  };
+  assert.ok(Math.abs(clientSoundEnd(clip(8.7,1.6),rate)-8.7)<.06);
+  assert.equal(clientSoundEnd(clip(2,.2),rate),clip(2,.2).length/rate);
+  assert.equal(clientSoundEnd(clip(0,2),rate),0);
+  const source=readFileSync(new URL('../public/features/music/reference.js',import.meta.url),'utf8');
+  assert.match(source,/已放在声音结束的位置（'\+at\+' 秒），从这里接着写。可拖动圆点或输入秒数调整。/);
+  assert.match(source,/这里之后已经没有声音，从这里续写可能只会得到一段空白。/);
+  assert.match(source,/移到声音结束处（/);
+  // A start the user chose is kept; only a placed one follows the sound.
+  assert.match(source,/if\(!extend \|\| \(draft\.continueAt!=null && placedFor\.get\(draft\)!==file\.id\)\) return;/);
+  const css=readFileSync(new URL('../public/styles.css',import.meta.url),'utf8');
+  assert.match(css,/\.music-ref p\.is-warning\{color:var\(--warning\)\}/);
+  for(const [file,url] of [['index.html','/app.js?v=691'],['index.html','/styles.css?v=460'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=242'],['features/agent/workspace.js','../drama/director-workspace.js?v=242'],['app.js','./drama-studio.js?v=353'],['app.js','./features/agent/workspace.js?v=218']]){
+    assert.ok(readFileSync(new URL('../public/'+file,import.meta.url),'utf8').includes(url),file+': missing '+url);
+  }
 });

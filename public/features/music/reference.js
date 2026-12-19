@@ -17,6 +17,22 @@ export function musicCut(t,duration) {
   return Math.max(0,Math.min(Math.round(t*10),Math.floor(duration*10)))/10;
 }
 
+// Where the sound stops, in seconds: a short pause before the end still counts
+// as sound, matching the check made when a continuation is submitted.
+export function musicSoundEnd(samples, sampleRate) {
+  const duration = samples.length / sampleRate, step = Math.max(1, Math.round(sampleRate * .05));
+  for (let end = samples.length; end > 0; end -= step) {
+    let peak = 0;
+    for (let i = Math.max(0, end - step); i < end; i++) peak = Math.max(peak, Math.abs(samples[i]));
+    // About -50 dB: quieter than this is heard as silence.
+    if (peak >= .0032) {
+      const sound = end / sampleRate;
+      return duration - sound < .5 ? duration : sound;
+    }
+  }
+  return 0;
+}
+
 const peaks = new Map();
 async function waveform(url,signal) {
   if (peaks.has(url)) return peaks.get(url);
@@ -32,12 +48,15 @@ async function waveform(url,signal) {
     for(let j=Math.floor(i*samples.length/96);j<end;j+=4) peak=Math.max(peak,Math.abs(samples[j]));
     return peak;
   });
+  const result = {bars, soundEnd:musicSoundEnd(samples,buffer.sampleRate)};
   if (peaks.size >= 8) peaks.delete(peaks.keys().next().value);
-  peaks.set(url,bars);
-  return bars;
+  peaks.set(url,result);
+  return result;
 }
 
 const positions = new WeakMap();
+// Drafts whose start point was placed for the user rather than chosen.
+const placedFor = new WeakMap();
 export function mountMusicReference(root, draft, file, { choose, remove, refresh, changed, toast }) {
   root.querySelector('audio')?.pause();
   root._disposeMusic?.();
@@ -75,6 +94,7 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
       <div class="mr-row"><input type="range" data-mr="cut" min="0.1" step="0.1" aria-label="调整续写起点">
       <button type="button" data-mr="listen">试听起点附近</button></div>` : ''}
     <p data-mr="hint"></p>
+    ${extend ? '<button type="button" class="mr-fit" data-mr="fit" hidden></button>' : ''}
     <div class="mr-row"><span>音频参考度</span><input data-mr="weight" type="range" min="0" max="100" aria-label="音频参考度">
     <output data-mr="value"></output><button type="button" data-mr="reset">重置</button></div>`;
   const audio = root.querySelector('audio'), seek=get('seek'), play=get('play'), hint=get('hint');
@@ -97,7 +117,7 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
   weight(draft.audioWeight ?? null);
   get('weight').oninput = e=>{weight(Number(e.target.value));changed()};
   get('reset').onclick = ()=>{weight(null);changed();get('weight').focus()};
-  let duration=0, bars, stopAt=0;
+  let duration=0, bars, soundEnd=null, stopAt=0;
   const events=new AbortController();
   root._disposeMusic=()=>{
     events.abort();
@@ -118,7 +138,7 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
     ctx.clearRect(0,0,768,96);
     for(let i=0;i<96;i++){
       const h=bars ? 3+Math.min(42,Math.sqrt(bars[i])*43) : 4;
-      ctx.fillStyle=i/96<boundary?'#7061cf':'#bcb8de';
+      ctx.fillStyle=(i+.5)/96*duration<boundary?'#7061cf':'#bcb8de';
       ctx.fillRect(i*8,48-h,5,2*h);
     }
     if(extend) {
@@ -127,12 +147,36 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
       ctx.fillRect(Math.min(763,768*boundary/duration),0,5,96);
     }
   }
-  function setCut(value){
+  const soundStop=()=>Math.max(.1,Math.floor(soundEnd*10)/10);
+  // A recording that ends in silence: a continuation started there comes back
+  // as little more than silence, so the start point stays before it.
+  const silentEnding=()=>soundEnd!==null && soundEnd>=.1 && soundEnd<duration-.5;
+  function showCut(){
+    const at=draft.continueAt, fit=get('fit');
+    const inSilence=silentEnding() && at>soundEnd+.5;
+    hint.classList.toggle('is-warning',inSilence);
+    if(soundEnd!==null && soundEnd<.1) hint.textContent='这段音频几乎没有声音，请换一段音频再续写。';
+    else if(inSilence) hint.textContent='这里之后已经没有声音，从这里续写可能只会得到一段空白。';
+    else if(silentEnding() && placedFor.get(draft)===file.id) hint.textContent='已放在声音结束的位置（'+at+' 秒），从这里接着写。可拖动圆点或输入秒数调整。';
+    else hint.textContent='保留前 '+at+' 秒，从这里接着写。';
+    if(fit){
+      fit.hidden=!inSilence;
+      fit.textContent='移到声音结束处（'+(silentEnding()?soundStop():at)+' 秒）';
+    }
+  }
+  function setCut(value,{placed=false}={}){
     if(!duration) return;
     draft.continueAt = Math.max(0.1,musicCut(value,duration));
+    if(placed) placedFor.set(draft,file.id);
+    else placedFor.delete(draft);
     get('seconds').value=get('cut').value=draft.continueAt;
-    hint.textContent='保留前 '+draft.continueAt+' 秒，从这里接着写。';
+    showCut();
     draw();changed();
+  }
+  // Until the user picks a point, it follows where the sound ends.
+  function placeCut(){
+    if(!extend || (draft.continueAt!=null && placedFor.get(draft)!==file.id)) return;
+    setCut(silentEnding()?soundStop():duration,{placed:true});
   }
   async function start(){
     try {await audio.play()} catch(error){if(error.name!=='AbortError') toast('暂时无法试听，请检查音频文件')}
@@ -157,6 +201,7 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
     get('cut').oninput=e=>setCut(Number(e.target.value));
     get('seconds').onchange=e=>setCut(Number(e.target.value)||draft.continueAt);
     get('mark').onclick=()=>setCut(audio.currentTime);
+    get('fit').onclick=()=>{setCut(soundStop());get('seconds').focus()};
     get('listen').onclick=()=>{audio.currentTime=Math.max(0,draft.continueAt-3);stopAt=draft.continueAt+2;start()};
   }
   play.onclick=()=>{stopAt=0;if(audio.paused) start();else audio.pause()};
@@ -184,13 +229,17 @@ export function mountMusicReference(root, draft, file, { choose, remove, refresh
     if(previous?.id===file.id && previous.time<duration)audio.currentTime=previous.time;
     if(extend){
       get('seconds').max=get('cut').max=musicCut(duration,duration);
-      setCut(draft.continueAt ?? duration);
+      if(draft.continueAt==null || placedFor.get(draft)===file.id) placeCut();
+      else setCut(draft.continueAt);
     }
     draw();
     const local=audio.src.startsWith('gugu-media://asset/') || audio.src.startsWith(location.origin+'/api/files/') || audio.src.startsWith('blob:');
     if(duration<=1200 && local) {
       waveform(audio.src,events.signal).then(data=>{
-        if(!events.signal.aborted){bars=data;draw()}
+        if(events.signal.aborted || !data) return;
+        bars=data.bars;soundEnd=data.soundEnd;
+        if(extend){placeCut();showCut()}
+        draw();
       }).catch(()=>{}); // Seeking still works if the format only supports playback.
     }
   };

@@ -77,7 +77,7 @@ test('returning to loaded history does not clear records or reset pagination', (
 
 test('generation navigation fix uses the current versioned application entry', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('/app.js?v=690'));
+  assert.ok(html.includes('/app.js?v=691'));
   assert.ok(!html.includes('/app.js?v=512'));
 });
 

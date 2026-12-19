@@ -1,5 +1,5 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
-import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=3';
+import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=4';
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
 import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=23';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
@@ -2330,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=217');
-const importDramaStudio = () => import('./drama-studio.js?v=352');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=218');
+const importDramaStudio = () => import('./drama-studio.js?v=353');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});

@@ -1,5 +1,5 @@
 import { openLyricsWriter } from '../music/lyrics.js?v=2';
-import { mountMusicReference, selectMusicReference } from '../music/reference.js?v=3';
+import { mountMusicReference, selectMusicReference } from '../music/reference.js?v=4';
 import { changeMusicMode, musicQuantityMax, musicPromptField, musicTags, toggleMusicTag } from '../music/catalog.js?v=7';
 import { textModelLogoMarkup } from '../assistant/text-models.js?v=2';
 import { createVoiceFilterState,voiceFilterOptions,toggleVoiceFilter,voiceMatchesFilters } from '../speech/voice-filters.js?v=2';

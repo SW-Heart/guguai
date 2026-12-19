@@ -7529,6 +7529,8 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.drama-proj
 .music-ref .mr-point label{display:flex;align-items:center;gap:5px}
 .music-ref .mr-point input{width:70px;padding:5px;border:1px solid var(--brand-line);border-radius:7px;background:var(--theme-panel,#fff);color:inherit;font:inherit}
 .music-ref p{margin:0;font:400 12px/1.6 var(--sans);color:var(--muted)}
+.music-ref p.is-warning{color:var(--warning)}
+.music-ref .mr-fit{justify-self:start;min-height:30px;padding:0 12px;border:1px solid var(--brand-line);border-radius:8px;background:var(--theme-panel,#fff);color:var(--mr-color);font-weight:600}
 .music-ref output{min-width:34px;text-align:right}
 .music-ref [data-mr="reset"]{padding:0 2px}
 .card-workflow-actions .music-remix{font:550 12px var(--sans);min-width:30px}
