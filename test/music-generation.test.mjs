@@ -8,7 +8,7 @@ import { openDatabase, closeDatabase } from '../lib/db.mjs';
 import { insertUser, findGeneration, findAsset, listGenerations, saveGenerationRecord } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 import { modelPriceFields } from '../lib/pricing.mjs';
-import { createSunoProvider, sunoPayload, sunoCoverUrl } from '../providers/duomi-suno.mjs';
+import { createSunoProvider, sunoPayload, sunoCoverUrl, musicReferenceTooShortMessage } from '../providers/duomi-suno.mjs';
 import { MUSIC_EXCLUDE_MAX, musicQuote, advanceMusicJob } from '../services/music-generation.mjs';
 import { changeMusicMode, musicPayload, musicPromptField, musicTags, toggleMusicTag, newMusicDraft, musicModels, musicQuantityMax } from '../public/features/music/catalog.js';
 import { selectMusicReference, musicCut, musicTime } from '../public/features/music/reference.js';
@@ -126,6 +126,24 @@ test('Duomi submits once with raw authentication and retrieves only finished aud
   assert.deepEqual(await provider.poll('c'),{failed:true});
 });
 
+test('Duomi rejections are logged with their reason and a too-short reference is explained to the user', async () => {
+  let reply;
+  const provider=createSunoProvider({apiKey:'secret',fetchImpl:async()=>({ok:true,json:async()=>reply})});
+  const warn=console.warn, logged=[];
+  console.warn=(...args)=>logged.push(args);
+  try {
+    reply={code:400,msg:'audio too short: record at least 6 seconds',data:null};
+    await assert.rejects(provider.uploadAudio('https://example.org/a.mp3','mp3'),error=>error.message===musicReferenceTooShortMessage&&error.upstreamTerminal===true);
+    reply={code:500,msg:'internal error',data:null};
+    await assert.rejects(provider.submit(simple),/音乐服务未能处理请求/);
+  } finally { console.warn=warn; }
+  assert.deepEqual(logged.map(([,detail])=>detail),[
+    {path:'uploads/audio',code:400,message:'audio too short: record at least 6 seconds'},
+    {path:'generate',code:500,message:'internal error'},
+  ]);
+  assert.doesNotMatch(JSON.stringify(logged),/secret/);
+});
+
 test('a partially successful music job keeps its playable result, bounds retries, and never resubmits',async()=>{
   const task={providerTaskId:'a',musicIds:['a','b'],submittedAt:new Date(0).toISOString()}, second={};
   let clock=100, polls=[];
@@ -223,6 +241,11 @@ test('Suno clips have individual charges, survive restart, deliver scoped audio,
     const extend={...custom,requestId:'music-reference-1',musicAction:'extend',continueAt:0.3,referenceAssetIds:[previousSong.assetId]};
     for(const invalid of [{continueAt:10},{referenceAssetIds:['not-owned']}]){
       await assert.rejects(submit({...extend,...invalid}),error=>error.statusCode===400);
+      assert.equal(walletOf(user.id).balance,12.5);
+    }
+    // An audio weight means the 0.5 s song is uploaded again, which the music service refuses under 6 s.
+    for(const tooShort of [{...extend,audioWeight:50},{...extend,musicAction:'cover',continueAt:undefined,audioWeight:50}]){
+      await assert.rejects(submit({...tooShort,requestId:randomUUID()}),error=>error.statusCode===400&&error.message===musicReferenceTooShortMessage);
       assert.equal(walletOf(user.id).balance,12.5);
     }
     const extension=await submit(extend);

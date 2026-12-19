@@ -9,6 +9,10 @@ export function sunoCoverUrl(imageUrl, clipId) {
   return '';
 }
 
+// The music service rejects shorter reference audio at upload time.
+export const musicReferenceMinSeconds = 6;
+export const musicReferenceTooShortMessage = '参考音频至少需要 6 秒，请换一段更长的音频';
+
 const versions = new Map([
   ['suno-v6.1', 'chirp-v6.1'],
   ['suno-v6.1-wild', 'chirp-v6.1-wild'],
@@ -61,7 +65,12 @@ export function createSunoProvider({
     });
     if (!response.ok) throw new Error(`音乐服务请求失败（${response.status}）`);
     const payload = await response.json();
-    if (![0, 200].includes(Number(payload?.code))) throw new Error('音乐服务未能处理请求');
+    if (![0, 200].includes(Number(payload?.code))) {
+      const message = String(payload?.msg || payload?.message || '').slice(0, 300);
+      console.warn('[music] upstream rejected', { path:path.split('?')[0], code:payload?.code ?? null, message });
+      if (/audio too short/i.test(message)) throw Object.assign(new Error(musicReferenceTooShortMessage), { upstreamTerminal:true });
+      throw new Error('音乐服务未能处理请求');
+    }
     return payload.data;
   }
 

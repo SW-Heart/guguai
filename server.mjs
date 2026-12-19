@@ -1,6 +1,6 @@
 import { joinMusic } from './services/music-join.mjs';
 import { musicModels } from './public/features/music/catalog.js';
-import { createSunoProvider, sunoCoverUrl } from './providers/duomi-suno.mjs';
+import { createSunoProvider, musicReferenceMinSeconds, musicReferenceTooShortMessage, sunoCoverUrl } from './providers/duomi-suno.mjs';
 import { advanceMusicJob, LYRICS_CREDITS } from './services/music-generation.mjs';
 import { createSpeechService } from './services/speech-generation.mjs';
 import { generateMinimaxSpeech } from './providers/minimax-speech.mjs';
@@ -2424,11 +2424,24 @@ async function validateMusicReference(userId, request, scope) {
   if (!asset || id !== request.referenceAssetIds[0] || asset.externalUrl || asset.kind !== 'audio') {
     throw Object.assign(new Error('请重新选择参考音频'), {statusCode:400});
   }
-  if (request.musicAction === 'extend') {
-    const duration = asset.duration || await withMediaTempDir('music-duration', async dir =>
+  const extend = request.musicAction === 'extend';
+  const uploaded = !reusableMusicClip(userId, request, asset, scope);
+  if (!extend && !uploaded) return;
+  let duration = asset.duration;
+  if (!duration) {
+    const probe = withMediaTempDir('music-duration', async dir =>
       (await probeAudioTrack(await ensureLocalAsset(userId,asset,dir))).durationSeconds);
-    if (!(duration > 0 && request.continueAt <= duration)) throw Object.assign(new Error('请在音频时长内选择续写起点'), {statusCode:400});
+    // A cover can still go ahead when the length cannot be read here; the music service checks it again.
+    duration = extend ? await probe : await probe.catch(() => 0);
   }
+  if (uploaded && duration > 0 && duration < musicReferenceMinSeconds) throw Object.assign(new Error(musicReferenceTooShortMessage), {statusCode:400});
+  if (extend && !(duration > 0 && request.continueAt <= duration)) throw Object.assign(new Error('请在音频时长内选择续写起点'), {statusCode:400});
+}
+// Songs this service generated are reused by their Suno clip instead of being uploaded again.
+function reusableMusicClip(userId, task, source, scope) {
+  const original = source?.sourceGenerationId && findGeneration(userId, source.sourceGenerationId, scope);
+  return task.audioWeight == null && original?.musicClipId && original.assetId === source.id && original.musicAction !== 'extend'
+    ? original.musicClipId : '';
 }
 
 async function runMusicGeneration(userId, task, provider = createSunoProvider()) {
@@ -2439,9 +2452,9 @@ async function runMusicGeneration(userId, task, provider = createSunoProvider())
   const source = task.musicAction && findAsset(userId,task.referenceAssetIds[0],scope);
   if (task.musicAction && !task.providerTaskId && !task.musicReferenceClipId && !task.musicUploadId) {
     if (!source || source.kind !== 'audio') throw new Error('找不到参考音频');
-    const original = source.sourceGenerationId && findGeneration(userId, source.sourceGenerationId, scope);
-    if (task.audioWeight == null && original?.musicClipId && original.assetId === source.id && original.musicAction !== 'extend') {
-      task.musicReferenceClipId = original.musicClipId;
+    const clipId = reusableMusicClip(userId, task, source, scope);
+    if (clipId) {
+      task.musicReferenceClipId = clipId;
     } else {
       const extension = ({'audio/mpeg':'mp3','audio/mp4':'m4a','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/flac':'flac'})[source.mimeType] || 'mp3';
       const url = await signedAssetUrl(source.objectKey || await uploadAsset(userId,source),modelInputUrlExpiresSeconds);
