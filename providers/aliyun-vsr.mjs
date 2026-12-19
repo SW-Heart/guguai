@@ -95,14 +95,28 @@ export function createAliyunVsrProvider({
   }
   // OSS lifecycle rules only expire whole days, so a sweeper enforces the
   // shorter retention window for abandoned uploads and failed tasks.
+  // Cross-region requests to OSS occasionally drop ("fetch failed"); the list
+  // call retries network errors and 5xx a few times before giving up.
+  async function listSources(query, { attempts = 3 } = {}) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const response = await ossRequest('GET', `/${bucket}/`, `https://${host}/?${query}`);
+        const xml = await response.text();
+        if (response.ok) return xml;
+        throw Object.assign(new Error(`列出临时文件失败（${response.status}）`), { upstreamStatus:response.status });
+      } catch (error) {
+        const status = Number(error.upstreamStatus) || 0;
+        if (attempt >= attempts || (status && status < 500)) throw error;
+        await sleep(2000 * attempt);
+      }
+    }
+  }
   async function sweepExpiredSources({ maxAgeMs }) {
     let marker = '';
     let deleted = 0;
     for (let page = 0; page < 100; page++) {
       const query = `prefix=${percent(`${keyPrefix}/`)}&max-keys=1000${marker ? `&marker=${percent(marker)}` : ''}`;
-      const response = await ossRequest('GET', `/${bucket}/`, `https://${host}/?${query}`);
-      const xml = await response.text();
-      if (!response.ok) throw Object.assign(new Error(`列出临时文件失败（${response.status}）`), { upstreamStatus:response.status });
+      const xml = await listSources(query);
       for (const entry of xmlValues(xml, 'Contents')) {
         const key = decodeXml(xmlValues(entry, 'Key')[0] || '');
         const modifiedAt = Date.parse(xmlValues(entry, 'LastModified')[0] || '');
