@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 test('speech language popover style fix reaches the versioned stylesheet entry', async () => {
   for (const [file, url] of [
-    ['index.html', '/styles.css?v=458'],
+    ['index.html', '/styles.css?v=459'],
     ['styles.css', '/styles/speech.css?v=7'],
   ]) {
     const source = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8');
@@ -14,7 +14,7 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=688', '/styles.css?v=458']],
+    ['index.html', ['/app.js?v=689', '/styles.css?v=459']],
     ['app.js', ['./drama-studio.js?v=351', './features/agent/workspace.js?v=216']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=240']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=240']],
@@ -34,8 +34,8 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=688'],
-    ['index.html', '/styles.css?v=458'],
+    ['index.html', '/app.js?v=689'],
+    ['index.html', '/styles.css?v=459'],
     ['app.js', './drama-studio.js?v=351'],
     ['app.js', './features/agent/workspace.js?v=216'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=240'],
@@ -74,7 +74,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=688'],
+    ['index.html', '/app.js?v=689'],
     ['app.js', './drama-studio.js?v=351'],
     ['app.js', './features/agent/workspace.js?v=216'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=240'],
@@ -89,7 +89,7 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=688', '/styles.css?v=458'],
+    ['index.html', '/app.js?v=689', '/styles.css?v=459'],
     ['app.js', './features/credits/presentation.js?v=11', './features/agent/workspace.js?v=216', './drama-studio.js?v=351', './features/assistant/workspace.js?v=22'],
     ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=240', '../drama/director-actions.js?v=28'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],
@@ -111,7 +111,7 @@ test('music controls, credit labels and pricing pages all reference their curren
 
 test('music reference controls, pricing and canvas links use the same current modules', async () => {
   const entries = {
-    'index.html':['/styles.css?v=458','/app.js?v=688'],
+    'index.html':['/styles.css?v=459','/app.js?v=689'],
     'app.js':['./features/music/reference.js?v=3','./features/music/catalog.js?v=7','./features/agent/workspace.js?v=216','./drama-studio.js?v=351'],
     'features/music/reference.js':['./catalog.js?v=7'],
     'features/agent/workspace.js':['./model-preference-picker.js?v=43','../drama/director-workspace.js?v=240','../drama/director-actions.js?v=28'],
@@ -132,7 +132,7 @@ test('music reference controls, pricing and canvas links use the same current mo
 
 test('AI lyrics reaches quick creation and both director canvas entries', async () => {
   const entries = {
-    'index.html':['/app.js?v=688','/styles.css?v=458'],
+    'index.html':['/app.js?v=689','/styles.css?v=459'],
     'app.js':['./features/music/lyrics.js?v=2','./features/credits/presentation.js?v=11','./drama-studio.js?v=351','./features/agent/workspace.js?v=216'],
     'drama-studio.js':['./features/drama/director-workspace.js?v=240'],
     'features/agent/workspace.js':['../drama/director-workspace.js?v=240'],

@@ -443,7 +443,7 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=688'],
+    ['index.html', '/app.js?v=689'],
     ['app.js', './drama-studio.js?v=351'],
     ['app.js', './features/agent/workspace.js?v=216'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=240'],
