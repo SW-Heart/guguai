@@ -797,7 +797,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(!geometryOnly)bindDocumentCard(id,element);
     if(!geometryOnly)element.querySelectorAll('[data-canvas-src]').forEach(media=>{
       if(mediaLoadObserver)mediaLoadObserver.observe(media);
-      else {media.src=media.tagName==='IMG'?canvasImageUrl(media.dataset.canvasSrc):media.dataset.canvasSrc;delete media.dataset.canvasSrc;if(media.tagName==='VIDEO')media.preload='metadata';}
+      else {media.src=media.tagName==='IMG'?canvasImageUrl(media.dataset.canvasSrc):media.dataset.canvasSrc;delete media.dataset.canvasSrc;if(media.tagName!=='IMG')media.preload='metadata';}
     });
     // HtmlNode already synchronizes this element from getClientRect() on
     // viewport/drag/transform events. Do the same here when content changes. Applying
@@ -2589,7 +2589,8 @@ export function createDirectorWorkspace(host, bridge) {
         mediaLoadObserver?.unobserve(media);
         if(!url)continue;
         media.src=media.tagName==='IMG'?canvasImageUrl(url):url;delete media.dataset.canvasSrc;
-        if(media.tagName==='VIDEO')media.preload='metadata';
+        // Audio players show their length only once metadata is read.
+        if(media.tagName!=='IMG')media.preload='metadata';
       }
     },{root:host.querySelector('.dw-canvas'),rootMargin:'400px'});
     const bindCanvas=api=>{
