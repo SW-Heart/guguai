@@ -58,7 +58,7 @@ for (const [version, quality] of [['wan-3.0', '480p'], ['wan-3.0', '720p'], ['wa
   });
 }
 
-test('stored 特价 descriptions drop the lower-quality and low success-rate wording and keep each model note', async () => {
+test('stored 特价 descriptions drop the lower-quality and low success-rate wording, retire Wan 3.0 特价 wait wording and keep each model note', async () => {
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
@@ -78,7 +78,11 @@ test('stored 特价 descriptions drop the lower-quality and low success-rate wor
     assert.equal(stored('kling-4.5-value'), `${description}；支持文生视频、首帧生视频和首尾帧生视频`);
     assert.equal(stored('seedance-2.5-value'), description);
     assert.equal(stored('seedance-2.0-value'), description);
-    assert.equal(stored('wan-3.0-value'), '价格极低，生成时间大于1个小时，适合批量提交，过段时间再来查看');
+    assert.equal(stored('wan-3.0-value'), description);
+    sql('UPDATE model_controls SET description = :description WHERE model_id = :modelId').run({ modelId: 'wan-3.0-value', description: '后台自定义说明' });
+    closeDatabase();
+    openDatabase({ file });
+    assert.equal(stored('wan-3.0-value'), '后台自定义说明');
   } finally {
     closeDatabase();
     resetForTests();
