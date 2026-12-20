@@ -6,7 +6,7 @@ import { modelControl, publicVideoCapabilitiesWithControls } from '../lib/model-
 import { createModelRoute, ensureDefaultModelRoutes, listModelRoutes, publicModelPrices, selectModelRoute, updateRoutePolicy, updateModelRoute, modelRouteCharge } from '../lib/model-routes.mjs';
 import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
 
-const description = '价格低，稳定性和质量略低于满血版，生成时间稍长，适合对实效性和质量要求不高的任务';
+const description = '按次计费，生成较长的视频更划算；质量与标准版相同，生成时间稍长';
 
 for (const [version, quality] of [['wan-3.0', '480p'], ['wan-3.0', '720p'], ['wan-3.0', '1080p'], ['2.0', '1080p'], ['2.5', '1080p'], ['2.0-fast', '480p'], ['2.0-fast', '720p'], ['2.0-mini', '480p'], ['2.0-mini', '720p'], ['2.0-mini', '1080p']]) {
   test(`${version === 'wan-3.0' ? 'Wan 3.0' : `Seedance ${version}`} 特价 ${quality} has matching capabilities and independent configurable routes`, () => {
@@ -57,3 +57,29 @@ for (const [version, quality] of [['wan-3.0', '480p'], ['wan-3.0', '720p'], ['wa
     }
   });
 }
+
+test('stored 特价 descriptions drop the lower-quality wording and keep each model note', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'value-description-'));
+  const file = path.join(dir, 'studio.db');
+  resetForTests();
+  try {
+    openDatabase({ file });
+    const set = sql('UPDATE model_controls SET description = :description WHERE model_id = :modelId');
+    set.run({ modelId: 'kling-4.5-value', description: '价格低，稳定性和质量略低于满血版，生成时间稍长，适合对实效性和质量要求不高的任务；支持文生视频、首帧生视频和首尾帧生视频' });
+    set.run({ modelId: 'seedance-2.5-value', description: '价格更低，稳定性和质量略低于满血版，生成时间稍长，成功率低' });
+    set.run({ modelId: 'wan-3.0-value', description: '价格极低，生成时间大于1个小时，适合批量提交，过段时间再来查看' });
+    closeDatabase();
+    openDatabase({ file });
+    const stored = modelId => sql('SELECT description FROM model_controls WHERE model_id = :modelId').get({ modelId }).description;
+    assert.equal(stored('kling-4.5-value'), `${description}；支持文生视频、首帧生视频和首尾帧生视频`);
+    assert.equal(stored('seedance-2.5-value'), `${description}，成功率低`);
+    assert.equal(stored('wan-3.0-value'), '价格极低，生成时间大于1个小时，适合批量提交，过段时间再来查看');
+  } finally {
+    closeDatabase();
+    resetForTests();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

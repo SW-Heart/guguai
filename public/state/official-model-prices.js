@@ -41,18 +41,19 @@ const museReference = Object.freeze({
   unit:'second', prices:{ '720p':0.57 },
   label:'Muse Video 2 官方美元价（按 1 美元 ≈ 7.1 元折算）', source:'https://dev.meta.ai/docs/pricing-rate-limits', checkedAt:'2026-12-17',
 });
-// Official reference prices supplied by the user on 2026-10-10.
-// H3 cards use the supplied MiniMax-H3-Max reference for matching resolutions.
+// Official reference prices supplied by the user on 2026-10-10 (Kling 4.5 on
+// 2026-12-19). H3 cards use the supplied MiniMax-H3-Max reference for matching resolutions.
 const suppliedPrices = Object.freeze({
+  'kling-4.5': { unit:'second', prices:{ '480p':0.40, '1080p':1.50 }, label:'Kling 4.5' },
   'minimax-h3-15s': { unit:'second', prices:{ '480p':0.33, '768p':0.50 }, label:'MiniMax-H3-Max' },
   'gpt-image-2': { unit:'request', prices:{ '标准':0.35 }, label:'GPT-Image-2' },
   'gpt-image-2.5': { unit:'request', prices:{ '1k':0.29, '2k':0.29, '4k':0.29 }, label:'GPT-Image-2.5' },
   'midjourney': { unit:'request', prices:{ '标准':0.32 }, label:'Midjourney V9' },
 });
 
-// HappyWan 特价 is sold per request and compared over 45 seconds, as agreed
-// with the user on 2026-12-15, whatever lengths its routes currently list.
-const requestComparisonSeconds = Object.freeze({ 'happywan-value':45 });
+// HappyWan 特价 (agreed 2026-12-15) and Kling 4.5 特价 (agreed 2026-12-19) are
+// sold per request and compared over 45 seconds, whatever lengths their routes list.
+const requestComparisonSeconds = Object.freeze({ 'happywan-value':45, 'kling-4.5-value':45 });
 export function priceComparisonRow(modelId, row) {
   const seconds = requestComparisonSeconds[modelId];
   return seconds && row?.unit === 'request' ? { ...row, maxDuration:seconds } : row;

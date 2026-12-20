@@ -121,11 +121,22 @@ test('Kling 4.0 compares 720p and 1080p against its converted official list pric
   assert.equal(officialPriceDiscount('kling-4.0', row('1080p', 1.67)), null);
 });
 
+test('Kling 4.5 compares 480p and 1080p with its supplied list price and Kling 4.5 特价 is compared over 45 seconds', () => {
+  assert.equal(officialPriceDiscount('kling-4.5', row('480p', 0.20)).label, '5折');
+  assert.match(officialPriceDiscount('kling-4.5', row('1080p', 0.75)).detail, /Kling 4\.5 官方参考价 ¥1\.50\/秒/);
+  assert.equal(officialPriceDiscount('kling-4.5', row('720p', 0.10)), null);
+  assert.equal(officialPriceDiscount('kling-4.5', row('1080p', 1.50)), null);
+  const value = officialPriceDiscount('kling-4.5-value', { ...row('1080p', 9, 'request'), maxDuration:15 });
+  assert.equal(value.label, '1.4折');
+  assert.match(value.detail, /每次 ¥9\.00，按最长 45 秒折算约 ¥0\.20\/秒。$/);
+  assert.equal(officialPriceDiscount('kling-4.5-value', { ...row('480p', 4.5, 'request'), maxDuration:15 }).label, '2.5折');
+});
+
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /\/app\.js\?v=691/);
+  assert.match(html, /\/app\.js\?v=692/);
   assert.match(html, /\/styles\.css\?v=460/);
-  assert.match(app, /official-model-prices\.js\?v=19'/);
+  assert.match(app, /official-model-prices\.js\?v=20'/);
 });
 
 test('per-request video prices compare per second over the longest available length', () => {
