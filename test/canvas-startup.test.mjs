@@ -5,6 +5,40 @@ import vm from 'node:vm';
 
 const source=readFileSync(new URL('../public/features/drama/director-workspace.js',import.meta.url),'utf8');
 
+test('selection toolbar stays hidden on an empty canvas and follows selection changes',()=>{
+  const component=readFileSync(new URL('../scripts/director/reference-canvas/control/FloatingMenuContainer.tsx',import.meta.url),'utf8');
+  const event='transformer:positionChange';
+  const start=component.lastIndexOf('  useEffect(',component.indexOf(event));
+  const end=component.indexOf('}, [api])',start)+'}, [api])'.length;
+  const selected={x:80,y:100,width:180,height:110};
+  const positions=[],listeners=new Map();
+  let current=null,cleanup;
+  const api={
+    getCanvasTransformer:()=>({getPosition:()=>current}),
+    getTransformer:()=>({getClientRect:()=>current??{x:0,y:0,width:0,height:0}}),
+    on:(name,handler)=>listeners.set(name,handler),
+    off:(name,handler)=>{if(listeners.get(name)===handler)listeners.delete(name);}
+  };
+  const mount=()=>vm.runInNewContext(component.slice(start,end),{
+    api,setTransformerPosition:position=>positions.push(position),
+    useEffect:effect=>{cleanup=effect();}
+  });
+
+  mount();
+  assert.equal(positions.at(-1),null);
+  listeners.get(event)(selected);
+  assert.equal(positions.at(-1),selected);
+  listeners.get(event)(null);
+  assert.equal(positions.at(-1),null);
+  cleanup();
+  assert.equal(listeners.has(event),false);
+
+  current=selected;
+  mount();
+  assert.equal(positions.at(-1),selected);
+  cleanup();
+});
+
 test('initialization cannot save a provisional canvas and session navigation preserves shared edits',async()=>{
   const writes=[];
   const context={agentReady:false,switchingConversation:false,bridge:{agentMode:true,patch:async value=>{writes.push(value);return value;}},workspace:()=>({canvasNodes:[{id:'saved-image'}]})};

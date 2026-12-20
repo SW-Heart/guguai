@@ -18,7 +18,8 @@ export function normalizeLinks(value){
 }
 
 export const isGenerator=draft=>Boolean(draft&&!draft.taskId);
-export const isInlineGenerator=draft=>isGenerator(draft)&&!draft.musicMode&&!draft.entity&&draft.role!=='shot';
+export const usesLatestResult=draft=>isGenerator(draft)&&!draft.musicMode&&!draft.entity&&draft.role!=='shot';
+export const isInlineGenerator=draft=>usesLatestResult(draft)&&draft.type==='audio';
 export const draftResults=(drafts,id)=>(drafts||[]).filter(item=>item.parentId===id&&item.taskId);
 export function displayedResult(drafts,generator){
   if(!isInlineGenerator(generator))return null;
@@ -191,10 +192,10 @@ export function migrateCanvasDrafts(workspace,size=()=>({width:280,height:373}))
 }
 
 export const FOLD_AFTER=3;
-// Ids of results that stay on the canvas while older ones are folded: the
-// latest few, plus the main picture of a card.
+// Audio cards can keep their results in the composer or fold older tracks.
 export function foldedResults(drafts,generator,task){
   const results=draftResults(drafts,generator.id);
+  if(generator.type==='image'||generator.type==='video')return {folded:[],total:results.length};
   if(isInlineGenerator(generator))return {folded:results.map(item=>item.id),total:results.length};
   if(generator.expanded||results.length<=FOLD_AFTER)return {folded:[],total:results.length};
   const keep=new Set(results.slice(-FOLD_AFTER).map(item=>item.id));

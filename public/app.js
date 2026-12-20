@@ -2330,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=218');
-const importDramaStudio = () => import('./drama-studio.js?v=353');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=219');
+const importDramaStudio = () => import('./drama-studio.js?v=354');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});

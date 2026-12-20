@@ -10,20 +10,18 @@ import vm from 'node:vm';
 import { curvePath, rectAt, connectionTarget, magneticPortPosition, connectionSource } from '../public/features/drama/canvas-connect.js';
 import { displayedResult } from '../public/features/drama/canvas-links.js';
 
-test('ordinary generators fold all output frames and display a selected result in place',()=>{
-  for(const type of ['image','video']){
-    const generator={id:'g',type};
-    const results=[{id:'r1',parentId:'g',taskId:'t1'},{id:'r2',parentId:'g',taskId:'t2'}];
-    assert.deepEqual(foldedResults(results,generator,()=>null),{folded:['r1','r2'],total:2});
-    assert.equal(displayedResult(results,generator).id,'r2');
-    generator.primaryId='r1';
-    assert.equal(displayedResult(results,generator).id,'r1');
-    generator.primaryId='missing';
-    assert.equal(displayedResult(results,generator).id,'r2');
-    assert.equal(displayedResult(results,{...generator,entity:{kind:'character',name:'外婆'}}),null);
-    assert.equal(displayedResult(results,{...generator,role:'shot'}),null);
-    assert.equal(foldedResults(results,{...generator,role:'shot'},()=>null).folded.length,0);
-  }
+test('speech generators display a selected result in place',()=>{
+  const generator={id:'g',type:'audio'};
+  const results=[{id:'r1',parentId:'g',taskId:'t1'},{id:'r2',parentId:'g',taskId:'t2'}];
+  assert.deepEqual(foldedResults(results,generator,()=>null),{folded:['r1','r2'],total:2});
+  assert.equal(displayedResult(results,generator).id,'r2');
+  generator.primaryId='r1';
+  assert.equal(displayedResult(results,generator).id,'r1');
+  generator.primaryId='missing';
+  assert.equal(displayedResult(results,generator).id,'r2');
+  assert.equal(displayedResult(results,{...generator,entity:{kind:'character',name:'外婆'}}),null);
+  assert.equal(displayedResult(results,{...generator,role:'shot'}),null);
+  assert.equal(foldedResults(results,{...generator,role:'shot'},()=>null).folded.length,0);
 });
 
 const modes = [
@@ -137,13 +135,15 @@ test('the drag handle finds the topmost node and draws a forward curve', () => {
   assert.match(curvePath(0, 0, 200, 100), /^M0 0 C[\d.]+ 0 [\d.]+ 100 200 100$/);
 });
 
-test('older results fold away while the latest three and the main picture stay', () => {
-  const card = { id: 'g', entity: { kind: 'character', name: '外婆' }, primaryId: 'r1' };
-  const drafts = [card, ...[1, 2, 3, 4, 5, 6].map(index => ({ id: `r${index}`, parentId: 'g', taskId: `t${index}` }))];
-  const done = () => ({ status: 'completed' });
-  assert.deepEqual(foldedResults(drafts, card, done), { folded: ['r2', 'r3'], total: 6 });
-  assert.deepEqual(foldedResults(drafts, { ...card, expanded: true }, done).folded, []);
-  assert.deepEqual(foldedResults(drafts.slice(0, 4), card, done).folded, []);
+test('character and storyboard results stay visible across generation batches', () => {
+  for (const card of [
+    { id: 'g', type: 'image', entity: { kind: 'character', name: '外婆' }, primaryId: 'r1' },
+    { id: 'g', type: 'video', role: 'shot' },
+  ]) {
+    const drafts = [card, ...[1, 2, 3, 4, 5, 6].map(index => ({ id: `r${index}`, parentId: 'g', taskId: `t${index}` }))];
+    assert.deepEqual(foldedResults(drafts, card, () => ({ status: 'completed' })), { folded: [], total: 6 });
+    assert.equal(displayedResult(drafts, card), null);
+  }
 });
 
 test('card names stay unique and renaming updates the shots that use the card', () => {

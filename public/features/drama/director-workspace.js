@@ -29,17 +29,17 @@ import { placeCanvasNodes, placeCanvasRow, focusCanvasViewport, canvasNodeBounds
 import { createCreativeAgentClient } from '../agent/client.js?v=15';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
-import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=43';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=28';
+import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=29';
 import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=43';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
 import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=35';
-import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=5';
+import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=6';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=30';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=34';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=31';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=35';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
 import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=43';
@@ -307,11 +307,11 @@ export function createDirectorWorkspace(host, bridge) {
   };
   const message=text=>workspace().messages.push({id:crypto.randomUUID(),role:'assistant',text});
   const hiddenIds=()=>new Set(workspace().hiddenIds||[]);
-  // Older results of a node stay folded away until the user expands them.
+  // Audio results can be folded; picture and video results stay on the canvas.
   const foldedIds=()=>{
     const drafts=liveDrafts(),counts=new Map(),ids=new Set();
     for(const item of drafts)if(item.parentId&&item.taskId)counts.set(item.parentId,(counts.get(item.parentId)||0)+1);
-    for(const item of drafts)if(!item.taskId&&(isInlineGenerator(item)||(counts.get(item.id)||0)>FOLD_AFTER))foldedResults(drafts,item,id=>bridge.task(id)).folded.forEach(id=>ids.add(id));
+    for(const item of drafts)if(item.type==='audio'&&!item.taskId&&(isInlineGenerator(item)||(counts.get(item.id)||0)>FOLD_AFTER))foldedResults(drafts,item,id=>bridge.task(id)).folded.forEach(id=>ids.add(id));
     return ids;
   };
   const canvasItems=()=>{const hidden=hiddenIds(),folded=foldedIds();return nodes().filter(item=>!hidden.has(item.id)&&!folded.has(item.id));};
@@ -509,7 +509,7 @@ export function createDirectorWorkspace(host, bridge) {
       inputs?`${inputs} 个输入`:'',
     ].filter(Boolean).map(text=>`<span>${escape(text)}</span>`);
     if(folded.length)parts.push(`<button type="button" class="dw-card-toggle" data-toggle-results="${escape(draft.id)}">展开较早的 ${folded.length} 个</button>`);
-    else if(draft.expanded&&total>FOLD_AFTER)parts.push(`<button type="button" class="dw-card-toggle" data-toggle-results="${escape(draft.id)}">收起较早结果</button>`);
+    else if(draft.type==='audio'&&draft.expanded&&total>FOLD_AFTER)parts.push(`<button type="button" class="dw-card-toggle" data-toggle-results="${escape(draft.id)}">收起较早结果</button>`);
     return {html:parts.join(''),running};
   }
   function nodeContent(n) {
@@ -2104,9 +2104,6 @@ export function createDirectorWorkspace(host, bridge) {
     panel.dataset.genType=draft.type;
     panel.setAttribute('role','group');
     panel.setAttribute('aria-label',music?'音乐生成':video?'视频生成':'图像生成');
-    const results=isInlineGenerator(draft)?draftResults(liveDrafts(),draft.id):[];
-    const output=displayedResult(liveDrafts(),draft);
-    const resultField=results.length>1?`<label class="dw-gen-name"><span>生成结果</span><select data-gen-result aria-label="选择生成结果">${results.map((item,index)=>`<option value="${escape(item.id)}" ${item.id===output?.id?'selected':''}>第 ${index+1} 个 · ${escape(labels[bridge.task(item.taskId)?.status||item.status]||'等待制作')}</option>`).join('')}</select></label>`:'';
     const nameField=draft.entity?`<label class="dw-gen-name"><span>${escape(entityKinds[draft.entity.kind])}名称</span><input data-gen-name maxlength="40" value="${escape(draft.entity.name)}" autocomplete="off"></label>`:draft.role==='shot'?`<label class="dw-gen-name"><span>分镜标题</span><input data-gen-name maxlength="80" value="${escape(draft.title||'')}" autocomplete="off"></label>`:'';
     const promptInfo=music?musicPromptField(draft):null;
     const promptLabel=promptInfo?.label||'画面描述';
@@ -2117,7 +2114,7 @@ export function createDirectorWorkspace(host, bridge) {
       ?`${draft.musicMode==='custom'&&!draft.instrumental?`<div class="lyrics-field-heading"><label for="canvasGenerationPrompt">${promptLabel}</label><button type="button" class="lyrics-writer-trigger" data-write-lyrics><span class="gugu-lucide gugu-lucide-wand-sparkles" aria-hidden="true"></span>AI 写词</button></div>`:''}<textarea id="canvasGenerationPrompt" data-music-field="prompt" maxlength="${promptInfo.limit}" aria-label="${promptLabel}" placeholder="${promptInfo.placeholder}">${escape(draft.prompt)}</textarea>`
       :`<label class="dw-sr-only" for="canvasGenerationPrompt">画面描述</label><div id="canvasGenerationPrompt" class="dw-gen-rich-prompt" data-gen-prompt contenteditable="true" role="textbox" aria-multiline="true" aria-label="画面描述">${generationPromptMarkup(generationPromptView(draft,linked))}</div>`;
     const attachButton=music?'':`<button type="button" class="dw-gen-attach" data-gen-upload aria-label="${video?'添加参考素材':'添加参考图片'}" title="${video?'添加参考素材':'添加参考图片'}" ${busy?'disabled':''}>${generationUploading?genIcons.loader:genIcons.paperclip}</button>`;
-    panel.innerHTML=`<div class="dw-gen-input">${nameField}${music?'<div data-music-reference></div>':''}${musicFields}${resultField}${references||slot?`<div class="dw-gen-references">${references}${slot}</div>`:''}${promptField}</div><div class="dw-gen-toolbar"><div class="dw-gen-options">${attachButton}${modelChip}${modeChip}${paramsChip}</div><button type="button" class="dw-gen-submit" data-gen-submit aria-label="开始生成" title="${empty?'请先填写'+promptLabel:'开始生成（⌘/Ctrl + Enter）'}" ${busy||empty?'disabled':''}>${genIcons.sparkles}<span class="dw-gen-submit-label">生成</span><span class="dw-gen-price" data-gen-cost aria-live="polite">估算中…</span></button></div>${music?'<p class="dw-speech-help" data-music-help aria-live="polite"></p>':''}`;
+    panel.innerHTML=`<div class="dw-gen-input">${nameField}${music?'<div data-music-reference></div>':''}${musicFields}${references||slot?`<div class="dw-gen-references">${references}${slot}</div>`:''}${promptField}</div><div class="dw-gen-toolbar"><div class="dw-gen-options">${attachButton}${modelChip}${modeChip}${paramsChip}</div><button type="button" class="dw-gen-submit" data-gen-submit aria-label="开始生成" title="${empty?'请先填写'+promptLabel:'开始生成（⌘/Ctrl + Enter）'}" ${busy||empty?'disabled':''}>${genIcons.sparkles}<span class="dw-gen-submit-label">生成</span><span class="dw-gen-price" data-gen-cost aria-live="polite">估算中…</span></button></div>${music?'<p class="dw-speech-help" data-music-help aria-live="polite"></p>':''}`;
     panel.classList.toggle('is-uploading',generationUploading);
     bindGenModelIcons(panel);
     panel.hidden=false;
@@ -2306,18 +2303,18 @@ export function createDirectorWorkspace(host, bridge) {
       if(token!==epoch)return;
       const tasks=Array.isArray(result?.tasks)?result.tasks:result?.id?[result]:[];
       if(!tasks.length)throw new Error('暂时无法开始生成，请重试');
-      // Keep the generator editable; ordinary generators show their output in place.
+      // Keep the generator editable and place visual results beside it.
       delete draft.pendingRequestId;delete draft.pendingPayloadKey;
       const size=canvasGenerationFrameSize(draft.type,draft.aspect);
       const parent=workspace().positions[draft.id]||{x:0,y:0,...size};
-      // Folded results keep their place, so new ones never land on top of them.
+      // Include saved output positions even when their cards are out of view.
       const obstacles=[...liveCanvasNodes().filter(node=>node.id!==draft.id&&!String(node.id).startsWith('edge-')&&node.visible!==false).map(nodeRect),
         ...draftResults(workspace().generationDrafts,draft.id).map(item=>workspace().positions[item.id]).filter(Boolean)];
       const inline=isInlineGenerator(draft);
       const places=inline?[]:placeResults(parent,tasks.map(()=>size),obstacles);
       const results=tasks.map(task=>({id:`canvas-gen-${crypto.randomUUID()}`,type:draft.type,...(request.musicMode?{musicMode:request.musicMode,instrumental:request.instrumental}:{}),prompt:request.prompt,promptSegments:[],modelId:draft.modelId,aspect:draft.aspect,quality:draft.quality,mode:draft.mode,duration:draft.duration,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',parentId:draft.id}));
       if(!inline)results.forEach((item,index)=>{workspace().positions[item.id]=places[index];});
-      if(inline)draft.primaryId=results.at(-1).id;
+      if(usesLatestResult(draft))draft.primaryId=results.at(-1).id;
       workspace().generationDrafts.push(...results);
       if(draft.entity&&!draftResults(workspace().generationDrafts,draft.id).some(item=>item.id===draft.primaryId))draft.primaryId=results[0].id;
       const focusResults=activeGenerationId===draft.id;
@@ -2450,10 +2447,6 @@ export function createDirectorWorkspace(host, bridge) {
     generationPanel.addEventListener('change',event=>{
       const draft=generationDraft(activeGenerationId);
       if(draft&&event.target.matches('[data-speech-field]')){const field=event.target.dataset.speechField;if(['modelId','duration','voiceId','speed','emotion','primaryId'].includes(field)){draft[field]=['duration','speed'].includes(field)?Number(event.target.value):event.target.value;syncCanvas();scheduleCanvasSave();renderGenerationComposer();}return;}
-      if(draft&&event.target.matches('[data-gen-result]')){
-        if(draftResults(liveDrafts(),draft.id).some(item=>item.id===event.target.value)){draft.primaryId=event.target.value;syncCanvas();scheduleCanvasSave();}
-        return;
-      }
       if(!draft?.entity||!event.target.matches('[data-gen-name]'))return;
       const wanted=event.target.value.trim();
       if(!wanted){event.target.value=draft.entity.name;return;}

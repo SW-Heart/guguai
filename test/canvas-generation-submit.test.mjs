@@ -6,8 +6,9 @@ import {randomUUID} from 'node:crypto';
 const read=file=>readFileSync(new URL(`../public/${file}`,import.meta.url),'utf8');
 const source=read('features/drama/director-workspace.js');
 const links=await import('../public/features/drama/canvas-links.js');
-test('ordinary generators render pending, completed and failed outputs inside their own frame',()=>{
-  for(const type of ['image','video','audio'])for(const status of ['queued','running','completed','failed']){
+test('a speech generator renders its result in the editable frame',()=>{
+  const type='audio';
+  for(const status of ['queued','running','completed','failed']){
     const draft={id:'g',type,prompt:'画面描述'};
     const result={id:'r',parentId:'g',taskId:'t',status,prompt:'生成时的描述'};
     const media=status==='completed'?{kind:type,url:'/result'}:null;
@@ -51,23 +52,23 @@ test('failed storyboard submission retains the editable composer without moving 
   await f.submit();
   assert.equal(f.context.activeGenerationId,f.draft.id);assert.deepEqual(f.focused,[]);assert.deepEqual(f.selected,[]);
 });
-for(const type of ['image','video'])test(`single ${type} response displays in place and keeps the generation node editable`,async()=>{
+for(const type of ['image','video'])test(`single ${type} responses create independent frames and keep the generator editable`,async()=>{
   const f=fixture({id:'accepted-task',status:'queued',balance:98});f.draft.type=type;
   await f.submit();
   assert.equal(f.draft.taskId,'');assert.equal(f.draft.prompt,'人物半身照');assert.equal(f.workspace.generationDrafts.length,2);
   const result=f.workspace.generationDrafts[1];
   assert.equal(result.taskId,'accepted-task');assert.equal(result.status,'queued');assert.equal(result.parentId,f.draft.id);
-  assert.equal(f.workspace.positions[result.id],undefined,'the output has no separate canvas frame');
-  assert.equal(links.displayedResult(f.workspace.generationDrafts,f.draft).id,result.id);
+  assert.ok(f.workspace.positions[result.id]);
+  assert.equal(links.displayedResult(f.workspace.generationDrafts,f.draft),null);
   assert.deepEqual(f.workspace.positions[f.draft.id],{x:10,y:20,width:280,height:320});
   assert.deepEqual(f.messages,['已开始生成']);assert.deepEqual(f.saves,[true]);assert.equal(f.context.activeGenerationId,'');
-  assert.deepEqual(f.selected,[f.draft.id]);assert.deepEqual(f.focused,[f.draft.id]);
+  assert.deepEqual(f.selected,[result.id]);assert.deepEqual(f.focused,[result.id]);
   const request=f.requests.find(request=>request.url==='/api/generations');assert.equal(request.options.headers['Idempotency-Key'],JSON.parse(request.options.body).requestId);
-  // Keep history while replacing what the same component displays.
   f.context.activeGenerationId=f.draft.id;
-  await f.submit();assert.equal(f.workspace.generationDrafts.filter(item=>item.parentId===f.draft.id).length,2);
-  assert.equal(links.displayedResult(f.workspace.generationDrafts,f.draft).id,f.workspace.generationDrafts.at(-1).id);
-  assert.deepEqual(Object.keys(f.workspace.positions),[f.draft.id]);
+  await f.submit();
+  const next=f.workspace.generationDrafts.at(-1);
+  assert.equal(f.workspace.generationDrafts.filter(item=>item.parentId===f.draft.id).length,2);
+  assert.notDeepEqual(f.workspace.positions[next.id],f.workspace.positions[result.id]);
 });
 
 for(const kind of ['character','location','prop'])test(`${kind} submission closes the composer and selects the pending output`,async()=>{
@@ -91,15 +92,30 @@ test('a delayed submission does not change the node or composer the user switche
   assert.deepEqual(f.selected,[]);assert.deepEqual(f.focused,[]);
   assert.equal(f.workspace.generationDrafts[1].taskId,'accepted-task');
 });
-test('batch responses keep every accepted task within the same component',async()=>{
-  const f=fixture({tasks:[{id:'first',status:'running'},{id:'second',status:'queued'}]});await f.submit();
-  const [first,second]=f.workspace.generationDrafts.slice(1);
-  assert.equal(first.taskId,'first');assert.equal(second.taskId,'second');
-  assert.deepEqual(Object.keys(f.workspace.positions),[f.draft.id]);
-  assert.equal(links.displayedResult(f.workspace.generationDrafts,f.draft).id,second.id);
-  f.draft.primaryId=first.id;
-  assert.equal(links.displayedResult(f.workspace.generationDrafts,f.draft).id,first.id);
-  assert.deepEqual(f.messages,['已开始生成 2 个']);
+for(const type of ['image','video'])test(`a batch of four ${type} results occupies four frames`,async()=>{
+  const tasks=Array.from({length:4},(_,index)=>({id:`task-${index+1}`,status:index===0?'running':'queued'}));
+  const f=fixture({tasks});f.draft.type=type;
+  await f.submit();
+  const outputs=f.workspace.generationDrafts.slice(1);
+  assert.deepEqual(Array.from(outputs,item=>item.taskId),tasks.map(task=>task.id));
+  assert.deepEqual(f.focused,Array.from(outputs,item=>item.id));
+  const positions=outputs.map(item=>f.workspace.positions[item.id]);
+  assert.ok(positions.every(Boolean));
+  assert.equal(new Set(positions.map(({x,y})=>`${x},${y}`)).size,4);
+  assert.deepEqual(f.messages,['已开始生成 4 个']);
+});
+
+test('saved visual results are visible after reopening, including older results',()=>{
+  const generator={id:'g',type:'image',primaryId:'r2',expanded:false};
+  const results=Array.from({length:5},(_,index)=>({id:`r${index+1}`,parentId:'g',type:'image',taskId:`task-${index+1}`}));
+  const drafts=[generator,...results],hidden=['r5'];
+  const context=vm.createContext({...links,workspace:()=>({hiddenIds:hidden}),
+    liveDrafts:()=>drafts.filter(item=>!hidden.includes(item.id)),nodes:()=>drafts,
+    bridge:{task:()=>({status:'completed'})}});
+  const start=source.indexOf('  const hiddenIds='),end=source.indexOf('  const revealCanvasItem=',start);
+  const visible=vm.runInContext(source.slice(start,end)+'canvasItems()',context);
+  assert.deepEqual(Array.from(visible,item=>item.id),['g','r1','r2','r3','r4']);
+  assert.doesNotMatch(source,/data-gen-result/);
 });
 test('a character card picks its first result as main picture and keeps a chosen one',async()=>{
   const f=fixture({id:'one',status:'queued'},{entity:{kind:'character',name:'外婆'}});
