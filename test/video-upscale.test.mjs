@@ -135,6 +135,28 @@ test('the source sweeper deletes only objects older than the retention window', 
   assert.deepEqual(deleted, ['/video-upscale/u/old.mp4']);
 });
 
+test('the source sweeper retries a dropped list request but not a rejected one', async () => {
+  let lists = 0;
+  const flaky = provider(async (url, options) => {
+    if (options.method === 'DELETE') return fakeResponse(204, '');
+    if (++lists === 1) throw new TypeError('fetch failed');
+    return fakeResponse(200, `<ListBucketResult><IsTruncated>false</IsTruncated>
+      <Contents><Key>video-upscale/u/old.mp4</Key><LastModified>2026-10-07T04:00:00.000Z</LastModified></Contents></ListBucketResult>`);
+  });
+  assert.deepEqual(await flaky.sweepExpiredSources({ maxAgeMs:6 * 3600_000 }), { deleted:1 });
+  assert.equal(lists, 2);
+
+  let denied = 0;
+  const forbidden = provider(async () => { denied++; return fakeResponse(403, '<Error/>'); });
+  await assert.rejects(forbidden.sweepExpiredSources({ maxAgeMs:6 * 3600_000 }), /列出临时文件失败（403）/);
+  assert.equal(denied, 1);
+
+  let down = 0;
+  const offline = provider(async () => { down++; throw new TypeError('fetch failed'); });
+  await assert.rejects(offline.sweepExpiredSources({ maxAgeMs:6 * 3600_000 }), /fetch failed/);
+  assert.equal(down, 3);
+});
+
 function serviceHarness({ source = {}, head = { size:2_000_000 }, balance = 100, probe = async () => ({ durationSeconds:5.02, width:1280, height:720 }) } = {}) {
   const tasks = new Map([['src-1', { id:'src-1', type:'video', status:'completed', assetId:'asset-1', prompt:'城市夜景', aspectRatio:'16:9', duration:5, ...source }]]);
   const charges = [];
