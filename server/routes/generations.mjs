@@ -105,6 +105,8 @@ export function createGenerationRouteHandler({
   // Midjourney 对外固定为 V9；旧客户端或缓存页面仍可能带旧版本号，统一按 V9 生成，不报错。
   const midjourneyVersion = '9';
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
+  // 1k 为标准生成，2k 追加 --hd 原生生成高清单图。
+  const midjourneyResolutions = new Set(['1k', '2k']);
   function normalizeMidjourneyOptions(value) {
     const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const aspectRatio = String(input.aspectRatio || '1:1').trim();
@@ -112,6 +114,8 @@ export function createGenerationRouteHandler({
     const version = midjourneyVersion;
     const quality = String(input.quality || '1').trim();
     if (!midjourneyQualities.has(quality)) throw Object.assign(new Error('不支持的 Midjourney 质量参数'), { statusCode:400 });
+    const resolution = String(input.resolution || '1k').trim().toLowerCase();
+    if (!midjourneyResolutions.has(resolution)) throw Object.assign(new Error('不支持的 Midjourney 清晰度'), { statusCode:400 });
     const integerOption = (name, fallback, min, max) => {
       const raw = input[name] === undefined || input[name] === '' ? fallback : Number(input[name]);
       if (!Number.isInteger(raw) || raw < min || raw > max) throw Object.assign(new Error(`Midjourney ${name} 参数无效`), { statusCode:400 });
@@ -126,7 +130,7 @@ export function createGenerationRouteHandler({
     if (!Number.isFinite(imageWeight) || imageWeight < 0 || imageWeight > 3) throw Object.assign(new Error('Midjourney 图片权重参数无效'), { statusCode:400 });
     const negativePrompt = String(input.negativePrompt || '').trim().slice(0, 500);
     return {
-      aspectRatio, version, quality, stylize, chaos, weird,
+      aspectRatio, version, quality, resolution, stylize, chaos, weird,
       seed: seedValue === '' ? '' : Math.trunc(seedValue), negativePrompt,
       imageWeight: Number(imageWeight.toFixed(2)),
       tile: Boolean(input.tile), raw: Boolean(input.raw), draft: Boolean(input.draft),

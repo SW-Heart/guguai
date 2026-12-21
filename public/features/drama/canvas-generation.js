@@ -104,7 +104,7 @@ export function canvasGenerationPayload(draft,config={}){
   if(draft.type==='image'){
     if(referenceAssetIds.length>7)throw new Error('参考图片最多添加 7 张');
     if(draft.modelId==='midjourney'){
-      const options={...draft.midjourney,aspectRatio:draft.aspect,quality:draft.quality};
+      const options={...draft.midjourney,resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
       return {type:'image',modelId:draft.modelId,prompt,size:draft.aspect,quality:draft.quality,quantity:draft.quantity,referenceAssetIds,midjourneyOptions:options};
     }
     const quality=draft.quality;

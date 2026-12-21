@@ -220,3 +220,24 @@ test('Midjourney drops user style references and hand-written versions, then sub
   };
   assert.deepEqual(await provider.createImage(task, [], { deferPolling:true }), { pending:true, provider:'duomi', taskId:'mj-task' });
 });
+
+test('Midjourney 2k resolution appends --hd once, and 1k leaves it off', async () => {
+  const prompts = [];
+  const provider = isolatedDuomi(async (_url, options) => { prompts.push(JSON.parse(options.body).prompt); return { code:200, data:{ task_id:'mj-task' } }; });
+  await provider.createImage({ modelId:'midjourney', prompt:'teapot', midjourneyOptions:{ aspectRatio:'16:9', quality:'1', version:'9', resolution:'2k' } }, [], { deferPolling:true });
+  await provider.createImage({ modelId:'midjourney', prompt:'teapot --hd', midjourneyOptions:{ aspectRatio:'16:9', version:'9', resolution:'2k' } }, [], { deferPolling:true });
+  await provider.createImage({ modelId:'midjourney', prompt:'teapot', midjourneyOptions:{ aspectRatio:'16:9', version:'9', resolution:'1k' } }, [], { deferPolling:true });
+  assert.equal(prompts[0], 'teapot --ar 16:9 --q 1 --v 9 --hd');
+  assert.equal(prompts[1].match(/--hd/g).length, 1);
+  assert.doesNotMatch(prompts[2], /--hd/);
+});
+
+test('Midjourney poll returns the four original single images alongside the grid', async () => {
+  const singles = [0, 1, 2, 3].map(index => `https://storage.example/job/0_${index}.png`);
+  const provider = isolatedDuomi(async () => ({ code:200, data:{ state:'succeeded', status:'3', image_url:'https://cdn.example/grid.png', image_urls:JSON.stringify(singles.map(url => ({ url }))) } }));
+  const result = await provider.pollImage('mj-task', {}, Date.now(), { modelId:'midjourney', immediate:true, pollOnce:true });
+  assert.equal(result.url, 'https://cdn.example/grid.png');
+  assert.deepEqual(result.urls, singles);
+  const partial = isolatedDuomi(async () => ({ code:200, data:{ state:'succeeded', image_url:'https://cdn.example/grid.png', image_urls:'[{"url":"https://storage.example/0_0.png"}]' } }));
+  assert.equal((await partial.pollImage('mj-task', {}, Date.now(), { modelId:'midjourney', immediate:true, pollOnce:true })).urls, undefined, 'incomplete single image lists fall back to the grid');
+});

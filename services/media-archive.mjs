@@ -127,11 +127,27 @@ export function createMediaArchiveService({
     const removeFile = overrides.remove || remove;
     const leaseGuard = overrides.leaseGuard;
     assertGenerationJobLease(leadTask, leaseGuard);
+    const imageUrls = Array.isArray(leadTask.midjourneyImageUrls) && leadTask.midjourneyImageUrls.length === orderedTasks.length
+      ? leadTask.midjourneyImageUrls : [];
     return withMediaTempDir(`midjourney-grid-${leadTask.id}`, async jobDir => {
-      const compositeFile = path.join(jobDir, `${leadTask.id}-composite`);
-      await downloadFile(resultUrl, compositeFile, 4, { headers:generationSourceHeaders(leadTask, resultUrl), kind:'image' });
       const outputFiles = orderedTasks.map((task, index) => path.join(jobDir, `${task.id}-${index + 1}.png`));
-      await splitImage(compositeFile, outputFiles);
+      let singlesReady = false;
+      if (imageUrls.length) {
+        // 单图是原始分辨率（高清模式为 2K），拼图只是缩略预览；单图拿不到时再退回切拼图。
+        try {
+          for (const [index, imageUrl] of imageUrls.entries()) {
+            await downloadFile(imageUrl, outputFiles[index], 3, { headers:generationSourceHeaders(leadTask, imageUrl), kind:'image' });
+          }
+          singlesReady = true;
+        } catch (error) {
+          console.warn('[generation] Midjourney 单图下载失败，改为拆分拼图', { generationId:leadTask.id, message:error.message });
+        }
+      }
+      if (!singlesReady) {
+        const compositeFile = path.join(jobDir, `${leadTask.id}-composite`);
+        await downloadFile(resultUrl, compositeFile, 4, { headers:generationSourceHeaders(leadTask, resultUrl), kind:'image' });
+        await splitImage(compositeFile, outputFiles);
+      }
       const assets = [];
       for (const [index, outputTask] of orderedTasks.entries()) {
         assertGenerationJobLease(leadTask, leaseGuard);

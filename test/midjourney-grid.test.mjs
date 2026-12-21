@@ -80,8 +80,17 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   assert.deepEqual(response.body.tasks.map(task => task.creditStatus), ['charged', 'included', 'included', 'included']);
   assert.deepEqual(response.body.tasks.map(task => task.midjourneyOutputIndex), [0, 1, 2, 3]);
   assert.ok(response.body.tasks.every(task => task.midjourneyOptions.version === '9'), 'Midjourney always generates with V9');
+  assert.ok(response.body.tasks.every(task => task.midjourneyOptions.resolution === '1k'), 'Midjourney defaults to standard resolution');
   assert.equal(new Set(queued.map(job => job.generationId)).size, 1);
   assert.equal(queued[0].generationId, response.body.tasks[0].id);
+  input.midjourneyOptions = { ...input.midjourneyOptions, resolution:'4k' };
+  await assert.rejects(handler({ method:'POST', headers:{} }, {}, new URL('http://localhost/api/generations')), error => error.statusCode === 400 && /清晰度/.test(error.message));
+  input.midjourneyOptions = { ...input.midjourneyOptions, resolution:'2k' };
+  const hdResponse = {};
+  await handler({ method:'POST', headers:{} }, hdResponse, new URL('http://localhost/api/generations'));
+  assert.equal(hdResponse.statusCode, 202);
+  assert.ok(hdResponse.body.tasks.every(task => task.midjourneyOptions.resolution === '2k'));
+  assert.equal(hdResponse.body.tasks[0].creditCost, 4, 'HD costs the same as standard');
   input.quantity = 2;
   const invalidResponse = {};
   await handler({ method:'POST', headers:{} }, invalidResponse, new URL('http://localhost/api/generations'));
@@ -120,4 +129,50 @@ test('Midjourney grid archive creates four independent image assets', async () =
   } finally {
     await rm(tempRoot, { recursive:true, force:true });
   }
+});
+
+function gridArchiveHarness({ download }) {
+  const assets = new Map();
+  const tasks = Array.from({ length:4 }, (_, index) => ({ id:`task-${index + 1}`, type:'image', modelId:'midjourney', midjourneyOutputIndex:index, createdAt:'2026-09-09T00:00:00.000Z', assetId:'' }));
+  const splits = [];
+  return { tasks, splits, assets, makeService:tempRoot => createMediaArchiveService({
+    assertGenerationJobLease:() => {}, findAsset:(_userId, assetId) => assets.get(assetId) || null, findGeneration:() => null,
+    saveAsset:async (_userId, asset) => asset, saveGenerationAsset:(_userId, asset) => { assets.set(asset.id, asset); return asset; },
+    withMediaTempDir:async (_label, callback) => { const dir = await mkdtemp(path.join(tempRoot, 'job-')); try { return await callback(dir); } finally { await rm(dir, { recursive:true, force:true }); } },
+    generationAssetExtension:() => '.png', generationAssetName:task => `image-${task.id}.png`, generationSourceHeaders:() => ({}),
+    assetObjectKey:(_userId, storageName) => `assets/${storageName}`, download, put:async () => {}, remove:async () => {},
+    splitImage:async (source, outputFiles) => { splits.push(source); await Promise.all(outputFiles.map((file, index) => writeFile(file, `quadrant-${index}`))); },
+    statFile:target => stat(target), now:() => '2026-09-09T00:00:01.000Z',
+  }) };
+}
+
+test('Midjourney archive keeps the original single images instead of cutting the grid', async () => {
+  const downloaded = [];
+  const harness = gridArchiveHarness({ download:async (url, target) => { downloaded.push(url); await writeFile(target, `file:${url}`); return { contentType:'image/png' }; } });
+  harness.tasks[0].midjourneyImageUrls = [0, 1, 2, 3].map(index => `https://storage.example/0_${index}.png`);
+  const tempRoot = await mkdtemp(path.join(tmpdir(), 'gugu-mj-singles-'));
+  try {
+    const result = await harness.makeService(tempRoot).archiveMidjourneyGridResult('user-1', harness.tasks, 'https://example.test/grid.png');
+    assert.equal(result.length, 4);
+    assert.deepEqual(downloaded, harness.tasks[0].midjourneyImageUrls);
+    assert.equal(harness.splits.length, 0, 'the grid is not downloaded or cut');
+  } finally { await rm(tempRoot, { recursive:true, force:true }); }
+});
+
+test('Midjourney archive falls back to cutting the grid when a single image cannot be downloaded', async () => {
+  const downloaded = [];
+  const harness = gridArchiveHarness({ download:async (url, target) => {
+    downloaded.push(url);
+    if (url.endsWith('0_2.png')) throw new Error('HTTP 404');
+    await writeFile(target, 'data');
+    return { contentType:'image/png' };
+  } });
+  harness.tasks[0].midjourneyImageUrls = [0, 1, 2, 3].map(index => `https://storage.example/0_${index}.png`);
+  const tempRoot = await mkdtemp(path.join(tmpdir(), 'gugu-mj-fallback-'));
+  try {
+    const result = await harness.makeService(tempRoot).archiveMidjourneyGridResult('user-1', harness.tasks, 'https://example.test/grid.png');
+    assert.equal(result.length, 4);
+    assert.equal(downloaded.at(-1), 'https://example.test/grid.png');
+    assert.equal(harness.splits.length, 1);
+  } finally { await rm(tempRoot, { recursive:true, force:true }); }
 });

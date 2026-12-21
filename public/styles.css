@@ -5632,16 +5632,20 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 #imageMidjourneyOptions { display: grid; gap: 10px; padding-top: 2px; }
 #imageMidjourneyOptions > .control-section { padding: 0; }
 #imageMidjourneyOptions .mj-aspect-field,
+#imageMidjourneyOptions .mj-resolution-field,
 #imageMidjourneyOptions .mj-quality-field {
   min-width: 0;
 }
 #imageMidjourneyOptions .mj-aspect-field .field-label,
+#imageMidjourneyOptions .mj-resolution-field .field-label,
 #imageMidjourneyOptions .mj-quality-field .field-label { margin-bottom: 7px; }
 #imageMidjourneyOptions .mj-parameter-shell {
   min-width: 0;
 }
 #imageMidjourneyOptions .mj-aspect-field .ratio-grid { margin-bottom: 0; }
 #imageMidjourneyOptions .mj-quality-segmented { grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; }
+#imageMidjourneyOptions .mj-resolution-segmented { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+#imageMidjourneyOptions .mj-resolution-segmented button { min-width: 0; min-height: 34px; padding: 4px 2px; font-size: 11px; }
 #imageMidjourneyOptions .mj-quality-segmented button { min-width: 0; min-height: 34px; padding: 4px 2px; font: 10px var(--mono); }
 
 .mj-collapsible { min-width: 0; border: 1px solid var(--control-border); border-radius: 10px; background: var(--control-surface); box-shadow: var(--control-shadow); }

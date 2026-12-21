@@ -4,7 +4,7 @@
 // and a save from a client that missed some edits gets them replayed first,
 // so neither side overwrites the other.
 import { normalizeLinks, linkId, linkError, isGenerator, usesLatestResult, entityKinds, uniqueEntityName, renameEntity, placeResults } from './canvas-links.js?v=6';
-import { canvasGenerationFrameSize } from './canvas-generation.js?v=43';
+import { canvasGenerationFrameSize } from './canvas-generation.js?v=44';
 
 export const EDIT_LOG_LIMIT=50;
 export const OPERATION_LIMIT=60;

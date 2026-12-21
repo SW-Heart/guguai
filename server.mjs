@@ -2230,6 +2230,7 @@ async function completeGenerationResult(userId, task, result) {
   // carry a stale retry indicator into a later client refresh.
   clearPollFailureState(task);
   if (isMidjourneyGridTask(task)) {
+    task.midjourneyImageUrls = Array.isArray(result.urls) && result.urls.length === midjourneyOutputCount ? result.urls : [];
     task.archivePending = true;
     task.localReadyAt = '';
     task.localDeliveryDeadlineAt = now();

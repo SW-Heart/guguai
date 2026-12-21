@@ -2330,8 +2330,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=219');
-const importDramaStudio = () => import('./drama-studio.js?v=354');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=220');
+const importDramaStudio = () => import('./drama-studio.js?v=355');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3333,6 +3333,7 @@ function generationParameterRows(task) {
       const options = task.midjourneyOptions || {};
       rows.push(detailRow('画面比例', options.aspectRatio || task.size || '—'));
       rows.push(detailRow('版本', options.version ? `V${options.version}` : '—'));
+      rows.push(detailRow('清晰度', options.resolution === '2k' ? '高清 2K' : '标准 1K'));
       rows.push(detailRow('质量', options.quality || '—'));
       rows.push(detailRow('风格化 / 混乱度', `${options.stylize ?? 100} / ${options.chaos ?? 0}`));
       if (options.negativePrompt) rows.push(detailRow('排除内容', options.negativePrompt));
@@ -3487,6 +3488,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       if (options.aspectRatio) $('#imageMjAspect').value = options.aspectRatio;
       $('#imageMjVersion').value = '9';
       if (options.quality) $('#imageMjQuality').value = options.quality;
+      $('#imageMjResolution').value = options.resolution === '2k' ? '2k' : '1k';
       if (options.stylize !== undefined) $('#imageMjStylize').value = options.stylize;
       if (options.chaos !== undefined) $('#imageMjChaos').value = options.chaos;
       if (options.weird !== undefined) $('#imageMjWeird').value = options.weird;
@@ -3496,6 +3498,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       $('#imageMjRaw').checked = Boolean(options.raw); $('#imageMjTile').checked = Boolean(options.tile); $('#imageMjDraft').checked = Boolean(options.draft);
       syncRatioGridSelection($('.ratio-grid[data-select="imageMjAspect"]'), $('#imageMjAspect').value);
       syncSegmentedControl('imageMjQuality');
+      syncSegmentedControl('imageMjResolution');
       syncMidjourneyRangeLabels();
     } else if (taskModelId === 'gpt-image-2.5') {
       const selection = tuziSelectionForSize(task.size, task.quality);
@@ -4640,6 +4643,7 @@ function currentMidjourneyOptions() {
     aspectRatio:$('#imageMjAspect').value,
     version:$('#imageMjVersion').value,
     quality:$('#imageMjQuality').value,
+    resolution:$('#imageMjResolution')?.value === '2k' ? '2k' : '1k',
     stylize:Number($('#imageMjStylize').value),
     chaos:Number($('#imageMjChaos').value),
     weird:Number($('#imageMjWeird').value),

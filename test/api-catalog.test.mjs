@@ -72,6 +72,9 @@ test('image requests map OpenAI sizes and tiers', () => {
   assert.equal(mj.input.midjourneyOptions.raw, true);
   assert.throws(() => normalizeImageRequest(model('midjourney'), { prompt:'猫', n:5 }), error => error.apiParam === 'n');
   assert.equal(mj.input.midjourneyOptions.version, '9', 'Midjourney defaults to V9');
+  assert.equal(mj.input.midjourneyOptions.resolution, '1k', 'Midjourney defaults to standard resolution');
+  assert.equal(normalizeImageRequest(model('midjourney'), { prompt:'猫', resolution:'2K' }).input.midjourneyOptions.resolution, '2k');
+  assert.throws(() => normalizeImageRequest(model('midjourney'), { prompt:'猫', resolution:'4k' }), /resolution/);
   assert.equal(normalizeImageRequest(model('midjourney'), { prompt:'猫', version:'8.2' }).input.midjourneyOptions.version, '9', 'legacy versions are accepted and generated as V9');
   assert.throws(() => normalizeImageRequest(model('midjourney'), { prompt:'猫', version:'99' }), error => error.apiParam === 'version');
 });

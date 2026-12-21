@@ -22,7 +22,9 @@ test('canvas Midjourney request preserves advanced controls and batch size',()=>
   const draft={type:'image',modelId:'midjourney',prompt:'电影感海岸',aspect:'16:9',quality:'2',quantity:8,attachments:[],midjourney:{version:'8.2',stylize:250,chaos:8,weird:13,seed:'42',negativePrompt:'文字',imageWeight:1.5,raw:true,tile:false,draft:true}};
   const payload=canvasGenerationPayload(draft,config);
   assert.equal(payload.quantity,8);
-  assert.deepEqual(payload.midjourneyOptions,{...draft.midjourney,aspectRatio:'16:9',quality:'2'});
+  assert.deepEqual(payload.midjourneyOptions,{...draft.midjourney,resolution:'1k',aspectRatio:'16:9',quality:'2'});
+  draft.midjourney.resolution='2k';
+  assert.equal(canvasGenerationPayload(draft,config).midjourneyOptions.resolution,'2k','canvas HD choice reaches the request');
 });
 
 test('canvas video request follows the selected mode and checks its reference limit',()=>{

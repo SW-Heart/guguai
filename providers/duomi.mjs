@@ -60,7 +60,20 @@ export function createDuomiProvider({
     if (options.tile) flags.push('--tile');
     if (options.raw) flags.push('--raw');
     if (options.draft) flags.push('--draft');
+    if (options.resolution === '2k' && !/(^|\s)(?:--|[—–])hd(?=\s|$)/i.test(prompt)) flags.push('--hd');
     return [...refs.slice(0, 7), prompt, flags.join(' ')].filter(Boolean).join(' ').trim();
+  }
+
+  // Midjourney 结果除四宫格拼图外，还在 image_urls 里给出 4 张单图原图；
+  // 高清模式下只有单图是 2K，拼图仍是缩略尺寸，所以优先使用单图。
+  function midjourneyImageUrls(result) {
+    let value = result?.image_urls;
+    if (typeof value === 'string') { try { value = JSON.parse(value); } catch { return []; } }
+    if (!Array.isArray(value)) return [];
+    const urls = value.map(item => String((item && typeof item === 'object' ? item.url : item) || '').trim()).filter(url => {
+      try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
+    });
+    return urls.length === 4 ? urls : [];
   }
 
   async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, modelId = '' } = {}) {
@@ -113,7 +126,8 @@ export function createDuomiProvider({
       if (['succeeded', 'completed', 'success', 'done'].includes(status)) {
         const url = result.image_url || result.data?.images?.[0]?.url || result.data?.url || result.url;
         if (!url) throw Object.assign(new Error('图片任务已完成，但没有返回结果地址'), { provider: 'duomi', providerTaskId: taskId, upstreamTerminal: true });
-        return { provider: 'duomi', taskId, url };
+        const urls = midjourney ? midjourneyImageUrls(result) : [];
+        return { provider: 'duomi', taskId, url, ...(urls.length ? { urls } : {}) };
       }
       if (['error', 'failed', 'failure', 'cancelled', 'canceled', 'rejected', 'expired', '4'].includes(status)) {
         throw Object.assign(new Error(errorMessage(result.msg || result.message || result.error || result, '图片生成失败')), {
