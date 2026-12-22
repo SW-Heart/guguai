@@ -61,7 +61,7 @@ import { createAutodlProvider } from './providers/autodl.mjs';
 import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
-import { createImage4kService, supports4k } from './services/image-4k.mjs';
+import { createImage4kService, image4kJob, supports4k } from './services/image-4k.mjs';
 import { IMAGE_4K_CREDITS, IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from './public/features/generation/image-4k.js';
 import { createMediaRetentionService } from './services/media-retention.mjs';
 import { createOaiProvider } from './providers/oai.mjs';
@@ -2279,10 +2279,7 @@ async function completeGenerationResult(userId, task, result) {
   clearPollFailureState(task);
   if (isMidjourneyGridTask(task)) {
     task.midjourneyImageUrls = Array.isArray(result.urls) && result.urls.length === midjourneyOutputCount ? result.urls : [];
-    if (supports4k(task, result)) task.midjourney4kJob = {
-      taskId:task.providerTaskId,
-      route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId'].map(key => [key, task[key]])),
-    };
+    if (supports4k(task, result)) task.midjourney4kJob = image4kJob(task);
     task.archivePending = true;
     task.localReadyAt = '';
     task.localDeliveryDeadlineAt = now();

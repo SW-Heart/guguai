@@ -20,6 +20,35 @@ export function supports4k(task, result) {
     && !task.midjourneyOptions?.draft && !parseMidjourneyPrompt(task.prompt).switches.has('draft'));
 }
 
+/** What a later upscale needs to reach the job that drew the picture. */
+export function image4kJob(task) {
+  return {
+    taskId:task.providerTaskId,
+    route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId'].map(key => [key, task[key]])),
+  };
+}
+
+/**
+ * Offers 4K on pictures drawn before it existed. Every job is read back from
+ * its channel first, so no button appears on one that is no longer there.
+ * `groups` holds the lead record of each group; `outputs` lists its pictures.
+ */
+export async function backfillImage4k({ groups, outputs, readJob, mark }) {
+  const counts = { groups:0, unsupported:0, missing:0, pictures:0 };
+  for (const task of groups) {
+    if (task.imageRouteAdapter !== 'tuzi-image' || !task.imageRouteId || !task.providerTaskId || !supports4k(task, { upscalable:true })) { counts.unsupported += 1; continue; }
+    const result = await readJob(task).catch(() => null);
+    if (!result || result.pending) { counts.missing += 1; continue; }
+    if (!supports4k(task, result)) { counts.unsupported += 1; continue; }
+    counts.groups += 1;
+    for (const picture of outputs(task)) {
+      if (picture.status !== 'completed' || picture.userDeleted || picture.midjourney4kSource) continue;
+      if (mark(picture, { ...image4kJob(task), index:Number(picture.midjourneyOutputIndex) || 0 })) counts.pictures += 1;
+    }
+  }
+  return counts;
+}
+
 export function createImage4kService({
   findGeneration, saveGeneration, findAsset, enqueueGenerationJob, chargeGenerationMicro, walletOf,
   currentPricing, pricingSnapshot, creditsToMicro, modelPrice, discountedSnapshot, discountEntryFields, modelDiscountBp,
