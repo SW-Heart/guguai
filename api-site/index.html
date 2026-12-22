@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=16">
+  <link rel="stylesheet" href="/styles/console.css?v=17">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -113,10 +113,10 @@
   </header>
 
   <nav class="side-nav" id="side-navigation" aria-label="开放平台导航">
-      <div class="nav-group"><a data-route="/" href="/"><i data-icon="dashboard"></i><span>概览</span></a></div>
-      <div class="nav-group"><a data-route="/models" href="/models"><i data-icon="grid"></i><span>模型广场</span></a><a data-route="/docs" href="/docs"><i data-icon="book"></i><span>接口文档</span></a></div>
-      <div class="nav-group"><a data-route="/keys" href="/keys"><i data-icon="key"></i><span>API 密钥</span></a><a data-route="/tasks" href="/tasks"><i data-icon="tasks"></i><span>任务记录</span></a><a data-route="/usage" href="/usage"><i data-icon="chart"></i><span>用量统计</span></a><a data-route="/logs" href="/logs"><i data-icon="logs"></i><span>调用日志</span></a></div>
-      <div class="nav-group"><a data-route="/billing" href="/billing"><i data-icon="wallet"></i><span>充值</span></a></div>
+      <div class="nav-group"><a data-route="/" href="/" title="概览"><i data-icon="dashboard"></i><span>概览</span></a></div>
+      <div class="nav-group"><a data-route="/models" href="/models" title="模型广场"><i data-icon="grid"></i><span>模型广场</span></a><a data-route="/docs" href="/docs" title="接口文档"><i data-icon="book"></i><span>接口文档</span></a></div>
+      <div class="nav-group"><a data-route="/keys" href="/keys" title="API 密钥"><i data-icon="key"></i><span>API 密钥</span></a><a data-route="/tasks" href="/tasks" title="任务记录"><i data-icon="tasks"></i><span>任务记录</span></a><a data-route="/usage" href="/usage" title="用量统计"><i data-icon="chart"></i><span>用量统计</span></a><a data-route="/logs" href="/logs" title="调用日志"><i data-icon="logs"></i><span>调用日志</span></a></div>
+      <div class="nav-group"><a data-route="/billing" href="/billing" title="充值"><i data-icon="wallet"></i><span>充值</span></a></div>
   </nav>
   <div class="nav-scrim" data-action="close-menu" aria-hidden="true"></div>
 
@@ -180,12 +180,12 @@
       <div class="model-grid" id="modelGrid" aria-live="polite" aria-busy="true"></div>
     </section>
 
-    <section class="view docs-view" data-view="/docs" aria-labelledby="docs-title" hidden>
-      <nav class="docs-toc" aria-label="文档目录" id="docsToc"></nav>
-      <article class="docs-body" id="docsBody">
-        <h1 id="docs-title">接口文档</h1>
-        <p class="empty-state">正在读取最新模型参数…</p>
-      </article>
+    <section class="view docs-view" data-view="/docs" aria-label="接口文档" hidden>
+      <aside class="docs-side">
+        <button class="docs-search" type="button" data-docs-search><i data-icon="search"></i><span>搜索文档</span><kbd id="docsSearchKey">Ctrl K</kbd></button>
+        <nav class="docs-nav" id="docsNav" aria-label="文档目录"></nav>
+      </aside>
+      <article class="docs-page" id="docsPage"><p class="empty-state">正在读取最新模型参数…</p></article>
     </section>
 
 
@@ -438,6 +438,10 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script type="module" src="/js/app.js?v=23"></script>
+  <dialog class="docs-palette" id="docsPalette" aria-label="搜索文档">
+    <label class="palette-field"><i data-icon="search"></i><span class="visually-hidden">搜索文档</span><input type="search" id="docsQuery" placeholder="搜索模型、接口、参数或错误码" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="docsResults"></label>
+    <div class="palette-results" id="docsResults" role="listbox" aria-label="搜索结果"></div>
+  </dialog>
+  <script type="module" src="/js/app.js?v=24"></script>
 </body>
 </html>

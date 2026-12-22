@@ -121,9 +121,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=23'));
+  assert.ok(html.includes('/js/app.js?v=24'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=16'));
+  assert.ok(html.includes('/styles/console.css?v=17'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -146,13 +146,15 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '8');
+  assert.equal(keys.get('core.js'), '9');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '15');
-  assert.equal(keys.get('insights.js'), '10');
+  assert.equal(keys.get('docs.js'), '16');
+  assert.equal(keys.get('docs-view.js'), '1');
+  assert.equal(keys.get('docs-guides.js'), '1');
+  assert.equal(keys.get('insights.js'), '11');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
-  assert.equal(keys.get('notifications.js'), '6');
+  assert.equal(keys.get('notifications.js'), '7');
   await access(new URL('icons/models/suno.svg', site));
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
@@ -405,4 +407,33 @@ test('every model documents a response that matches its own sample request', asy
   }
   const mj = docs.sampleResponse(models.find(item => item.id === 'midjourney'));
   assert.equal(mj.data.length, 4);
+  assert.equal(docs.highlightCode('x = "<b>" # <i>'), 'x = <span class="tok-string">&quot;&lt;b&gt;&quot;</span> <span class="tok-comment"># &lt;i&gt;</span>', 'colored code stays escaped');
+
+  // The reference is split into pages: links of the old single page still lead somewhere.
+  const view = await import(pathToFileURL(path.join(dir, 'docs-view.js')).href);
+  const { guidePages } = await import(pathToFileURL(path.join(dir, 'docs-guides.js')).href);
+  const pages = guidePages(models);
+  assert.equal(view.legacyDocsPath('doc-seedance-2.5'), '/docs/models/seedance-2.5');
+  assert.equal(view.legacyDocsPath('unknown'), '');
+  for (const anchor of ['auth', 'request', 'encoding', 'endpoints', 'models-api', 'images', 'videos', 'music', 'music-audio', 'lyrics', 'references', 'tasks', 'list', 'download', 'errors', 'billing', 'limits']) {
+    const [id, section] = view.legacyDocsPath(anchor).replace('/docs/', '').split('#');
+    const page = pages.find(item => item.id === id);
+    assert.ok(page, anchor);
+    if (section) assert.match(page.html, new RegExp(`id="${section}"`), anchor);
+  }
+  for (const page of pages) {
+    assert.doesNotMatch(page.html, /undefined|\$\{|`/, page.id);
+    for (const [, hash] of view.guideHtml(page.html).matchAll(/href="#([\w-]+)"/g)) assert.ok(page.html.includes(`id="${hash}"`), `${page.id} #${hash}`);
+  }
+  assert.deepEqual(guidePages(models.filter(item => item.type !== 'music')).filter(page => ['music', 'lyrics'].includes(page.id)), []);
+
+  const named = [['Seedance 2.0', 'seedance-2.0'], ['GPT Image 2.6', 'gpt-image-2.6'], ['Seedance 2.6 Flash 特价', 'seedance-2.6-flash-value'], ['GPT-Image-2', 'gpt-image-2'], ['Suno v6.1 Wild', 'suno-v6.1-wild'], ['Minimax H3', 'minimax-h3-15s'], ['HappyWan', 'happywan']].map(([name, id]) => ({ name, id }));
+  assert.deepEqual(view.modelFamilies(named).map(family => [family.name, family.models.map(item => item.id)]), [
+    ['Seedance', ['seedance-2.6-flash-value', 'seedance-2.0']], ['GPT Image', ['gpt-image-2.6', 'gpt-image-2']], ['Suno', ['suno-v6.1-wild']], ['Minimax', ['minimax-h3-15s']], ['HappyWan', ['happywan']],
+  ]);
+  const clips = [{ id:'kling-9', name:'Kling 9', type:'video', modes:[{ mode:'first_last', references:{ image:2 } }], pricing:[{ quality:'4K', unit:'second' }] }, { id:'wan-9', name:'Wan 9', type:'video', modes:[{ mode:'text', references:{} }], pricing:[{ quality:'720p', unit:'request' }] }];
+  const ids = options => view.filterModels(clips, options).map(item => item.id);
+  assert.deepEqual([ids({ query:'可灵' }), ids({ features:['frames', '4k'] }), ids({ features:['fixed'] }), ids({ type:'image' })], [['kling-9'], ['kling-9'], ['wan-9'], []]);
+  const index = [{ group:'参数与代码', title:'seconds', note:'', path:'/a', text:'seconds' }, { group:'文档', title:'视频生成', note:'', path:'/b', text:'视频生成 seconds' }];
+  assert.deepEqual(view.searchDocs(index, 'SECONDS').map(item => item.path), ['/b', '/a']);
 });

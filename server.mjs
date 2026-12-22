@@ -3414,7 +3414,8 @@ async function serveApiSite(req, res, url) {
   const pathname = url.pathname.replace(/(.)\/+$/, '$1');
   // Page routes have no file extension; the platform's router decides what
   // they show, including its own "page not found" view.
-  const file = /\.[a-z0-9]+$/i.test(pathname) ? pathname : '/index.html';
+  // Model ids contain dots (/docs/models/seedance-2.5), so docs pages are never files.
+  const file = /\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith('/docs/') ? pathname : '/index.html';
   return await serveStatic(res, file, req, { publicDir:apiSiteDir, appOnly:false, sendJson });
 }
 function isApiSiteRequest(req) {

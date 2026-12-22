@@ -183,7 +183,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.match(clientDownload.headers.get('location'), /\.exe$/);
   // The platform is its own front end: website pages and files never show
   // up on the API host, and platform files never show up on the website.
-  for (const pathname of ['/tasks', '/usage', '/pricing', '/help']) {
+  for (const pathname of ['/tasks', '/usage', '/pricing', '/help', '/docs/errors', '/docs/models/seedance-2.5']) {
     const view = await call('GET', pathname);
     assert.equal(view.status, 200, pathname);
     assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);

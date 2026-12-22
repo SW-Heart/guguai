@@ -1,17 +1,18 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=8';
-import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=15';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=9';
+import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=16';
+import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=1';
 import { hydrateIcons, icon } from './icons.js?v=2';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=10';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=11';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=6';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=7';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
   '/':{ title:'概览', render:() => renderOverview() },
   '/models':{ title:'模型广场', render:() => renderModels() },
-  '/docs':{ title:'接口文档', render:() => renderDocs() },
+  '/docs':{ title:'接口文档', render:() => renderDocs(currentPath(), { redirect:path => { history.replaceState({}, '', path); route(); } }) },
   '/keys':{ title:'API 密钥', render:() => loadKeys() },
   '/tasks':{ title:'任务记录', render:() => loadTasks({ reset:true }) },
   '/usage':{ title:'用量统计', render:() => renderUsage() },
@@ -124,7 +125,7 @@ function navigate(path) {
 
 function route() {
   if (!state.user) { showGuest(); return; }
-  const path = currentPath();
+  const path = currentPath().startsWith('/docs/') ? '/docs' : currentPath();
   const view = VIEWS[path];
   const shown = view ? path : 'not-found';
   $$('.view').forEach(element => { element.hidden = element.dataset.view !== shown; });
@@ -139,6 +140,7 @@ function route() {
   closeAccountMenu();
   closeClientMenu();
   if (path !== '/tasks') stopTaskPolling();
+  $('#appShell').classList.toggle('is-docs', path === '/docs');
   view?.render();
   noticePageChanged();
 }
@@ -277,7 +279,7 @@ function openModelDialog(modelId) {
     </section>
     <footer class="model-dialog-foot">
       <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
-      <a class="secondary-button compact" href="/docs#doc-${escapeHtml(model.id)}" data-route="/docs#doc-${escapeHtml(model.id)}">${icon('book')}全部参数说明</a>
+      <a class="secondary-button compact" href="/docs/models/${escapeHtml(model.id)}" data-route="/docs/models/${escapeHtml(model.id)}">${icon('book')}全部参数说明</a>
     </footer>`;
   mountSampleWidget('model', model);
   dialog.showModal();
@@ -757,6 +759,9 @@ document.addEventListener('click', event => {
   }
   const copy = event.target.closest('[data-copy]');
   if (copy) { event.preventDefault(); event.stopPropagation(); copyText(copy.dataset.copy); return; }
+  const copyCode = event.target.closest('[data-copy-code]');
+  if (copyCode) copyText(copyCode.parentElement.querySelector('.code-block').textContent);
+  if (event.target.closest('[data-docs-search]')) openDocsSearch();
   const copyTarget = event.target.closest('[data-copy-target]');
   if (copyTarget) { copyText($(`#${copyTarget.dataset.copyTarget}`).textContent); return; }
   const copySample = event.target.closest('[data-copy-sample]');
@@ -874,5 +879,6 @@ hydrateIcons();
 initClientDownload();
 enhanceSelects();
 initNotices();
+initDocs({ navigate });
 showScreen('boot');
 loadSession().then(() => (state.user ? showApp() : showGuest()));

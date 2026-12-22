@@ -126,11 +126,11 @@ export function numberRangesText(values) {
 const codes = values => values.map(value => `<code>${escapeHtml(value)}</code>`).join(' ');
 const isInteger = value => /^\d+$/.test(String(value));
 
-function valuesText(param, model) {
-  if (param.name === 'size' && model.type === 'video') return '见下方 size 对照表';
+export function valuesText(param, model) {
+  if (param.name === 'size' && model.type === 'video') return '见 <a href="#sizes">size 对照表</a>';
   if (param.name === 'size' && model.size_table?.length) {
     const words = param.values.filter(value => !/^\d+x\d+$/.test(value) && !model.size_table.some(row => row.aspect_ratio === value));
-    return `${codes([...words, ...model.size_table.map(row => row.aspect_ratio)])}<br><span class="muted">或下方尺寸表中的任一尺寸</span>`;
+    return `${codes([...words, ...model.size_table.map(row => row.aspect_ratio)])}<br><span class="muted">或 <a href="#sizes">尺寸表</a> 中的任一尺寸</span>`;
   }
   if (param.values?.length) {
     if (param.values.length > 3 && param.values.every(isInteger)) return `${escapeHtml(numberRangesText(param.values))} 的整数`;
@@ -146,7 +146,7 @@ function imageSizeTableHtml(model) {
   const rows = model.size_table || [];
   if (!rows.length) return '';
   const tiers = [...new Set(rows.flatMap(row => Object.keys(row.sizes)))];
-  return `<h4>画幅与尺寸</h4><p class="muted">size 传画幅比例时，按 quality 取下表对应列的尺寸；也可以直接传表中的尺寸，此时 quality 可以不传，传了须与尺寸所在列一致。${escapeHtml(model.size_note || '')}</p><div class="table-wrap"><table class="data-table spec-table size-table"><thead><tr><th scope="col">画幅</th>${
+  return `<p class="muted">size 传画幅比例时，按 quality 取下表对应列的尺寸；也可以直接传表中的尺寸，此时 quality 可以不传，传了须与尺寸所在列一致。${escapeHtml(model.size_note || '')}</p><div class="table-wrap"><table class="data-table spec-table size-table"><thead><tr><th scope="col">画幅</th>${
     tiers.map(tier => `<th scope="col">quality: <code>${escapeHtml(tier)}</code></th>`).join('')
   }</tr></thead><tbody>${
     rows.map(row => `<tr><td><code>${escapeHtml(row.aspect_ratio)}</code></td>${tiers.map(tier => `<td>${row.sizes[tier] ? `<code>${escapeHtml(row.sizes[tier])}</code>` : '—'}</td>`).join('')}</tr>`).join('')
@@ -167,7 +167,7 @@ function videoSizeTableHtml(model) {
   const ratios = [...new Set(sizes.map(item => item.aspect_ratio))];
   const resolutions = [...new Set(sizes.map(item => item.resolution))];
   const find = (ratio, resolution) => sizes.find(item => item.aspect_ratio === ratio && item.resolution === resolution)?.size;
-  return `<h4>size 对照表</h4><p class="muted">size 是画幅和清晰度的组合写法（兼容 OpenAI 格式），模型按对应的画幅和清晰度生成，输出视频的实际像素以生成结果为准。也可以不传 size，改传 aspect_ratio 和 resolution；都不传时优先 16:9、720p。</p><div class="table-wrap"><table class="data-table spec-table size-table"><thead><tr><th scope="col">画幅</th>${
+  return `<p class="muted">size 是画幅和清晰度的组合写法（兼容 OpenAI 格式），模型按对应的画幅和清晰度生成，输出视频的实际像素以生成结果为准。也可以不传 size，改传 aspect_ratio 和 resolution；都不传时优先 16:9、720p。</p><div class="table-wrap"><table class="data-table spec-table size-table"><thead><tr><th scope="col">画幅</th>${
     resolutions.map(resolution => `<th scope="col">${escapeHtml(resolution)}</th>`).join('')
   }</tr></thead><tbody>${
     ratios.map(ratio => `<tr><td><code>${escapeHtml(ratio)}</code></td>${resolutions.map(resolution => { const size = find(ratio, resolution); return `<td>${size ? `<code>${escapeHtml(size)}</code>` : '—'}</td>`; }).join('')}</tr>`).join('')
@@ -187,25 +187,27 @@ function billingText(model, row) {
   return '每张单独计费，n 张即 n 倍';
 }
 
-export function modelSpecHtml(model) {
-  const params = `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">参数</th><th scope="col">类型</th><th scope="col">必填</th><th scope="col">默认值</th><th scope="col">可选值</th><th scope="col">说明</th></tr></thead><tbody>${
-    model.parameters.map(param => `<tr><td><code>${escapeHtml(param.name)}</code></td><td>${escapeHtml(param.type)}</td><td>${param.required ? '是' : '否'}</td><td>${param.default === undefined ? '—' : `<code>${escapeHtml(param.default)}</code>`}</td><td class="values-cell">${valuesText(param, model)}</td><td>${escapeHtml(param.description)}${param.endpoints ? `<br><span class="muted">仅用于 ${param.endpoints.map(escapeHtml).join('、')}</span>` : ''}</td></tr>`).join('')
-  }</tbody></table></div>`;
-  const musicModes = model.type === 'music' && model.modes?.length ? `<h4>创作方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">写法</th><th scope="col">说明</th></tr></thead><tbody>${
+/** Everything about one model besides its parameter list, as titled page sections. */
+export function modelSpecSections(model) {
+  const musicModes = model.type === 'music' && model.modes?.length ? `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">写法</th><th scope="col">说明</th></tr></thead><tbody>${
     model.modes.map(mode => `<tr><td><code>${escapeHtml(mode.action ? `action: ${mode.action}` : `mode: ${mode.mode}`)}</code> ${escapeHtml(mode.label)}</td><td>${escapeHtml(mode.description || '')}</td></tr>`).join('')
   }</tbody></table></div>` : '';
-  const modes = model.type === 'video' ? `<h4>生成方式</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">时长（秒，整数）</th><th scope="col">画幅</th><th scope="col">清晰度</th><th scope="col">参考素材上限</th></tr></thead><tbody>${
+  const modes = model.type === 'video' ? `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">mode</th><th scope="col">时长（秒，整数）</th><th scope="col">画幅</th><th scope="col">清晰度</th><th scope="col">参考素材上限</th></tr></thead><tbody>${
     model.modes.map(mode => {
       const refs = mode.mode === 'text' ? '不需要' : [
         ['图片', mode.references.image], ['视频', mode.references.video], ['音频', mode.references.audio],
       ].filter(([, count]) => count > 0).map(([label, count]) => `${label} ${count}`).join(' · ') + `<br><span class="muted">合计最多 ${mode.references.total}，至少 ${mode.references.min}</span>`;
       return `<tr><td><code>${escapeHtml(mode.mode)}</code> ${escapeHtml(mode.label)}</td><td>${videoSecondsHtml(mode)}</td><td>${mode.aspect_ratios.map(escapeHtml).join('、')}</td><td>${mode.resolutions.map(escapeHtml).join('、')}</td><td>${refs}</td></tr>`;
     }).join('')
-  }</tbody></table></div>${videoSizeTableHtml(model)}` : '';
-  const pricing = model.pricing?.length ? `<h4>价格</h4><div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">规格</th><th scope="col" class="num">积分</th><th scope="col" class="num">人民币</th><th scope="col">计费方式</th></tr></thead><tbody>${
+  }</tbody></table></div>` : '';
+  const pricing = model.pricing?.length ? `<div class="table-wrap"><table class="data-table spec-table"><thead><tr><th scope="col">规格</th><th scope="col" class="num">积分</th><th scope="col" class="num">人民币</th><th scope="col">计费方式</th></tr></thead><tbody>${
     model.pricing.map(row => `<tr><td>${escapeHtml(tierLabel(row.quality))}</td><td class="num">${formatNumber(row.credits, 4)} / ${priceUnit(model, row)}</td><td class="num">¥${formatNumber(row.yuan, 4)} / ${priceUnit(model, row)}</td><td>${escapeHtml(billingText(model, row))}</td></tr>`).join('')
   }</tbody></table></div>` : '';
-  return `${model.description ? `<p>${escapeHtml(model.description)}</p>` : ''}<p class="muted">接口：${model.endpoints.map(path => `<code>POST ${escapeHtml(path)}</code>`).join(' ')}</p><h4>参数</h4>${params}${imageSizeTableHtml(model)}${modes}${musicModes}${pricing}`;
+  return [
+    { id:'modes', title:model.type === 'music' ? '创作方式' : '生成方式', html:modes || musicModes },
+    { id:'sizes', title:model.type === 'video' ? 'size 对照表' : '画幅与尺寸', html:model.type === 'video' ? videoSizeTableHtml(model) : imageSizeTableHtml(model) },
+    { id:'pricing', title:'价格', html:pricing },
+  ].filter(section => section.html);
 }
 
 // ---------------------------------------------------------------- model cards
@@ -251,7 +253,8 @@ export function modelFacts(model) {
   }
   const param = name => model.parameters?.find(item => item.name === name);
   const ratios = (param('size')?.values || []).filter(value => /^\d+:\d+$/.test(value));
-  const qualities = param('quality')?.values || [];
+  // Midjourney's quality is drawing effort; its output size is resolution.
+  const qualities = (param('resolution') || param('quality'))?.values || [];
   const count = param('n');
   return [
     { icon:'ratio', label:'画幅', value:ratios.length ? `${ratios.length} 种画幅` : '' },
