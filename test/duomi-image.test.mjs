@@ -210,7 +210,7 @@ test('Nano Banana 3 submits the gemini-nano-banana-3 model at every resolution u
 test('Midjourney drops user style references and hand-written versions, then submits V9', async () => {
   const provider = isolatedDuomi(async (url, options) => {
     assert.equal(url, 'https://duomi.example/api/midjourney/imagine/fast');
-    assert.equal(JSON.parse(options.body).prompt, 'neon rooftop --profile sdn4668 --s 200 --ar 16:9 --v 9');
+    assert.equal(JSON.parse(options.body).prompt, 'neon rooftop --ar 16:9 --s 200 --profile sdn4668 --v 9');
     return { code:200, data:{ task_id:'mj-task' } };
   });
   const task = {

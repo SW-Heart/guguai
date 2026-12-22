@@ -1,64 +1,118 @@
-// Midjourney 提示词组装，Duomi 与 TTAPI 线路共用，保证两条线路出图参数一致。
+import { midjourneyModel } from '../lib/midjourney-models.mjs';
 
-// 提交前从用户提示词里去掉三类参数（连同其后的值，直到下一个参数为止）：
-// --sref / --sw：风格参考与强度，取出后和表单里的设置合并，由系统追加；
-// --v / --version：版本由所选模型决定，由系统追加，避免与用户手写版本冲突。
-// 兼容输入法把 -- 变成破折号。
-const UNSUPPORTED_MIDJOURNEY_PARAMS = /(^|\s)(?:--|[—–])(?:sref|sw|v|version)(?=\s|$)(?:\s+(?!(?:--|[—–])[a-z])\S+)*/gi;
-// --hd 决定价格，只能由清晰度选项开启；速度参数由线路决定。这些参数不带值，只去掉自身。
-const OPTION_ONLY_MIDJOURNEY_PARAMS = /(^|\s)(?:--|[—–])(?:hd|fast|relax|turbo)(?=\s|$)/gi;
-export function stripUnsupportedMidjourneyParams(prompt) {
-  return String(prompt || '').replace(UNSUPPORTED_MIDJOURNEY_PARAMS, '$1').replace(OPTION_ONLY_MIDJOURNEY_PARAMS, '$1');
-}
-
-const STYLE_REFERENCE_PARAM = /(?:^|\s)(?:--|[—–])sref(?=\s|$)((?:\s+(?!(?:--|[—–])[a-z])\S+)*)/gi;
-const STYLE_WEIGHT_PARAM = /(?:^|\s)(?:--|[—–])sw\s+(\d{1,4})(?=\s|$)/i;
+// Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
+// 用户可以把参数手写在描述里：能用的和表单设置合并成一份，当前模型用不了
+// 或由系统决定的去掉，不认识的原样提交。兼容输入法把 -- 变成破折号。
+const PARAM = /(?:^|\s)(?:--|[—–])([a-z]+)(?=\s|$)/gi;
+const NUMBER = /^\d+(?:\.\d+)?$/;
+const URL_VALUE = /^https?:\/\/\S+$/i;
 const STYLE_VALUE = /^(?:https?:\/\/\S+|\d{1,20}(?:::\d+(?:\.\d+)?)?|random)$/i;
+const PROFILE_VALUE = /^[a-z0-9]{4,40}(?:::\d+(?:\.\d+)?)?$/i;
 
-/** Style codes and image links written into the description with --sref. */
-function promptStyleValues(prompt) {
-  return [...String(prompt || '').matchAll(STYLE_REFERENCE_PARAM)].flatMap(match => match[1].split(/\s+/))
-    .map(value => value.replace(/[,，。;；]+$/, '')).filter(value => STYLE_VALUE.test(value));
+const ALIASES = { aspect:'ar', stylize:'s', chaos:'c', quality:'q', weird:'w', p:'profile', version:'v', r:'repeat' };
+// 有对应设置项的数值参数：default 是设置项的默认值，手写的值只在设置项保持默认时生效。
+const NUMERIC = {
+  c:{ option:'chaos', default:0, max:100 },
+  q:{ option:'quality', default:1, max:4 },
+  s:{ option:'stylize', default:100, max:1000 },
+  w:{ option:'weird', default:0, max:3000 },
+  seed:{ option:'seed', default:'', max:4_294_967_295 },
+  iw:{ option:'imageWeight', default:1, max:3 },
+  sw:{ option:'styleWeight', default:100, max:1000 },
+  exp:{ option:'exp', default:0, max:100 },
+};
+// 一律去掉的参数，以及它后面属于它的值。画幅、版本、清晰度和速度由选项或线路
+// 决定（--hd 影响价格，--repeat 会多画几组）；其余在 V8.2、V9、Niji 8 上都会被拒绝。
+const DROPPED = {
+  ar:/^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/, v:NUMBER, niji:NUMBER, repeat:NUMBER, hd:null, fast:null, relax:null, turbo:null,
+  oref:URL_VALUE, ow:NUMBER, cref:URL_VALUE, cw:NUMBER, stop:NUMBER,
+  video:null, motion:/^(?:low|high)$/i, loop:null, end:URL_VALUE, bs:NUMBER,
+  stealth:null, public:null,
+};
+const SWITCHES = new Set(['tile', 'raw', 'draft']);
+
+/** Splits a description into its text and the Midjourney parameters typed into it. */
+export function parseMidjourneyPrompt(value) {
+  const source = String(value || '');
+  const matches = [...source.matchAll(PARAM)];
+  const words = [source.slice(0, matches[0]?.index ?? source.length)];
+  const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], negative:[], other:[] };
+  matches.forEach((match, index) => {
+    const name = ALIASES[match[1].toLowerCase()] || match[1].toLowerCase();
+    const values = source.slice(match.index + match[0].length, matches[index + 1]?.index ?? source.length).split(/\s+/).filter(Boolean);
+    const take = (pattern, limit = Infinity) => {
+      const taken = [];
+      while (taken.length < limit && pattern.test(String(values[0] || '').replace(/[,，。;；]+$/, ''))) taken.push(values.shift().replace(/[,，。;；]+$/, ''));
+      return taken;
+    };
+    if (NUMERIC[name]) {
+      const [number] = take(NUMBER, 1);
+      if (number !== undefined && Number(number) <= NUMERIC[name].max) typed.numbers[name] = Number(number);
+    } else if (Object.hasOwn(DROPPED, name)) { if (DROPPED[name]) take(DROPPED[name], URL_VALUE === DROPPED[name] ? Infinity : 1); }
+    else if (SWITCHES.has(name)) typed.switches.add(name);
+    else if (name === 'style') { if (/^raw$/i.test(take(/^[a-z]+$/i, 1)[0] || '')) typed.switches.add('raw'); }
+    else if (name === 'sref') typed.styles.push(...take(STYLE_VALUE));
+    // A bare --profile would apply the channel account's own style.
+    else if (name === 'profile') typed.profiles.push(...take(PROFILE_VALUE));
+    else if (name === 'no') typed.negative.push(values.splice(0).join(' '));
+    else typed.other.push([`--${name}`, ...values.splice(0)].join(' '));
+    // Words after a parameter's own values still describe the picture.
+    words.push(values.join(' '));
+  });
+  // None of the versions we offer accepts weighted parts (a::2 b::1).
+  return { ...typed, text:words.join(' ').replace(/::(?:-?\d+(?:\.\d+)?)?/g, ' ').replace(/\s+/g, ' ').trim() };
 }
 
 /** Whether the job asks for a style reference: an image, a code, or --sref in the description. */
 export function hasStyleReference(task) {
   const options = task?.midjourneyOptions || {};
-  return Number(options.styleReferenceCount) > 0 || Boolean(options.styleCodes) || promptStyleValues(task?.prompt).length > 0;
+  return Number(options.styleReferenceCount) > 0 || Boolean(options.styleCodes) || parseMidjourneyPrompt(task?.prompt).styles.length > 0;
 }
 
-// Style images are the last styleReferenceCount references of the job.
-function styleReferenceFlags(task, styleRefs) {
-  const options = task.midjourneyOptions || {};
-  const values = [...new Set([...styleRefs, ...String(options.styleCodes || '').split(/\s+/).filter(Boolean), ...promptStyleValues(task.prompt)])];
-  if (!values.length) return [];
-  const weight = Number(options.styleWeight ?? 100) !== 100 ? options.styleWeight : String(task.prompt || '').match(STYLE_WEIGHT_PARAM)?.[1];
-  return [`--sref ${values.join(' ')}`, ...(weight !== undefined && Number(weight) <= 1000 ? [`--sw ${Number(weight)}`] : [])];
-}
+const list = value => String(value || '').split(/\s+/).filter(Boolean);
 
 /** Reference links first, then the description, then the option flags.
- * Channels that cannot take a style reference draw the picture without it. */
+ * Style images are the last styleReferenceCount references of the job;
+ * channels that cannot take a style reference draw the picture without it. */
 export function midjourneyPrompt(task, allRefs, { styleReferences = false } = {}) {
   const options = task.midjourneyOptions || {};
+  const model = midjourneyModel(task.modelId);
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
-  const refs = allRefs.slice(0, styleStart);
+  const refs = allRefs.slice(0, styleStart).slice(0, 7);
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
   // staged image URLs at the beginning of the prompt instead.
-  const prompt = stripUnsupportedMidjourneyParams(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' ')).replace(/\s+/g, ' ').trim();
-  const flags = [];
+  const typed = parseMidjourneyPrompt(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' '));
+  const flags = [...typed.other];
+  const number = name => {
+    const { option, default:fallback } = NUMERIC[name];
+    const chosen = options[option];
+    const atDefault = chosen === undefined || chosen === '' || Number(chosen) === fallback;
+    return atDefault && typed.numbers[name] !== undefined ? typed.numbers[name] : chosen;
+  };
+  const add = name => { const value = number(name); if (value !== undefined && value !== '') flags.push(`--${name} ${value}`); };
   if (options.aspectRatio) flags.push(`--ar ${options.aspectRatio}`);
-  if (options.chaos !== undefined && options.chaos !== '') flags.push(`--c ${options.chaos}`);
-  if (options.quality !== undefined && options.quality !== '') flags.push(`--q ${options.quality}`);
-  if (options.stylize !== undefined && options.stylize !== '') flags.push(`--s ${options.stylize}`);
-  if (options.weird !== undefined && options.weird !== '') flags.push(`--w ${options.weird}`);
-  if (options.seed !== undefined && options.seed !== '') flags.push(`--seed ${options.seed}`);
-  if (options.negativePrompt) flags.push(`--no ${String(options.negativePrompt).trim()}`);
-  if (refs.length && options.imageWeight !== undefined && options.imageWeight !== '') flags.push(`--iw ${options.imageWeight}`);
-  if (styleReferences) flags.push(...styleReferenceFlags(task, allRefs.slice(styleStart)));
-  if (options.version) flags.push(`--v ${options.version}`);
-  if (options.tile) flags.push('--tile');
-  if (options.raw) flags.push('--raw');
-  if (options.draft) flags.push('--draft');
+  add('c');
+  if (model?.quality !== false) add('q');
+  add('s');
+  add('w');
+  add('seed');
+  if (model?.exp !== false && Number(number('exp')) > 0) add('exp');
+  const negative = [...typed.negative, String(options.negativePrompt || '').trim()].filter(Boolean).join(', ');
+  if (negative) flags.push(`--no ${negative}`);
+  if (refs.length) add('iw');
+  const profiles = [...new Set([...list(options.profileCodes), ...typed.profiles])];
+  if (profiles.length) flags.push(`--profile ${profiles.join(' ')}`);
+  const styles = styleReferences ? [...new Set([...allRefs.slice(styleStart), ...list(options.styleCodes), ...typed.styles])] : [];
+  if (styles.length) {
+    flags.push(`--sref ${styles.join(' ')}`);
+    const weight = number('sw');
+    if (weight !== undefined && weight !== '' && Number(weight) !== NUMERIC.sw.default) add('sw');
+  }
+  if (options.version) flags.push(/^niji /.test(options.version) ? `--${options.version}` : `--v ${options.version}`);
+  if (options.tile || typed.switches.has('tile')) flags.push('--tile');
+  if (options.raw || typed.switches.has('raw')) flags.push('--raw');
+  // Drafts only come in the standard size.
+  if (options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
   if (options.resolution === '2k') flags.push('--hd');
-  return [...refs.slice(0, 7), prompt, flags.join(' ')].filter(Boolean).join(' ').trim();
+  return [...refs, typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
 }

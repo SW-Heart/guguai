@@ -28,7 +28,7 @@ const tired = task => ({ ...task, generationAttempts:[1, 2].map(attempt => ({ at
 const job = (resolution = '1k') => ({ id:'t', type:'image', modelId:'midjourney', midjourneyOptions:{ resolution }, createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('midjourney')) });
 
 test('every Midjourney version keeps at least a 20% margin on its dearest channel', () => {
-  const costYuan = { midjourney:{ '1k':0.5, '2k':0.503 }, 'midjourney-v8.2':{ '1k':0.202, '2k':0.202 } };
+  const costYuan = { midjourney:{ '1k':0.5, '2k':0.503 }, 'midjourney-v8.2':{ '1k':0.202, '2k':0.202 }, 'midjourney-niji-8':{ '1k':0.051, '2k':0.051 } };
   for (const model of Object.values(MIDJOURNEY_MODELS)) for (const { resolution, credits } of model.prices) {
     const sale = credits / 10;
     assert.ok((sale - costYuan[model.id][resolution]) / sale >= 0.2, `${model.id} ${resolution}`);
@@ -38,6 +38,7 @@ test('every Midjourney version keeps at least a 20% margin on its dearest channe
 test('V9 starts on Tuzi, with TTAPI and then Duomi as backups', () => {
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi');
   assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi');
+  assert.equal(selectImageRoute('midjourney-niji-8').provider, 'tuzi');
 });
 
 const fail = (task, error) => {

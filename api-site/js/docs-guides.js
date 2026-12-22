@@ -73,12 +73,12 @@ Invoke-RestMethod @request`)}
       <tr><td><code>prompt</code></td><td>必填，画面描述，最多 5000 个字符</td></tr>
       <tr><td><code>n</code></td><td>生成张数，默认 1，最多 10，每张单独计费；Midjourney 只能为 4 或 8，默认 4，每 4 张为一组计费</td></tr>
       <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型文档</a></td></tr>
-      <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 没有这个参数，两个版本的清晰度都用 <code>resolution</code> 设置</td></tr>
+      <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 和 Niji 8 没有这个参数，清晰度都用 <code>resolution</code> 设置</td></tr>
       <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
       <tr><td><code>style_reference</code> · <code>style_weight</code></td><td>风格参考与强度，仅 Midjourney 可用，见 <a href="#style-reference">风格参考</a></td></tr>
     </tbody></table></div>
     <h2 id="style-reference">风格参考</h2>
-    <p>Midjourney V9 和 V8.2 支持用 <code>style_reference</code> 指定画风，对应 Midjourney 的 <code>--sref</code>。它只影响色彩、笔触和氛围，不会照搬图中的内容；两个图片接口都可以使用。</p>
+    <p>Midjourney V9、V8.2 和 Niji 8 支持用 <code>style_reference</code> 指定画风，对应 Midjourney 的 <code>--sref</code>。它只影响色彩、笔触和氛围，不会照搬图中的内容；两个图片接口都可以使用。</p>
     <ul>
       <li>风格图：https 图片链接、data URL 或上传的文件，最多 4 张，不占用 <code>image</code> 的 7 张名额。</li>
       <li>风格编号：如 <code>"2213253170"</code>，最多 4 个，可以和风格图放在同一个数组里。</li>
@@ -379,6 +379,7 @@ else:
     <p>任务创建成功后在生成过程中失败的，不会以 HTTP 错误返回，而是任务 <code>status</code> 变为 <code>failed</code>，<code>error</code> 中给出原因，常见的有：</p>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">error.code</th><th scope="col">说明</th><th scope="col">建议</th></tr></thead><tbody>
       <tr><td><code>CONTENT_REJECTED</code></td><td>画面描述或参考素材未通过内容安全检查</td><td>修改描述或更换素材后重试</td></tr>
+      <tr><td><code>UNSUPPORTED_PARAMETER</code></td><td>描述中手写的参数或个人风格编号不适用于当前模型</td><td>修改或删除后重试</td></tr>
       <tr><td><code>PORTRAIT_RESTRICTED</code></td><td>该模型不接受这张真人参考图</td><td>更换素材或模型</td></tr>
       <tr><td><code>INVALID_REFERENCE</code> · <code>REFERENCE_UNAVAILABLE</code></td><td>参考素材格式不支持或无法读取</td><td>检查链接是否仍有效、格式和大小是否符合要求</td></tr>
       <tr><td><code>PROMPT_TOO_LONG</code></td><td>画面描述超出模型限制</td><td>缩短描述后重试</td></tr>

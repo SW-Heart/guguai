@@ -1,11 +1,11 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
 import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=4';
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=24';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=25';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit, styleCodesFromText } from './state/midjourney.js?v=2';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText } from './state/midjourney.js?v=3';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -2326,8 +2326,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=224');
-const importDramaStudio = () => import('./drama-studio.js?v=359');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=225');
+const importDramaStudio = () => import('./drama-studio.js?v=360');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3328,13 +3328,16 @@ function generationParameterRows(task) {
     if (isMidjourneyModel(task.modelId)) {
       const options = task.midjourneyOptions || {};
       rows.push(detailRow('画面比例', options.aspectRatio || task.size || '—'));
-      rows.push(detailRow('版本', options.version ? `V${options.version}` : '—'));
+      rows.push(detailRow('版本', options.version ? (/^niji/.test(options.version) ? options.version.replace('niji', 'Niji') : `V${options.version}`) : '—'));
       rows.push(detailRow('清晰度', options.resolution === '2k' ? '高清 2K' : '标准 1K'));
       if (options.quality) rows.push(detailRow('质量', options.quality));
       rows.push(detailRow('风格化 / 混乱度', `${options.stylize ?? 100} / ${options.chaos ?? 0}`));
       const styleText = [options.styleReferenceCount ? `${options.styleReferenceCount} 张图片` : '', options.styleCodes ? `编号 ${options.styleCodes}` : ''].filter(Boolean).join('、');
       if (styleText) rows.push(detailRow('风格参考', `${styleText} · 强度 ${options.styleWeight ?? 100}`));
       if (task.styleReferenceSkipped) rows.push(detailRow('风格效果', '本次未能应用风格参考，可重新生成'));
+      if (options.profileCodes) rows.push(detailRow('个人风格', options.profileCodes));
+      if (options.exp) rows.push(detailRow('实验美感', options.exp));
+      if (options.draft) rows.push(detailRow('草稿模式', '已开启'));
       if (options.negativePrompt) rows.push(detailRow('排除内容', options.negativePrompt));
     } else if (task.modelId === 'gpt-image-2.5') {
       const selection = tuziSelectionForSize(task.size, task.quality);
@@ -3505,6 +3508,8 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       if (options.imageWeight !== undefined) $('#imageMjImageWeight').value = options.imageWeight;
       $('#imageMjStyleCodes').value = options.styleCodes || '';
       $('#imageMjStyleWeight').value = options.styleWeight ?? 100;
+      $('#imageMjProfile').value = options.profileCodes || '';
+      $('#imageMjExp').value = options.exp || 0;
       $('#imageMjNegative').value = options.negativePrompt || '';
       $('#imageMjRaw').checked = Boolean(options.raw); $('#imageMjTile').checked = Boolean(options.tile); $('#imageMjDraft').checked = Boolean(options.draft);
       syncRatioGridSelection($('.ratio-grid[data-select="imageMjAspect"]'), $('#imageMjAspect').value);
@@ -4651,9 +4656,10 @@ function syncImageModelParameters() {
   $('#imageMidjourneyOptions')?.classList.toggle('hidden', !isMidjourney);
   $('#imageStyleField')?.classList.toggle('hidden', !isMidjourney);
   if (isMidjourney) {
-    const { qualityAndDraft } = midjourneyModel(modelId);
-    $('#imageMidjourneyOptions .mj-quality-field')?.classList.toggle('hidden', !qualityAndDraft);
-    $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', !qualityAndDraft);
+    const { quality, draft, exp } = midjourneyModel(modelId);
+    $('#imageMidjourneyOptions .mj-quality-field')?.classList.toggle('hidden', !quality);
+    $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', !draft);
+    $('#imageMjExp')?.closest?.('label')?.classList.toggle('hidden', !exp);
   }
   if (isTuzi) syncTuziImageParameters();
   syncImageQuantityControl();
@@ -4682,6 +4688,8 @@ function currentMidjourneyOptions() {
     styleCodes:styleCodesFromText($('#imageMjStyleCodes').value),
     styleWeight:styleWeightValue(),
     styleReferenceCount:state.refs.style.length,
+    profileCodes:profileCodesFromText($('#imageMjProfile').value),
+    exp:midjourneyModel($('#imageModel').value).exp ? Math.max(0, Math.min(100, Math.round(Number($('#imageMjExp').value)) || 0)) : 0,
   };
 }
 function syncMidjourneyRangeLabels() {
@@ -5273,6 +5281,8 @@ $('#imageForm').onsubmit = async event => {
   const tuziQuality = modelId === 'gpt-image-2.5' ? ($('#imageTuziQuality').value || '1k') : '';
   const quantity = commitImageQuantity($('#imageQuantity').value);
   if (midjourneyOptions?.styleCodes === null) { toast('风格编号只能填写数字，最多 4 个，用空格分开'); $('#imageMjStyleCodes').focus(); return; }
+  if (midjourneyOptions?.profileCodes === null) { toast('个人风格编号只能包含字母和数字，最多 4 个，用空格分开'); $('#imageMjProfile').closest('details').open = true; $('#imageMjProfile').focus(); return; }
+  if (midjourneyOptions?.draft && midjourneyOptions.resolution === '2k') { toast('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'); return; }
   // Style images go last; midjourneyOptions.styleReferenceCount says how many.
   const referenceIds = midjourneyOptions ? [...state.refs.image, ...state.refs.style] : state.refs.image;
   const oversized = referenceIds.map(referenceFileById).find(imageReferenceTooLarge);

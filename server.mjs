@@ -330,7 +330,7 @@ const videoDurations = new Set([8, 10, 15, 20, 30]);
 const dramaVideoDurations = new Set(Array.from({ length: 30 }, (_, index) => index + 1));
 const dramaStepOrder = ['script', 'resources', 'storyboard', 'video'];
 const fixedModels = Object.freeze({ image: 'gpt-image-2.5' });
-const imageModelIds = Object.freeze({ gptImage26:'gpt-image-2.6', seedream50:'seedream-5.0', seedream55:'seedream-5.5', gptImage2: 'gpt-image-2', gptImage25: 'gpt-image-2.5', midjourney: 'midjourney', midjourneyV82: 'midjourney-v8.2', nanoBanana21: 'nano-banana-2.1', nanoBanana3: 'nano-banana-3' });
+const imageModelIds = Object.freeze({ gptImage26:'gpt-image-2.6', seedream50:'seedream-5.0', seedream55:'seedream-5.5', gptImage2: 'gpt-image-2', gptImage25: 'gpt-image-2.5', midjourney: 'midjourney', midjourneyV82: 'midjourney-v8.2', midjourneyNiji8: 'midjourney-niji-8', nanoBanana21: 'nano-banana-2.1', nanoBanana3: 'nano-banana-3' });
 const supportedImageModelIds = new Set(Object.values(imageModelIds));
 const imageModelCatalog = Object.freeze([
   { id:imageModelIds.gptImage26, label:'GPT Image 2.6', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage26], qualityOptions:['1K', '2K', '4K'] },
@@ -501,6 +501,7 @@ const generationFailureCatalog = Object.freeze({
   INTERRUPTED: Object.freeze({ message: '任务处理被中断', suggestion: '任务未能继续执行，请确认积分状态后重新生成。', action: 'retry' }),
   REFUND_PENDING: Object.freeze({ message: '任务失败，积分退回待处理', suggestion: '请勿重复提交，联系支持并提供本平台任务编号。', action: 'contact_support' }),
   REQUEST_REJECTED: Object.freeze({ message: '画面描述或参考图片未通过生成检查', suggestion: '请修改画面描述中可能敏感或违规的内容，或更换参考图片后重试。', action: 'edit_input' }),
+  UNSUPPORTED_PARAMETER: Object.freeze({ message: '当前模型不支持所填的参数', suggestion: '请检查描述里以 -- 开头的参数和个人风格编号，修改或删除后重试。', action: 'edit_input' }),
   UNKNOWN: Object.freeze({ message: '生成失败，服务未返回具体原因', suggestion: '可调整提示词或参考图片后重试；若持续失败，请联系支持。', action: 'edit_input' }),
 });
 function referenceNumber(raw) {
@@ -690,6 +691,7 @@ const publicCreditModelIds = new Set([
   imageModelIds.gptImage25,
   imageModelIds.midjourney,
   imageModelIds.midjourneyV82,
+  imageModelIds.midjourneyNiji8,
   imageModelIds.nanoBanana21,
   imageModelIds.nanoBanana3,
   imageModelIds.gptImage26,
@@ -3575,9 +3577,9 @@ function agentMediaCatalog() {
     .sort((a,b) => (controls.get(a.id)?.sortOrder ?? 999) - (controls.get(b.id)?.sortOrder ?? 999)).map(m => ({
     id:m.id, label:m.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : m.label, description:m.description, isNew:Boolean(m.isNew), kind:'image',
     sizes:m.id === imageModelIds.gptImage25 ? [...tuziImageSizes] : m.id === imageModelIds.gptImage26 ? [...GPT_IMAGE_26_ASPECTS] : [...imageSizes],
-    qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : midjourneyModel(m.id) ? !midjourneyModel(m.id).qualityAndDraft ? [] : ['0.25','0.5','1','2','4'] : ['low','medium','high'],
+    qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : midjourneyModel(m.id) ? !midjourneyModel(m.id).quality ? [] : ['0.25','0.5','1','2','4'] : ['low','medium','high'],
     quantity:midjourneyModel(m.id) ? [4,8] : [1,2,3,4,5,6,7,8,9,10],
-    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。Midjourney 可参考风格：把风格图放在 referenceAssetIds 末尾并用 midjourneyOptions.styleReferenceCount 说明末尾有几张，或用 styleCodes 填风格编号，styleWeight 调强度。实际可用性与费用由 media_prepare 检查。',
+    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。Midjourney 可参考风格：把风格图放在 referenceAssetIds 末尾并用 midjourneyOptions.styleReferenceCount 说明末尾有几张，或用 styleCodes 填风格编号，styleWeight 调强度；动漫画风优先用 midjourney-niji-8。实际可用性与费用由 media_prepare 检查。',
   }));
   const videos = publicVideoCapabilitiesWithControls().models.filter(m => m.enabled && m.availability !== 'coming-soon').map(m => ({ ...m, kind:'video', referenceUsage:'FIRST&LAST 模式 referenceAssetIds 按首帧、尾帧顺序；其他模式按模型参考素材限制填写。先预检实际线路与费用。' }));
   return [...images, ...videos];

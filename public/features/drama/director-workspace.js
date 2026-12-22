@@ -10,8 +10,8 @@ import { createAgentAssetMetadataSync } from './agent-asset-metadata.js?v=1';
 import { mountMediaNameEditor } from './media-name-editor.js?v=1';
 import { mountProjectAssetsDrawer } from './project-assets.js?v=4';
 import { isDocumentCard, documentCardMarkup, mountDocumentCard, documentDownload } from './document-card.js?v=3';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=2';
-import { modelLogoMarkup } from '../../components/model-logo.js?v=24';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=3';
+import { modelLogoMarkup } from '../../components/model-logo.js?v=25';
 import { ImageCache, mapImagesWithLimit } from '../media/image-cache.js?v=1';
 import { canvasImageUrl } from '../media/thumbnail-url.js?v=2';
 import { cullOffscreenImages, isOffscreen } from './canvas-culling.js?v=1';
@@ -31,19 +31,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=16';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=31';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=47';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=32';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=48';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=39';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=40';
 import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, orderStyleReferences, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=7';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=35';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=39';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=36';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=40';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=47';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=48';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -1899,7 +1899,7 @@ export function createDirectorWorkspace(host, bridge) {
     }
     const midjourney=isMidjourneyModel(draft.modelId),min=midjourney?4:1,max=midjourney?8:10,quantity=Number(draft.quantity)||min;
     const stepper=section('数量',`<div class="dw-gen-stepper" role="group" aria-label="生成数量"><button type="button" data-gen-step="-1" data-focus-key="quantity:-" aria-label="减少数量" ${quantity<=min?'disabled':''}>${genIcons.minus}</button><output aria-live="polite">${quantity} 张</output><button type="button" data-gen-step="1" data-focus-key="quantity:+" aria-label="增加数量" ${quantity>=max?'disabled':''}>${genIcons.plus}</button></div>`,' is-inline');
-    const mj=midjourney?`<details class="dw-gen-advanced"><summary>更多参数${genIcons.chevron}</summary><div class="dw-gen-advanced-grid"><label>风格化<input data-gen-mj="stylize" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.stylize??100)}"></label><label>混乱度<input data-gen-mj="chaos" type="number" min="0" max="100" value="${escape(draft.midjourney.chaos??0)}"></label><label>怪异度<input data-gen-mj="weird" type="number" min="0" max="3000" step="10" value="${escape(draft.midjourney.weird??0)}"></label><label>种子<input data-gen-mj="seed" type="number" min="0" max="4294967295" value="${escape(draft.midjourney.seed??'')}" placeholder="随机"></label><label>参考图权重<input data-gen-mj="imageWeight" type="number" min="0" max="3" step="0.1" value="${escape(draft.midjourney.imageWeight??1)}"></label><label>风格编号<input data-gen-mj="styleCodes" type="text" maxlength="90" value="${escape(draft.midjourney.styleCodes??'')}" placeholder="选填"></label><label>风格参考强度<input data-gen-mj="styleWeight" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.styleWeight??100)}"></label><label class="dw-gen-wide">排除内容<input data-gen-mj="negativePrompt" type="text" maxlength="500" value="${escape(draft.midjourney.negativePrompt??'')}" placeholder="例如：文字、水印"></label><label class="dw-gen-check"><input data-gen-mj="raw" type="checkbox" ${draft.midjourney.raw?'checked':''}> Raw 模式</label><label class="dw-gen-check"><input data-gen-mj="tile" type="checkbox" ${draft.midjourney.tile?'checked':''}> 无缝平铺</label>${midjourneyModel(draft.modelId).qualityAndDraft?`<label class="dw-gen-check"><input data-gen-mj="draft" type="checkbox" ${draft.midjourney.draft?'checked':''}> 草稿模式</label>`:''}</div></details>`:'';
+    const mj=midjourney?`<details class="dw-gen-advanced"><summary>更多参数${genIcons.chevron}</summary><div class="dw-gen-advanced-grid"><label>风格化<input data-gen-mj="stylize" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.stylize??100)}"></label><label>混乱度<input data-gen-mj="chaos" type="number" min="0" max="100" value="${escape(draft.midjourney.chaos??0)}"></label><label>怪异度<input data-gen-mj="weird" type="number" min="0" max="3000" step="10" value="${escape(draft.midjourney.weird??0)}"></label><label>种子<input data-gen-mj="seed" type="number" min="0" max="4294967295" value="${escape(draft.midjourney.seed??'')}" placeholder="随机"></label><label>参考图权重<input data-gen-mj="imageWeight" type="number" min="0" max="3" step="0.1" value="${escape(draft.midjourney.imageWeight??1)}"></label><label>风格编号<input data-gen-mj="styleCodes" type="text" maxlength="90" value="${escape(draft.midjourney.styleCodes??'')}" placeholder="选填"></label><label>风格参考强度<input data-gen-mj="styleWeight" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.styleWeight??100)}"></label><label>个人风格编号<input data-gen-mj="profileCodes" type="text" maxlength="170" value="${escape(draft.midjourney.profileCodes??'')}" placeholder="选填"></label>${midjourneyModel(draft.modelId).exp?`<label>实验美感<input data-gen-mj="exp" type="number" min="0" max="100" value="${escape(draft.midjourney.exp??0)}"></label>`:''}<label class="dw-gen-wide">排除内容<input data-gen-mj="negativePrompt" type="text" maxlength="500" value="${escape(draft.midjourney.negativePrompt??'')}" placeholder="例如：文字、水印"></label><label class="dw-gen-check"><input data-gen-mj="raw" type="checkbox" ${draft.midjourney.raw?'checked':''}> Raw 模式</label><label class="dw-gen-check"><input data-gen-mj="tile" type="checkbox" ${draft.midjourney.tile?'checked':''}> 无缝平铺</label>${midjourneyModel(draft.modelId).draft?`<label class="dw-gen-check"><input data-gen-mj="draft" type="checkbox" ${draft.midjourney.draft?'checked':''}> 草稿模式</label>`:''}</div></details>`:'';
     const mjResolution=midjourney?section('清晰度',`<div class="dw-gen-segmented" role="radiogroup" aria-label="清晰度">${[['1k','标准 1K'],['2k','高清 2K']].map(([value,label])=>choice('mjResolution',value,label,draft.midjourney?.resolution==='2k'?'2k':'1k')).join('')}</div>`):'';
     return `${aspect}${mjResolution}${quality}${stepper}${mj}`;
   }
@@ -2519,7 +2519,7 @@ export function createDirectorWorkspace(host, bridge) {
         return;
       }
       if(!draft||!mj)return;
-      draft.midjourney[mj]=event.target.type==='checkbox'?event.target.checked:['seed','negativePrompt','styleCodes'].includes(mj)?event.target.value:Number(event.target.value);
+      draft.midjourney[mj]=event.target.type==='checkbox'?event.target.checked:['seed','negativePrompt','styleCodes','profileCodes'].includes(mj)?event.target.value:Number(event.target.value);
       reconcileCanvasGenerationDraft(draft,generationConfig());scheduleCanvasSave();
     });
     const applySpeechLanguageFilter=()=>{

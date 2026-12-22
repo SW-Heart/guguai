@@ -1,7 +1,7 @@
 import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=7';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
-import { isMidjourneyModel, midjourneyModel, midjourneyStyleImageLimit, styleCodesFromText } from '../../state/midjourney.js?v=2';
-import { modelLogoUrl } from '../../components/model-logo.js?v=24';
+import { isMidjourneyModel, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText } from '../../state/midjourney.js?v=3';
+import { modelLogoUrl } from '../../components/model-logo.js?v=25';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=12';
 import { replaceAssetMentions } from '../../video-prompt.js?v=8';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];
@@ -51,7 +51,7 @@ export function createCanvasGenerationDraft(type,config={}){
 export function canvasGenerationOptions(draft,config={}){
   if(draft.type==='audio')return {model:(draft.musicMode?musicModels:speechModels).find(m=>m.id===draft.modelId),modes:[],parameters:null,aspects:[],qualities:[]};
   const model=canvasGenerationModels(draft.type,config).find(item=>item.id===draft.modelId);
-  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:isMidjourneyModel(draft.modelId)?!midjourneyModel(draft.modelId).qualityAndDraft?[]:['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
+  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:isMidjourneyModel(draft.modelId)?!midjourneyModel(draft.modelId).quality?[]:['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
   const modes=model?.modes||[];
   const base=modes.find(item=>item.generationType===draft.mode)||modes[0]||null;
   const quality=base?.qualityOptions?.includes(draft.quality)?draft.quality:base?.qualityOptions?.[0];
@@ -107,10 +107,13 @@ export function canvasGenerationPayload(draft,config={}){
     if(styleReferenceCount>midjourneyStyleImageLimit)throw new Error(`风格参考图最多添加 ${midjourneyStyleImageLimit} 张`);
     if(referenceAssetIds.length-styleReferenceCount>7)throw new Error('参考图片最多添加 7 张');
     if(isMidjourneyModel(draft.modelId)){
-      const {styleIds,styleReferenceCount:_count,styleCodes:codesText,...settings}=draft.midjourney||{};
+      const {styleIds,styleReferenceCount:_count,styleCodes:codesText,profileCodes:profileText,exp,...settings}=draft.midjourney||{};
       const styleCodes=styleCodesFromText(codesText);
       if(styleCodes===null)throw new Error('风格编号只能填写数字，最多 4 个，用空格分开');
-      const options={...settings,...(styleCodes?{styleCodes}:{}),...(styleReferenceCount?{styleReferenceCount}:{}),resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
+      const profileCodes=profileCodesFromText(profileText);
+      if(profileCodes===null)throw new Error('个人风格编号只能包含字母和数字，最多 4 个，用空格分开');
+      if(settings.draft&&midjourneyModel(draft.modelId).draft&&settings.resolution==='2k')throw new Error('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式');
+      const options={...settings,...(profileCodes?{profileCodes}:{}),...(Number(exp)>0&&midjourneyModel(draft.modelId).exp?{exp:Math.min(100,Math.round(Number(exp)))}:{}),...(styleCodes?{styleCodes}:{}),...(styleReferenceCount?{styleReferenceCount}:{}),resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
       return {type:'image',modelId:draft.modelId,prompt,size:draft.aspect,quality:draft.quality,quantity:draft.quantity,referenceAssetIds,midjourneyOptions:options};
     }
     const quality=draft.quality;

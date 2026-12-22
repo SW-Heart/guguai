@@ -36,6 +36,8 @@ test('canvas Midjourney request preserves advanced controls and batch size',()=>
   assert.equal(payload.quantity,8);
   assert.deepEqual(payload.midjourneyOptions,{...draft.midjourney,resolution:'1k',aspectRatio:'16:9',quality:'2'});
   draft.midjourney.resolution='2k';
+  assert.throws(()=>canvasGenerationPayload(draft,config),/草稿模式只能生成标准 1K/);
+  draft.midjourney.draft=false;
   assert.equal(canvasGenerationPayload(draft,config).midjourneyOptions.resolution,'2k','canvas HD choice reaches the request');
 });
 

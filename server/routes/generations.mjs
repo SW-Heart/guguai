@@ -1,4 +1,4 @@
-import { midjourneyModel, midjourneyPriceTier, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
+import { midjourneyModel, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
@@ -105,7 +105,7 @@ export function createGenerationRouteHandler({
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
   // 1k 为标准生成，2k 追加 --hd 原生生成高清单图。
   const midjourneyResolutions = new Set(['1k', '2k']);
-  function normalizeMidjourneyOptions(value, { version, qualityAndDraft }, referenceCount = 0) {
+  function normalizeMidjourneyOptions(value, { version, quality:qualityOption, draft:draftOption, exp:expOption }, referenceCount = 0) {
     const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const aspectRatio = String(input.aspectRatio || '1:1').trim();
     if (!imageSizes.has(aspectRatio)) throw Object.assign(new Error('不支持的 Midjourney 画幅'), { statusCode:400 });
@@ -131,12 +131,17 @@ export function createGenerationRouteHandler({
     const styleCodes = normalizeStyleCodes(input.styleCodes);
     if (styleCodes === null) throw Object.assign(new Error(`风格编号只能填写数字，最多 ${MIDJOURNEY_STYLE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
     const styleWeight = integerOption('styleWeight', 100, 0, 1000);
+    const exp = expOption ? integerOption('exp', 0, 0, 100) : 0;
+    const profileCodes = normalizeProfileCodes(input.profileCodes);
+    if (profileCodes === null) throw Object.assign(new Error(`个人风格编号只能包含字母和数字，最多 ${MIDJOURNEY_PROFILE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
+    const draft = draftOption && Boolean(input.draft);
+    if (draft && resolution === '2k') throw Object.assign(new Error('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'), { statusCode:400 });
     return {
       // 该版本不支持的选项仍可传入，但不会生效。
-      aspectRatio, version, quality:qualityAndDraft ? quality : '', resolution, stylize, chaos, weird,
+      aspectRatio, version, quality:qualityOption ? quality : '', resolution, stylize, chaos, weird,
       seed: seedValue === '' ? '' : Math.trunc(seedValue), negativePrompt,
       imageWeight: Number(imageWeight.toFixed(2)),
-      tile: Boolean(input.tile), raw: Boolean(input.raw), draft: qualityAndDraft && Boolean(input.draft),
+      tile: Boolean(input.tile), raw: Boolean(input.raw), draft, ...(exp ? { exp } : {}), ...(profileCodes ? { profileCodes } : {}),
       ...(styleReferenceCount ? { styleReferenceCount } : {}), ...(styleCodes ? { styleCodes } : {}), ...(styleWeight !== 100 ? { styleWeight } : {}),
     };
   }

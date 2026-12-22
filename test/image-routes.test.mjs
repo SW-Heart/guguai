@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on YK first', () => {
-  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);

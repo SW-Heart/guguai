@@ -2,7 +2,7 @@
 // one page per model, and search across all of them.
 import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=9';
 import { mountSampleWidget, sampleWidgetHtml } from './docs.js?v=17';
-import { guidePages } from './docs-guides.js?v=2';
+import { guidePages } from './docs-guides.js?v=3';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];

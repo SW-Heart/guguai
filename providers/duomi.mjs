@@ -2,7 +2,6 @@ import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { nanoBananaModel } from '../lib/nano-banana.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
-export { stripUnsupportedMidjourneyParams } from './midjourney-prompt.mjs';
 
 export function createDuomiProvider({
   baseUrl,

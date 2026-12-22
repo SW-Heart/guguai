@@ -1,5 +1,5 @@
-import { canvasGenerationOptions } from './canvas-generation.js?v=47';
-import { isMidjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=2';
+import { canvasGenerationOptions } from './canvas-generation.js?v=48';
+import { isMidjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=3';
 
 
 export function addGenerationReference(draft, file, config) {

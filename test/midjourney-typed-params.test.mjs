@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { midjourneyPrompt, parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
+import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
+import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { imageChannelFailure } from '../services/image-route-failover.mjs';
+import { buildApiModelCatalog, normalizeImageRequest } from '../lib/api-catalog.mjs';
+import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
+import { isMidjourneyModel, midjourneyModel, profileCodesFromText } from '../public/state/midjourney.js';
+import { canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
+
+const defaults = { aspectRatio:'1:1', resolution:'1k', stylize:100, chaos:0, weird:0, seed:'', imageWeight:1, negativePrompt:'' };
+const build = (modelId, prompt, options = {}) => midjourneyPrompt({ modelId, prompt, midjourneyOptions:{ ...defaults, version:MIDJOURNEY_MODELS[modelId].version, ...options } }, [], { styleReferences:true });
+
+test('parameters typed into the description are merged with the form instead of being sent twice', () => {
+  assert.equal(build('midjourney-v8.2', 'a cat --ar 16:9 --s 400 --c 20 --no text --style raw --v 7'), 'a cat --ar 1:1 --c 20 --s 400 --w 0 --no text --v 8.2 --raw');
+  assert.equal(build('midjourney-v8.2', 'a cat --s 400 --no text', { stylize:250, negativePrompt:'logo' }), 'a cat --ar 1:1 --c 0 --s 250 --w 0 --no text, logo --v 8.2', 'a changed form setting wins');
+  assert.equal(build('midjourney', 'a cat --p 5eshz4d --profile 3mafzer', { profileCodes:'5eshz4d', exp:25, quality:'1' }), 'a cat --ar 1:1 --c 0 --q 1 --s 100 --w 0 --exp 25 --profile 5eshz4d 3mafzer --v 9');
+  assert.doesNotMatch(build('midjourney', 'a cat --p'), /--p/, 'a bare --p would use the channel account style');
+  assert.match(build('midjourney', 'a cat --sv 6 --foo 3'), /^a cat --sv 6 --foo 3 /, 'other parameters are sent as typed');
+});
+
+test('parameters no offered version accepts are taken out, and their words stay', () => {
+  assert.equal(parseMidjourneyPrompt('red fox::2 snow::1 --repeat 4 --r 2 —niji 6 in a forest --oref https://a.example/x.png --ow 200 --stop 50 --video --motion high --hd at dawn').text, 'red fox snow in a forest at dawn');
+  assert.deepEqual(parseMidjourneyPrompt('a cat --repeat 4 --niji 6 --cref https://a.example/x.png').other, []);
+  assert.equal(parseMidjourneyPrompt('well-lit room -- cozy').text, 'well-lit room -- cozy');
+});
+
+test('Niji 8 is its own model and leaves out what it cannot use', () => {
+  const prompt = build('midjourney-niji-8', 'silver hair girl --q 2 --exp 30 --sref 123', { quality:'', resolution:'2k', styleWeight:200 });
+  assert.equal(prompt, 'silver hair girl --ar 1:1 --c 0 --s 100 --w 0 --sref 123 --sw 200 --niji 8 --hd');
+  assert.match(build('midjourney-niji-8', 'girl', { draft:true }), /--niji 8 --draft$/);
+  assert.doesNotMatch(build('midjourney', 'girl --draft', { resolution:'2k' }), /--draft/, 'drafts have no 2K size');
+  assert.ok(isMidjourneyModel('midjourney-niji-8'));
+  for (const [id, { quality, draft, exp, version, label, prices }] of Object.entries(MIDJOURNEY_MODELS)) {
+    const client = midjourneyModel(id);
+    assert.deepEqual([client.quality, client.draft, client.exp, client.version, client.label], [quality, draft, exp, version, label]);
+    assert.deepEqual(Object.values(client.credits), prices.map(price => price.credits));
+  }
+});
+
+test('a draft job keeps the first four of its single images', async () => {
+  const urls = Array.from({ length:24 }, (_, index) => ({ url:`https://cdn.example/${index}.png` }));
+  const provider = createTuziMidjourneyProvider({ baseUrl:'https://tuzi.example', apiKey:'k', fetchJson:async () => ({ status:'SUCCESS', imageUrl:urls[0].url, imageUrls:urls }),
+    sleep:async () => {}, trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 1000, videoPollRequestSignal:() => undefined, videoPollTimeoutError:() => new Error('timeout'),
+    videoPollStartedAt:() => 0, imageMaxPollDurationMs:1000, upstreamRequestErrorDetail:error => error.message, errorMessage:value => value });
+  assert.deepEqual((await provider.pollImage('j', {}, 0, { immediate:true })).urls, urls.slice(0, 4).map(item => item.url));
+});
+
+test('a refused parameter is reported as such and no other channel is tried', () => {
+  for (const error of ['`--oref` is not compatible with `--version 9`', "Personalization `5eshz4d` isn't compatible with `--niji 8`.", 'Unrecognized parameter(s): `--foo`, `3`', 'Invalid value for argument `--sv`: `8`', 'The personalization code (--p) is invalid or not available for this version', 'Draft mode is not supported with `--hd`']) {
+    assert.equal(generationFailureCode({ error }), 'UNSUPPORTED_PARAMETER', error);
+    assert.equal(imageChannelFailure(new Error(error)), '');
+  }
+  assert.equal(generationFailureCode({ error:'Generation failed, please try again' }), 'UNKNOWN');
+});
+
+test('the open platform and the canvas take personal styles, exp and drafts', () => {
+  const catalog = buildApiModelCatalog({ imageModels:Object.values(MIDJOURNEY_MODELS), imageAspectRatios:['1:1'] });
+  const model = id => catalog.find(item => item.id === id);
+  const names = id => model(id).parameters.map(item => item.name);
+  assert.ok(['profile', 'exp', 'draft', 'quality'].every(name => names('midjourney').includes(name)));
+  assert.ok(!names('midjourney-niji-8').includes('exp') && !names('midjourney-niji-8').includes('quality'));
+  assert.match(model('midjourney-niji-8').parameters.find(item => item.name === 'version').description, /对应 --niji 8/);
+  const options = body => normalizeImageRequest(model('midjourney'), { prompt:'猫', ...body }).input.midjourneyOptions;
+  assert.equal(options({ profile:['5eshz4d', '3mafzer'], exp:25 }).profileCodes, '5eshz4d 3mafzer');
+  assert.throws(() => options({ profile:'a/b' }), error => error.apiParam === 'profile');
+  assert.throws(() => options({ draft:true, resolution:'2k' }), error => error.apiParam === 'draft');
+  assert.equal(profileCodesFromText('5eshz4d，3mafzer'), '5eshz4d 3mafzer');
+  const draft = { type:'image', modelId:'midjourney-niji-8', prompt:'girl', aspect:'1:1', quantity:4, attachments:[], midjourney:{ resolution:'1k', profileCodes:'5eshz4d', exp:20 } };
+  const payload = canvasGenerationPayload(draft, { imageModels:[{ id:'midjourney-niji-8', label:'Niji 8 动漫' }] });
+  assert.equal(payload.midjourneyOptions.profileCodes, '5eshz4d');
+  assert.equal('exp' in payload.midjourneyOptions, false);
+});

@@ -94,12 +94,12 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   assert.equal(hdResponse.body.tasks[1].creditCost, 0, 'the group is charged once');
   input.modelId = 'midjourney-v8.2';
   for (const [resolution, cost] of [['1k', 3], ['2k', 4]]) {
-    input.midjourneyOptions = { ...input.midjourneyOptions, version:'9', resolution, quality:'2', draft:true };
+    input.midjourneyOptions = { ...input.midjourneyOptions, version:'9', resolution, quality:'2', draft:resolution === '1k' };
     const cheaper = {};
     await handler({ method:'POST', headers:{} }, cheaper, new URL('http://localhost/api/generations'));
     assert.deepEqual(cheaper.body.tasks.map(task => task.creditCost), [cost, 0, 0, 0], `V8.2 ${resolution} has its own price`);
     assert.ok(cheaper.body.tasks.every(task => task.modelId === 'midjourney-v8.2' && task.midjourneyOptions.version === '8.2'), 'the chosen model decides the version');
-    assert.ok(cheaper.body.tasks.every(task => task.midjourneyOptions.quality === '' && task.midjourneyOptions.draft === false), 'V8.2 ignores quality and draft');
+    assert.ok(cheaper.body.tasks.every(task => task.midjourneyOptions.quality === '' && task.midjourneyOptions.draft === (resolution === '1k')), 'V8.2 ignores quality');
   }
   const style = { ...input.midjourneyOptions, styleReferenceCount:1, styleCodes:'221，333 221', styleWeight:300 };
   input.referenceAssetIds = ['content', 'style'];
@@ -108,7 +108,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   await handler({ method:'POST', headers:{} }, styled, new URL('http://localhost/api/generations'));
   const { styleReferenceCount, styleCodes, styleWeight } = styled.body.tasks[0].midjourneyOptions;
   assert.deepEqual([styleReferenceCount, styleCodes, styleWeight], [1, '221 333', 300]);
-  for (const change of [{ styleReferenceCount:5 }, { styleWeight:1001 }, { styleCodes:'cartoon' }, { styleCodes:'1 2 3 4 5' }]) {
+  for (const change of [{ draft:true }, { exp:101 }, { profileCodes:'a/b' }, { styleReferenceCount:5 }, { styleWeight:1001 }, { styleCodes:'cartoon' }, { styleCodes:'1 2 3 4 5' }]) {
     input.midjourneyOptions = { ...style, ...change };
     await assert.rejects(handler({ method:'POST', headers:{} }, {}, new URL('http://localhost/api/generations')), error => error.statusCode === 400);
   }

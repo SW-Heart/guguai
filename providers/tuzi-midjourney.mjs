@@ -88,8 +88,9 @@ export function createTuziMidjourneyProvider({
         const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
         if (removed.length) console.warn('[image] Tuzi Midjourney removed words from the prompt', { taskId, removed:removed.slice(0, 20) });
         const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
+        // A draft job returns 24 single images and no grid; the first four are kept.
         if (!state.imageUrl) throw terminal('图片任务已完成，但没有返回结果地址', { providerTaskId:taskId });
-        return { provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length === 4 ? { urls } : {}) };
+        return { provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls:urls.slice(0, 4) } : {}) };
       }
       if (status === 'FAILURE') {
         const failure = terminal(errorMessage(state.failReason || state.description, '图片生成失败'), { providerTaskId:taskId });
