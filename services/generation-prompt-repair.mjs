@@ -1,4 +1,5 @@
 import { applyDramaStyle } from '../lib/drama-style.mjs';
+import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { createAgentSkills } from '../lib/agent/skills.mjs';
 import { parseJsonObject } from '../lib/drama-analysis.mjs';
 import { scanPromptRisk } from '../lib/prompt-precheck.mjs';
@@ -95,6 +96,8 @@ export async function repairGenerationPrompt(task, error, { callLlm, config, sav
   // Upscale tasks only carry the source work's description for display; it
   // never reaches the upscale service, so there is nothing to repair.
   if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || task.image4k || !isPromptRejection(error)) return false;
+  // Rewording fixes refused content, not length: another channel may take it as it is.
+  if (generationFailureCode({ error: error.message, prompt: task.prompt }) === 'PROMPT_TOO_LONG') return false;
   const previous = task.promptRepair;
   const attempts = previous?.attempts || (previous ? [{ ...previous, generationRetryCount: previous.generationRetryCount ?? 1 }] : []);
   const attemptCount = Math.max(Number(previous?.attemptCount) || 0, attempts.length);

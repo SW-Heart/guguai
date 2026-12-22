@@ -31,6 +31,7 @@ export function createGenerationAdminControl(deps) {
       aspectRatio: task.aspectRatio,
       ...(task.generationType ? { generationType: task.generationType } : {}),
       referenceCounts: deps.referenceCounts(userId, task),
+      promptLength: Array.from(String(task.prompt || '')).length,
       excludeRouteId: task.routeId,
     };
   }

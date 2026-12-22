@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { VIDEO_MODEL_IDS } from '../lib/video-capabilities.mjs';
 import { minimaxH3RecordedModel } from '../providers/minimax-h3.mjs';
 
@@ -24,6 +25,12 @@ const legacyRoutedRetryLimit = maxGenerationRetries + 1;
 
 function attemptsOnCurrentRoute(task) {
   return (task.generationAttempts || []).filter(attempt => attempt.routeId === task.routeId).length;
+}
+
+// The same description is refused again by the same channel, never by chance.
+function refusedForLength(task) {
+  const last = task.generationAttempts?.at(-1);
+  return last?.routeId === task.routeId && generationFailureCode({ error:last.error, prompt:task.prompt }) === 'PROMPT_TOO_LONG';
 }
 
 function routedRetryAllowed(task, at) {
@@ -63,7 +70,7 @@ export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsabl
   // The failed attempts are persisted on the job, so a restart resumes on the
   // same channel until it has used its retry and only then moves on. A channel
   // paused or switched off meanwhile gives up its retry.
-  if (attemptsOnCurrentRoute(task) < attemptsPerRoute && routeUsable(task.routeId)) return { id:task.routeId, version:task.routeVersion };
+  if (attemptsOnCurrentRoute(task) < attemptsPerRoute && !refusedForLength(task) && routeUsable(task.routeId)) return { id:task.routeId, version:task.routeVersion };
   if (typeof selectModelRoute !== 'function') throw new TypeError('重新选择生成渠道缺少选路器');
   const route = selectModelRoute({
     logicalModelId: task.videoModelId || task.modelId,
@@ -72,6 +79,7 @@ export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsabl
     aspectRatio: task.aspectRatio,
     ...(task.generationType ? { generationType: task.generationType } : {}),
     referenceCounts,
+    promptLength: Array.from(String(task.prompt || '')).length,
     excludeRouteIds: [...new Set([task.routeId, ...(task.generationAttempts || []).map(attempt => attempt.routeId).filter(Boolean)])],
     afterPriority: task.routePriority,
   });

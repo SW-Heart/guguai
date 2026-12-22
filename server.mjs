@@ -104,10 +104,10 @@ import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
-import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
+import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
-import { generationFailureCode } from './lib/generation-failure-code.mjs';
+import { generationFailureCode, statedPromptLimit } from './lib/generation-failure-code.mjs';
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
@@ -584,8 +584,8 @@ function generationFailure(task) {
     return { ...base, message: size ? `${label}超过 ${size}` : `${label}超过大小上限`, suggestion: size ? `请换用小于 ${size} 的图片后重试。` : '请压缩或更换图片后重试。' };
   }
   if (code === 'PROMPT_TOO_LONG') {
-    const limit = raw.match(/maximum allowed length of\s*(\d+)/i)?.[1] || '允许上限';
-    return { ...base, suggestion: `请将创作描述压缩到 ${limit} 个字符以内后重试。` };
+    const limit = statedPromptLimit(raw);
+    return { ...base, suggestion: limit ? `请将创作描述压缩到 ${limit} 个字符以内后重试。` : base.suggestion };
   }
   if (code === 'UNSUPPORTED_ASPECT_RATIO') {
     const requested = task.aspectRatio || '当前';
@@ -3420,6 +3420,7 @@ const generationRoute = createGenerationRouteHandler({
   assertReferenceCountsWithinLimits,
   selectModelRoute,
   selectAndClaimModelRoute,
+  modelRoutePromptLimit,
   publicRoutePriceVersion,
   currentPricing,
   pricingSnapshot,

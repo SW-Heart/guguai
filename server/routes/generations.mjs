@@ -39,6 +39,7 @@ export function createGenerationRouteHandler({
   assertReferenceCountsWithinLimits,
   selectModelRoute,
   selectAndClaimModelRoute = selectModelRoute,
+  modelRoutePromptLimit = () => Infinity,
   // Picks the channel for a new image; without it each image model keeps its
   // fixed provider, as before image routes existed.
   selectImageRoute = null,
@@ -472,8 +473,13 @@ export function createGenerationRouteHandler({
     }
     // A real submission may take a paused channel's single trial; a price
     // preview only looks.
-    const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ logicalModelId:modelId, availableOnly:true, quality:videoRequest.quality, duration, aspectRatio, generationType:videoRequest.generationType, referenceCounts }) : null;
-    if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
+    const routeRequest = { logicalModelId:modelId, quality:videoRequest?.quality, duration, aspectRatio, generationType:videoRequest?.generationType, referenceCounts };
+    const routeSelection = type === 'video' && videoRequest.provider === 'route' ? (previewOnly ? selectModelRoute : selectAndClaimModelRoute)({ ...routeRequest, availableOnly:true, promptLength:charLength(prompt) }) : null;
+    if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) {
+      const promptLimit = modelRoutePromptLimit(routeRequest);
+      if (charLength(prompt) > promptLimit) return sendJson(res, 400, { error:`当前模型的描述最多 ${promptLimit} 个字符，请精简后重试，或换用其他模型` }), true;
+      return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
+    }
     const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId, { promptLength:charLength(prompt), claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;

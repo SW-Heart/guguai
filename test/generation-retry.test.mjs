@@ -112,7 +112,7 @@ test('a routed job retries its channel once, then moves to the next one without 
   assert.equal(route.id, 'route-2');
   assert.deepEqual(request, {
     logicalModelId:'seedance-2.5', quality:'720p', duration:30, aspectRatio:'9:16',
-    referenceCounts:{ image:2, video:1, audio:0 },
+    referenceCounts:{ image:2, video:1, audio:0 }, promptLength:0,
     excludeRouteIds:['route-1'], afterPriority:1,
   });
   assert.deepEqual({
