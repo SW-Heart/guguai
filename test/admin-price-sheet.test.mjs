@@ -63,5 +63,6 @@ test('website price cards and highlights show Midjourney per image', async () =>
   assert.match(html, /¥0\.10<span>\/ 张<\/span>/);
   assert.match(html, /1\.00 积分 \/ 张/);
   assert.match(html, /每次生成 4 张/);
+  assert.match(renderPriceCatalog({ items: [{ ...payload.items[0], credits: 7, yuan: 0.7 }] }), /¥0\.175<span>/);
   assert.equal(priceHighlights(payload).image, 0.1);
 });

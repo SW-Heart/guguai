@@ -60,8 +60,8 @@ test('Minimax price changes refresh both versioned frontend entries', async () =
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const drama = await readFile(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-  assert.match(html, /src="\/app\.js\?v=696"/);
-  assert.match(app, /import\('\.\/drama-studio\.js\?v=357'\)/);
+  assert.match(html, /src="\/app\.js\?v=697"/);
+  assert.match(app, /import\('\.\/drama-studio\.js\?v=358'\)/);
   assert.doesNotMatch(html, /app\.js\?v=462\b/);
   assert.doesNotMatch(app, /drama-studio\.js\?v=205\b/);
   assert.match(drama, /限时特惠 ¥0\.05\/s 起/);
@@ -112,13 +112,18 @@ test('GPT Image 2.5 price catalog exposes 1K, 2K and 4K request prices', () => {
   assert.deepEqual(prices, [['1K', 1], ['2K', 2], ['4K', 4]]);
 });
 
-test('Midjourney price catalog charges four credits per composite request', () => {
+test('Midjourney price catalog has its own price for each version and resolution', t => {
+  const savedKey = process.env.TTAPI_API_KEY;
+  process.env.TTAPI_API_KEY = 'test'; // V8.2 is only listed while its channel has a key.
+  t.after(() => { if (savedKey === undefined) delete process.env.TTAPI_API_KEY; else process.env.TTAPI_API_KEY = savedKey; });
   const catalog = __test.publicPlatformPrices({ imagePerRequest:1, videoPerSecond:1, version:1 }, { models:[] });
   const price = catalog.find(item => item.modelId === 'midjourney');
   assert.equal(price.quality, '标准');
-  assert.equal(price.credits, 4);
-  assert.equal(price.yuan, 0.4);
+  assert.equal(price.credits, 7);
+  assert.ok(Math.abs(price.yuan - 0.7) < 1e-9);
   assert.equal(price.unit, 'request');
+  assert.deepEqual(catalog.filter(item => item.modelId === 'midjourney').map(item => [item.quality, item.credits, item.imagesPerRequest]), [['标准', 7, 4], ['2K', 8, 4]]);
+  assert.deepEqual(catalog.filter(item => item.modelId === 'midjourney-v8.2').map(item => [item.label, item.quality, item.credits, item.imagesPerRequest]), [['Midjourney V8.2', '标准', 3, 4], ['Midjourney V8.2', '2K', 4, 4]]);
 });
 
 test('configured image and video prices override defaults including zero', () => {
@@ -147,7 +152,7 @@ test('per-request video prices reach cards and preserve credit units', () => {
 test('video billing changes refresh the admin and workspace cache entries', async () => {
   const { readFile } = await import('node:fs/promises');
   const admin = await readFile(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.match(admin, /guguadmin\.js\?v=113/);
+  assert.match(admin, /guguadmin\.js\?v=114/);
 });
 
 test('Nano Banana costs 1 credit at 1K and 2 credits at 2K/4K regardless of the generic image price', () => {

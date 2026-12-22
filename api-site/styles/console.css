@@ -670,6 +670,8 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .sample-widget { display: flex; flex-direction: column; gap: 10px; }
 .scenario-tabs { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
 .sample-widget .code-block { max-height: 420px; }
+.sample-widget .code-block[data-sample-response] { max-height: none; margin: 0; }
+.sample-widget h4 { margin: var(--space-2) 0 0; }
 .sample-note { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.7; }
 .doc-model .sample-widget { margin-top: var(--space-2); }
 

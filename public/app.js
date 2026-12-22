@@ -1,10 +1,11 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
 import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=4';
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=23';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=24';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel } from './state/midjourney.js?v=1';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -2324,8 +2325,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=222');
-const importDramaStudio = () => import('./drama-studio.js?v=357');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=223');
+const importDramaStudio = () => import('./drama-studio.js?v=358');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3284,7 +3285,7 @@ function generationModelName(task) {
   if (modelId === 'seedream-5.5') return 'Seedream 5.5';
   if (modelId === 'nano-banana-2.1') return 'Nano Banana 2.1';
   if (modelId === 'nano-banana-3') return 'Nano Banana 3';
-  if (modelId === 'midjourney') return 'Midjourney V9';
+  if (isMidjourneyModel(modelId)) return midjourneyModel(modelId).label;
   if (modelId === 'video-upscale') return '高清放大';
   const configuredModels = Array.isArray(state.config?.videoCapabilities?.models) ? state.config.videoCapabilities.models : [];
   const model = [...configuredModels, ...fallbackVideoModels].find(item => item.id === modelId);
@@ -3323,12 +3324,12 @@ function generationParameterRows(task) {
     if (task.styleWeight != null) rows.push(detailRow('风格贴合度', task.styleWeight + '%'));
     if (task.weirdness != null) rows.push(detailRow('实验程度', task.weirdness + '%'));
   } else if (task.type === 'image') {
-    if (task.modelId === 'midjourney') {
+    if (isMidjourneyModel(task.modelId)) {
       const options = task.midjourneyOptions || {};
       rows.push(detailRow('画面比例', options.aspectRatio || task.size || '—'));
       rows.push(detailRow('版本', options.version ? `V${options.version}` : '—'));
       rows.push(detailRow('清晰度', options.resolution === '2k' ? '高清 2K' : '标准 1K'));
-      rows.push(detailRow('质量', options.quality || '—'));
+      if (options.quality) rows.push(detailRow('质量', options.quality));
       rows.push(detailRow('风格化 / 混乱度', `${options.stylize ?? 100} / ${options.chaos ?? 0}`));
       if (options.negativePrompt) rows.push(detailRow('排除内容', options.negativePrompt));
     } else if (task.modelId === 'gpt-image-2.5') {
@@ -3477,10 +3478,9 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
     if (imageModelOptions().some(model => model.id === taskModelId && model.enabled !== false)) $('#imageModel').value = taskModelId;
     refreshProductSelect('imageModel');
     syncImageModelParameters();
-    if (taskModelId === 'midjourney') {
+    if (isMidjourneyModel(taskModelId)) {
       const options = task.midjourneyOptions || {};
       if (options.aspectRatio) $('#imageMjAspect').value = options.aspectRatio;
-      $('#imageMjVersion').value = '9';
       if (options.quality) $('#imageMjQuality').value = options.quality;
       $('#imageMjResolution').value = options.resolution === '2k' ? '2k' : '1k';
       if (options.stylize !== undefined) $('#imageMjStylize').value = options.stylize;
@@ -4429,7 +4429,7 @@ $$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').
 $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').forEach(button => button.onclick = () => { const select = $(`#${group.dataset.select}`); if (!select) return; select.value = button.dataset.value; syncRatioGridSelection(group, button.dataset.value); }));
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
-$('.segmented[data-select="imageQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); });
+['imageQuality', 'imageMjResolution'].forEach(name => $(`.segmented[data-select="${name}"]`)?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); }));
 function bindRatioMoreToggle(toggle, extras) {
   if (!toggle) return;
   toggle.onclick = () => { const opening = toggle.getAttribute('aria-expanded') !== 'true'; toggle.setAttribute('aria-expanded', String(opening)); extras.forEach(button => button.classList.toggle('hidden', !opening && !button.classList.contains('selected'))); };
@@ -4458,7 +4458,6 @@ const tuziImageDimensions = Object.freeze({
   '4:5':Object.freeze({ '1k':'896x1120', '2k':'1536x1920', '4k':'2560x3200' }),
 });
 const tuziImageCredits = Object.freeze({ '1k':1, '2k':2, '4k':4 });
-const midjourneyImageCredits = 4;
 function tuziImageSize(aspect=$('#imageTuziAspect')?.value, quality=$('#imageTuziQuality')?.value) {
   return aspect === 'auto' ? 'auto' : tuziImageDimensions[aspect]?.[quality] || tuziImageDimensions['1:1']['1k'];
 }
@@ -4602,7 +4601,7 @@ function syncImageModelParameters() {
   const modelId = $('#imageModel')?.value;
   const modelChanged = modelId !== imageQualityModelId;
   imageQualityModelId = modelId;
-  const isMidjourney = modelId === 'midjourney';
+  const isMidjourney = isMidjourneyModel(modelId);
   const isTuzi = modelId === 'gpt-image-2.5';
   const isNanoBanana = ['nano-banana-2.1', 'nano-banana-3', 'gpt-image-2.6'].includes(modelId);
   const isSeedream = modelId === 'seedream-5.0' || modelId === 'seedream-5.5';
@@ -4626,6 +4625,11 @@ function syncImageModelParameters() {
   $('#imageGptOptions')?.classList.toggle('hidden', isMidjourney || isTuzi);
   $('#imageTuziOptions')?.classList.toggle('hidden', !isTuzi);
   $('#imageMidjourneyOptions')?.classList.toggle('hidden', !isMidjourney);
+  if (isMidjourney) {
+    const { qualityAndDraft } = midjourneyModel(modelId);
+    $('#imageMidjourneyOptions .mj-quality-field')?.classList.toggle('hidden', !qualityAndDraft);
+    $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', !qualityAndDraft);
+  }
   if (isTuzi) syncTuziImageParameters();
   syncImageQuantityControl();
   syncImagePromptState();
@@ -4634,7 +4638,7 @@ function syncImageModelParameters() {
 function currentMidjourneyOptions() {
   return {
     aspectRatio:$('#imageMjAspect').value,
-    version:$('#imageMjVersion').value,
+    version:midjourneyModel($('#imageModel').value).version,
     quality:$('#imageMjQuality').value,
     resolution:$('#imageMjResolution')?.value === '2k' ? '2k' : '1k',
     stylize:Number($('#imageMjStylize').value),
@@ -5227,15 +5231,15 @@ $('#imageForm').onsubmit = async event => {
   if (Array.from(prompt).length > imagePromptMaxLength) return;
   const modelId = $('#imageModel').value;
   if (!modelId) return toast('当前没有可用的图像模型，请稍后再试');
-  const midjourneyOptions = modelId === 'midjourney' ? currentMidjourneyOptions() : null;
+  const midjourneyOptions = isMidjourneyModel(modelId) ? currentMidjourneyOptions() : null;
   const tuziQuality = modelId === 'gpt-image-2.5' ? ($('#imageTuziQuality').value || '1k') : '';
   const quantity = commitImageQuantity($('#imageQuantity').value);
   const oversized = state.refs.image.map(referenceFileById).find(imageReferenceTooLarge);
   if (oversized) return toast(imageReferenceTooLargeText(oversized));
   // Everything is read before the composer empties for the next generation.
   const mentions = state.imagePromptMentions;
-  const size = modelId === 'midjourney' ? midjourneyOptions.aspectRatio : modelId === 'gpt-image-2.5' ? tuziImageSize() : $('#imageSize').value;
-  const quality = modelId === 'midjourney' ? midjourneyOptions.quality : modelId === 'gpt-image-2.5' ? tuziQuality : $('#imageQuality').value;
+  const size = midjourneyOptions ? midjourneyOptions.aspectRatio : modelId === 'gpt-image-2.5' ? tuziImageSize() : $('#imageSize').value;
+  const quality = midjourneyOptions ? midjourneyOptions.quality : modelId === 'gpt-image-2.5' ? tuziQuality : $('#imageQuality').value;
   const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:quantity, referenceIds:state.refs.image });
   // Edits made in the check dialog apply to this submission only; @mentions in the text still resolve.
   const checked = await checkPromptBeforeGeneration(preparation, { prompts:[prompt], modelId, source:'image' });
@@ -5275,7 +5279,7 @@ $('#videoForm').onsubmit = async event => {
 };
 const imageQuantityMin = 1;
 const imageQuantityMax = 10;
-function imageQuantityConfig(modelId=$('#imageModel')?.value) { return modelId === 'midjourney' ? { min:4, max:8, step:4 } : { min:imageQuantityMin, max:imageQuantityMax, step:1 }; }
+function imageQuantityConfig(modelId=$('#imageModel')?.value) { return isMidjourneyModel(modelId) ? { min:4, max:8, step:4 } : { min:imageQuantityMin, max:imageQuantityMax, step:1 }; }
 function imageQuantityValue(value, modelId=$('#imageModel')?.value) {
   const text = String(value ?? '').trim();
   if (!text) return null;
@@ -5309,11 +5313,11 @@ function updateImageCost() {
   const quantity = $('#imageQuantity');
   if (!cost || !quantity) return;
   const count = imageQuantityValue(quantity.value) ?? imageQuantityConfig().min;
-  const isMidjourney = $('#imageModel')?.value === 'midjourney';
+  const isMidjourney = isMidjourneyModel($('#imageModel')?.value);
   const selectedModel = $('#imageModel')?.value;
-  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : '标准';
+  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : isMidjourney && $('#imageMjResolution')?.value === '2k' ? '2K' : '标准';
   const configuredPrice = state.config.modelPrices?.find(item => item.modelId === selectedModel && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
-  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyImageCredits : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
+  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyCredits(selectedModel, $('#imageMjResolution')?.value) : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
   cost.textContent = creditText((isMidjourney ? count / 4 : count) * unitPrice);
   updateImageQuantityButtons(count);
 }
@@ -5446,6 +5450,8 @@ function priceQualityWeight(quality) {
   return plain ? Number(plain[0]) : 0;
 }
 function priceAmountText(yuan) { return Number(yuan).toFixed(2); }
+// 每张价格是整组价格除以 4，可能有三位小数（如 0.175），四舍五入会和实际扣费对不上。
+function rowAmountText(row) { return row.unit === 'image' && Math.abs(row.yuan * 100 - Math.round(row.yuan * 100)) > 1e-6 ? Number(row.yuan).toFixed(3) : priceAmountText(row.yuan); }
 // Midjourney 一次出四张，按次收费，但价格按每张展示，用户更容易和其他图片模型比较。
 function perImagePriceRow(row) {
   const count = Number(row?.imagesPerRequest);
@@ -5468,9 +5474,9 @@ function modelPriceCard(modelId, rows, kind, maxSeconds = 0) {
   const discount = officialPriceDiscount(modelId, active);
   const meta = kind === 'music' ? '音乐生成 · 按首计费' : kind === 'image' ? (Number(rows[0]?.imagesPerRequest) > 1 ? `图像生成 · 每次生成 ${rows[0].imagesPerRequest} 张` : '图像生成 · 按次计费') : '视频生成 · ' + (tiers.every(item => item.unit === 'request') ? '按次计费' : tiers.every(item => item.unit === 'second') ? '按秒计费' : '按所选清晰度计费');
   const tierRow = tiers.length > 1
-    ? `<div class="price-tier-row" role="group" aria-label="${esc(label)} 清晰度">${tiers.map(item => `<button class="price-tier${item === active ? ' active' : ''}" type="button" aria-pressed="${item === active ? 'true' : 'false'}" data-discount="${esc(officialPriceDiscount(modelId, item)?.label || '')}" data-discount-detail="${esc(officialPriceDiscount(modelId, item)?.detail || '')}" data-amount="${priceAmountText(perImagePriceRow(item).yuan)}" data-unit="${esc(priceUnitText(perImagePriceRow(item)))}" data-credits="${esc(priceCreditsText(perImagePriceRow(item).credits, perImagePriceRow(item).unit))}">${esc(item.quality)}</button>`).join('')}</div>`
+    ? `<div class="price-tier-row" role="group" aria-label="${esc(label)} 清晰度">${tiers.map(item => `<button class="price-tier${item === active ? ' active' : ''}" type="button" aria-pressed="${item === active ? 'true' : 'false'}" data-discount="${esc(officialPriceDiscount(modelId, item)?.label || '')}" data-discount-detail="${esc(officialPriceDiscount(modelId, item)?.detail || '')}" data-amount="${rowAmountText(perImagePriceRow(item))}" data-unit="${esc(priceUnitText(perImagePriceRow(item)))}" data-credits="${esc(priceCreditsText(perImagePriceRow(item).credits, perImagePriceRow(item).unit))}">${esc(item.quality)}</button>`).join('')}</div>`
     : `<div class="price-tier-row"><span class="price-tier price-tier-static">${esc(tiers[0].quality)}</span></div>`;
-  return `<article class="price-model-card"><header class="price-model-card-head">${modelIcon(modelId)}<div><h3>${esc(label)}</h3><small>${meta}</small></div><span class="price-model-discount"${discount ? '' : ' hidden'} title="${esc(discount?.detail || '')}" aria-label="${esc(discount ? `${discount.label}。${discount.detail}` : '')}">${esc(discount?.label || '')}</span></header><div class="price-model-figure"><span class="price-model-currency">¥</span><strong class="price-model-amount">${priceAmountText(perImagePriceRow(active).yuan)}</strong><span class="price-model-unit">${esc(priceUnitText(perImagePriceRow(active)))}</span></div><p class="price-model-credits">${priceCreditsText(perImagePriceRow(active).credits, perImagePriceRow(active).unit)}</p>${tierRow}</article>`;
+  return `<article class="price-model-card"><header class="price-model-card-head">${modelIcon(modelId)}<div><h3>${esc(label)}</h3><small>${meta}</small></div><span class="price-model-discount"${discount ? '' : ' hidden'} title="${esc(discount?.detail || '')}" aria-label="${esc(discount ? `${discount.label}。${discount.detail}` : '')}">${esc(discount?.label || '')}</span></header><div class="price-model-figure"><span class="price-model-currency">¥</span><strong class="price-model-amount">${rowAmountText(perImagePriceRow(active))}</strong><span class="price-model-unit">${esc(priceUnitText(perImagePriceRow(active)))}</span></div><p class="price-model-credits">${priceCreditsText(perImagePriceRow(active).credits, perImagePriceRow(active).unit)}</p>${tierRow}</article>`;
 }
 function catalogPriceItems(items) {
   return items?.filter(item => item?.kind !== 'audio' || item.modelId?.startsWith('suno-'));

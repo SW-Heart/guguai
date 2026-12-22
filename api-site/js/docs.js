@@ -1,5 +1,5 @@
 // API reference and code samples, generated from the live model catalog.
-import { $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=7';
+import { isMidjourney, $, $$, escapeHtml, loadCatalog, modelSpecHtml, state } from './core.js?v=8';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
@@ -81,10 +81,8 @@ const MUSIC_EXTEND_LYRICS = '[副歌]\n雨停在天亮以前\n我把歌唱到明
 // AI lyrics is billed per request at this fixed price.
 const LYRICS_CREDITS = 1;
 
-/** Ready-to-run music samples: create a task, then query it until the songs are ready. */
-function musicSamples(model, scenario) {
-  const base = state.baseUrl || `${location.origin}/v1`;
-  const fields = scenario === 'custom'
+function musicFields(model, scenario) {
+  return scenario === 'custom'
     ? [['model', model.id], ['mode', 'custom'], ['title', '雨夜街角'], ['prompt', MUSIC_LYRICS], ['style', '城市流行，钢琴，温暖'], ['vocal_gender', 'female'], ['n', 2]]
     : scenario === 'instrumental'
       ? [['model', model.id], ['mode', 'custom'], ['instrumental', true], ['style', '轻柔钢琴与弦乐，舒缓，适合阅读'], ['n', 2]]
@@ -93,6 +91,12 @@ function musicSamples(model, scenario) {
         : scenario === 'extend'
           ? [['model', model.id], ['audio_url', EXAMPLE.audio], ['action', 'extend'], ['continue_at', 60], ['prompt', MUSIC_EXTEND_LYRICS], ['n', 2]]
           : [['model', model.id], ['prompt', '雨夜城市里的一首温柔流行歌，钢琴和弦乐'], ['n', 2]];
+}
+
+/** Ready-to-run music samples: create a task, then query it until the songs are ready. */
+function musicSamples(model, scenario) {
+  const base = state.baseUrl || `${location.origin}/v1`;
+  const fields = musicFields(model, scenario);
   const py = value => typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? String(value) : JSON.stringify(value);
   const js = value => typeof value === 'string' ? (value.includes('\n') ? `\`${value}\`` : `'${value}'`) : String(value);
   const python = `import time
@@ -152,6 +156,101 @@ curl ${base}/music/music_xxx -H "Authorization: Bearer $GUGU_API_KEY"`;
   return { python, node, curl };
 }
 
+function sampleMode(model, scenario) {
+  const id = scenario === 'text' ? 'text' : scenario === 'first_last' ? 'first_last' : 'reference';
+  return model.modes?.find(item => item.mode === id) || model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
+}
+
+function mediaFields(model, scenario) {
+  const video = model.type === 'video';
+  const mode = sampleMode(model, scenario);
+  const size = video
+    ? mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720'
+    : model.parameters?.find(param => param.name === 'size')?.default;
+  const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
+  const withReference = scenario !== 'text';
+  const prompt = video
+    ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
+    : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
+  const fields = video
+    ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
+    : [['model', model.id], ['prompt', prompt], ['n', Number(model.parameters?.find(param => param.name === 'n')?.default ?? 1)], ...(size ? [['size', size]] : [])];
+  if (scenario === 'url') {
+    fields.push([video ? 'input_reference' : 'image', [EXAMPLE.image]]);
+    if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
+    if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
+  }
+  if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
+  return fields;
+}
+
+/** The request body a sample sends, so the response example always matches it. */
+export function sampleRequest(model, scenario = 'text') {
+  return Object.fromEntries(model.type === 'music' ? musicFields(model, scenario) : mediaFields(model, scenario));
+}
+
+const EXAMPLE_TASK_ID = 'xxx';
+const EXAMPLE_CREATED = 1767225600;
+
+function sampleCredits(model, quality, units) {
+  const rows = model.pricing || [];
+  const row = rows.find(item => String(item.quality).toLowerCase() === String(quality).toLowerCase()) || rows[0];
+  return row ? Number((row.credits * (row.unit === 'second' ? units.seconds : units.count)).toFixed(4)) : 0;
+}
+
+/** The task object returned for a sample request, right after creation (queued) or once finished (completed). */
+export function sampleResponse(model, scenario = 'text', status = 'completed') {
+  const request = sampleRequest(model, scenario);
+  const base = state.baseUrl || `${location.origin}/v1`;
+  const done = status === 'completed';
+  const completedAt = done ? EXAMPLE_CREATED + (model.type === 'image' ? 40 : 150) : null;
+  const [prefix, path] = { image:['img', 'images'], video:['video', 'videos'], music:['music', 'music'] }[model.type];
+  const id = `${prefix}_${EXAMPLE_TASK_ID}`;
+  const head = {
+    id, object:model.type, model:model.id, status, progress:done ? 100 : 0,
+    created_at:EXAMPLE_CREATED, completed_at:completedAt, expires_at:done ? completedAt + 24 * 3600 : null,
+  };
+  const link = index => `${base}/${path}/${id}/content?${index === null ? '' : `index=${index}&`}token=...`;
+  const items = extra => done ? Array.from({ length:request.n }, (_, index) => ({ index, url:link(index), ...extra?.(index) })) : [];
+  if (model.type === 'video') {
+    const mode = sampleMode(model, scenario);
+    const size = mode?.sizes?.find(item => item.size === request.size);
+    return {
+      ...head, seconds:request.seconds, size:request.size, aspect_ratio:size?.aspect_ratio || '16:9', resolution:size?.resolution || '720p', mode:mode?.mode || 'text',
+      credits:sampleCredits(model, size?.resolution, { seconds:Number(request.seconds), count:1 }), url:done ? link(null) : null, error:null,
+    };
+  }
+  if (model.type === 'music') return {
+    ...head, n:request.n, mode:request.mode || (request.audio_url ? 'custom' : 'simple'), instrumental:Boolean(request.instrumental),
+    ...(request.action ? { action:request.action } : {}), ...(request.continue_at !== undefined ? { continue_at:request.continue_at } : {}),
+    credits:sampleCredits(model, '', { count:request.n }),
+    data:items(index => ({ title:request.title || '雨夜街角', duration:index % 2 ? 176.9 : 182.4, cover_url:'https://...' })), error:null,
+  };
+  const defaultOf = name => model.parameters?.find(param => param.name === name)?.default;
+  const quality = defaultOf('quality');
+  const resolution = defaultOf('resolution');
+  return {
+    ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
+    credits:sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(), error:null,
+  };
+}
+
+/** Pretty JSON with each result item kept on one line. */
+export function responseText(value) {
+  const { data } = value;
+  if (!data?.length) return JSON.stringify(value, null, 2);
+  const lines = data.map(item => `    { ${Object.entries(item).map(([key, entry]) => `"${key}": ${JSON.stringify(entry)}`).join(', ')} }`).join(',\n');
+  return JSON.stringify({ ...value, data:'@data' }, null, 2).replace('"@data"', () => `[\n${lines}\n  ]`);
+}
+
+function responseNote(model, scenario) {
+  const created = `创建成功时先返回同样结构的任务：status 为 queued，${model.type === 'video' ? 'url 为 null' : 'data 为空数组'}；完成后再查询，返回如上。`;
+  if (isMidjourney(model)) return `${created}四张图是四个独立的图片链接，不是一张四宫格拼图。n 为 8 时返回 index 0–7，按 2 组计费；其中一组失败时只返回另一组的 4 张，失败的一组退回积分。`;
+  if (model.type === 'image') return `${created}n 大于 1 时，data 中每张图片一项。`;
+  if (scenario === 'url' && model.id.startsWith('happywan')) return `${created}参考视频的时长也会计费，实际 credits 会高于示例。`;
+  return created;
+}
+
 /**
  * Ready-to-run samples for one model and scenario: create a task (optionally
  * with reference media), then query it with the task ID until it finishes;
@@ -161,30 +260,13 @@ export function modelSamples(model, scenario = 'text') {
   if (model.type === 'music') return musicSamples(model, scenario);
   const base = state.baseUrl || `${location.origin}/v1`;
   const video = model.type === 'video';
-  const modeId = scenario === 'text' ? 'text' : scenario === 'first_last' ? 'first_last' : 'reference';
-  const mode = model.modes?.find(item => item.mode === modeId) || model.modes?.find(item => item.mode === 'text') || model.modes?.[0];
-  const size = video
-    ? mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720'
-    : model.parameters?.find(param => param.name === 'size')?.default;
-  const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
   const withReference = scenario !== 'text';
-  const prompt = video
-    ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
-    : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
   const path = video ? '/videos' : withReference ? '/images/edits' : '/images/generations';
   const queryPath = video ? '/videos' : '/images';
   const idExample = video ? 'video_xxx' : 'img_xxx';
   const interval = video ? 10 : 5;
-  const fields = video
-    ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
-    : [['model', model.id], ['prompt', prompt], ['n', Number(model.parameters?.find(param => param.name === 'n')?.default ?? 1)], ...(size ? [['size', size]] : [])];
+  const fields = mediaFields(model, scenario);
   const imageField = video ? 'input_reference' : 'image';
-  if (scenario === 'url') {
-    fields.push([imageField, [EXAMPLE.image]]);
-    if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
-    if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
-  }
-  if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
   const resultText = video ? 'url 就是视频链接' : 'data[].url 就是图片链接';
   const resultPy = video ? 'print("视频链接:", task["url"])' : 'print("图片链接:", [item["url"] for item in task["data"]])';
   const resultJs = video ? "console.log('视频链接:', task.url);" : "console.log('图片链接:', task.data.map(item => item.url));";
@@ -280,7 +362,7 @@ curl ${base}${queryPath}/${idExample} -H "Authorization: Bearer $GUGU_API_KEY"`;
 // on top of the language tabs. Used in the model dialog and the API reference.
 const widgets = new Map();
 
-export function sampleWidgetHtml(name, model) {
+export function sampleWidgetHtml(name, model, { response = false } = {}) {
   const scenarios = sampleScenarios(model);
   return `<div class="sample-widget">
     ${scenarios.length > 1 ? `<div class="segmented scenario-tabs" role="tablist" aria-label="调用场景" data-scenario-tabs="${escapeHtml(name)}">${scenarios.map((item, index) => `<button type="button" role="tab" data-scenario="${item.id}" aria-selected="${index === 0}">${escapeHtml(item.label)}</button>`).join('')}</div>` : ''}
@@ -292,6 +374,9 @@ export function sampleWidgetHtml(name, model) {
       <pre class="code-block" data-sample-output="${escapeHtml(name)}"></pre>
     </div>
     <p class="sample-note" data-sample-note="${escapeHtml(name)}" hidden></p>
+    ${response ? `<h4>返回示例</h4>
+    <pre class="code-block" data-sample-response="${escapeHtml(name)}"></pre>
+    <p class="sample-note" data-response-note="${escapeHtml(name)}"></p>` : ''}
   </div>`;
 }
 
@@ -302,6 +387,11 @@ export function setSampleScenario(name, scenario) {
   $$(`[data-scenario-tabs="${name}"] [data-scenario]`).forEach(button => button.setAttribute('aria-selected', String(button.dataset.scenario === scenario)));
   const note = $(`[data-sample-note="${name}"]`);
   if (note) { note.textContent = SCENARIO_NOTES[scenario] || ''; note.hidden = !SCENARIO_NOTES[scenario]; }
+  const response = $(`[data-sample-response="${name}"]`);
+  if (response) {
+    response.textContent = responseText(sampleResponse(widget.model, scenario));
+    $(`[data-response-note="${name}"]`).textContent = responseNote(widget.model, scenario);
+  }
   const samplesFor = modelSamples(widget.model, scenario);
   renderSampleTabs(name, language => samplesFor[language]);
 }
@@ -323,7 +413,8 @@ export async function renderDocs() {
   try { catalog = await loadCatalog(); }
   catch (error) { body.innerHTML = `<h1 id="docs-title">接口文档</h1><p class="empty-state">文档读取失败：${escapeHtml(error.message)}</p>`; return; }
   const base = state.baseUrl;
-  const image = catalog.find(model => model.type === 'image');
+  // Midjourney returns groups of four, so the general image example uses a per-image model.
+  const image = catalog.find(model => model.id === 'gpt-image-2') || catalog.find(model => model.type === 'image' && !isMidjourney(model)) || catalog.find(model => model.type === 'image');
   const video = catalog.find(model => model.type === 'video');
   const videoMode = video?.modes?.find(mode => mode.mode === 'text') || video?.modes?.[0];
   const videoSize = videoMode?.sizes?.find(item => item.resolution === '720p')?.size || videoMode?.sizes?.[0]?.size || '1280x720';
@@ -413,47 +504,21 @@ Invoke-RestMethod @request`)}
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">说明</th></tr></thead><tbody>
       <tr><td><code>model</code></td><td>必填，图片模型 ID</td></tr>
       <tr><td><code>prompt</code></td><td>必填，画面描述，最多 5000 个字符</td></tr>
-      <tr><td><code>n</code></td><td>生成张数，默认 1，最多 10，每张单独计费；Midjourney 为 4 或 8</td></tr>
+      <tr><td><code>n</code></td><td>生成张数，默认 1，最多 10，每张单独计费；Midjourney 只能为 4 或 8，默认 4，每 4 张为一组计费</td></tr>
       <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型参数</a> 中的参数表和尺寸表</td></tr>
-      <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code></td></tr>
+      <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 没有这个参数，两个版本的清晰度都用 <code>resolution</code> 设置</td></tr>
       <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
     </tbody></table></div>
     <p><code>/v1/images/edits</code> 同时支持 multipart/form-data 上传文件，字段名为 <code>image</code> 或 <code>image[]</code>；JSON 请求中 <code>image</code> 可以是图片的 https 链接、data URL 或它们组成的数组。</p>
-    ${codeBlock(`curl ${base}/images/generations \\
+    ${image ? `${codeBlock(`curl ${base}/images/generations \\
   -H "Authorization: Bearer $GUGU_API_KEY" \\
   -H "Content-Type: application/json; charset=utf-8" \\
-  -d '{
-    "model": "${image?.id || 'gpt-image-2'}",
-    "prompt": "一只在雨夜霓虹街头散步的橘猫",
-    "n": 1
-  }'`)}
+  -d '${JSON.stringify(sampleRequest(image), null, 2).replaceAll('\n', '\n  ')}'`)}
     <p>创建成功会立即返回任务，此时还没有图片：</p>
-    ${codeBlock(`{
-  "id": "img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60",
-  "object": "image",
-  "model": "${image?.id || 'gpt-image-2'}",
-  "status": "queued",
-  "progress": 0,
-  "created_at": 1767225600,
-  "completed_at": null,
-  "expires_at": null,
-  "n": 1,
-  "size": "1024x1024",
-  "credits": 1,
-  "data": [],
-  "error": null
-}`)}
+    ${codeBlock(responseText(sampleResponse(image, 'text', 'queued')))}
     <p>生成完成后查询任务，<code>data</code> 中给出每张图片的链接，打开即可下载，无需携带密钥：</p>
-    ${codeBlock(`{
-  "id": "img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60",
-  "object": "image",
-  "status": "completed",
-  "progress": 100,
-  "data": [
-    { "index": 0, "url": "${base}/images/img_6f1c0a9e2b7d4c3a8e5f1b2c3d4e5f60/content?index=0&token=..." }
-  ],
-  "error": null
-}`)}
+    ${codeBlock(responseText(sampleResponse(image)))}` : ''}
+    <p>每个模型的调用示例和返回示例见 <a href="#models">模型参数</a>。</p>
 
     <h2 id="videos">视频生成</h2>
     <p>与 OpenAI Videos 接口一致，一次请求生成一个视频。</p>
@@ -475,33 +540,10 @@ Invoke-RestMethod @request`)}
     "seconds": "${videoSeconds}",
     "size": "${videoSize}"
   }'`)}
-    ${codeBlock(`{
-  "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
-  "object": "video",
-  "model": "${video?.id || 'seedance-2.0'}",
-  "status": "in_progress",
-  "progress": 35,
-  "created_at": 1767225600,
-  "completed_at": null,
-  "expires_at": null,
-  "seconds": "${videoSeconds}",
-  "size": "${videoSize}",
-  "aspect_ratio": "${videoMode?.sizes?.find(item => item.size === videoSize)?.aspect_ratio || '16:9'}",
-  "resolution": "${videoMode?.sizes?.find(item => item.size === videoSize)?.resolution || '720p'}",
-  "mode": "text",
-  "credits": 15,
-  "url": null,
-  "error": null
-}`)}
+    ${video ? `<p>创建成功会立即返回任务，此时还没有视频：</p>
+    ${codeBlock(responseText(sampleResponse(video, 'text', 'queued')))}
     <p>生成完成后查询任务，<code>url</code> 就是视频链接，打开即可下载，无需携带密钥：</p>
-    ${codeBlock(`{
-  "id": "video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
-  "object": "video",
-  "status": "completed",
-  "progress": 100,
-  "url": "${base}/videos/video_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d/content?token=...",
-  "error": null
-}`)}
+    ${codeBlock(responseText(sampleResponse(video)))}` : ''}
     <p>需要参考图、参考视频或参考音频时，见下方 <a href="#references">参考素材</a>。</p>
 ${music ? `
     <h2 id="music">音乐生成</h2>
@@ -658,7 +700,7 @@ else:
       <tr><td><code>credits</code></td><td>全部</td><td>本次实际扣除的积分，失败退回的部分不计入</td></tr>
       <tr><td><code>error</code></td><td>全部</td><td>失败或部分失败时为 <code>{ "code", "message" }</code>，否则为 <code>null</code></td></tr>
       <tr><td><code>n</code></td><td>图片${music ? '、音乐' : ''}</td><td>本次生成的数量</td></tr>
-      <tr><td><code>size</code> · <code>quality</code></td><td>图片</td><td>实际使用的尺寸（或画幅）和清晰度</td></tr>
+      <tr><td><code>size</code> · <code>quality</code></td><td>图片</td><td>实际使用的尺寸（或画幅）和清晰度；Midjourney V9 的 <code>quality</code> 为画面质量，另有 <code>resolution</code> 表示清晰度</td></tr>
       <tr><td><code>data</code></td><td>图片${music ? '、音乐' : ''}</td><td>已生成的结果，每项含 <code>index</code>（第几项，从 0 开始）和 <code>url</code>${music ? '；音乐另有 <code>title</code>、<code>duration</code>（秒）和 <code>cover_url</code>' : ''}。失败的项不会出现</td></tr>
       <tr><td><code>seconds</code> · <code>size</code> · <code>aspect_ratio</code> · <code>resolution</code> · <code>mode</code></td><td>视频</td><td>本次使用的时长、size 写法、画幅、清晰度和生成方式</td></tr>
       <tr><td><code>url</code></td><td>视频</td><td>视频链接，完成前为 <code>null</code></td></tr>
@@ -738,7 +780,7 @@ else:
     <ul>
       <li>价格与 GuGu AI 官网、客户端一致，1 积分 = ¥0.1。各模型价格见 <a href="#models">模型参数</a>，也可以在 <a href="/models" data-route="/models">模型</a> 页面查看。</li>
       <li>创建任务时按所选参数扣除积分，任务对象的 <code>credits</code> 为本次实际扣除的积分；生成失败会自动退回。</li>
-      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
+      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，2K 高清的单价更高。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
       <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
       <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>
@@ -754,7 +796,7 @@ else:
 
     <h2 id="models">模型参数</h2>
     <p>模型、可选参数和价格会随服务状态更新，以本页和 <code>GET /v1/models/{model}</code> 的返回为准。</p>
-    ${catalog.map(model => `<section class="doc-model" id="doc-${escapeHtml(model.id)}"><h3>${escapeHtml(model.name)} <code>${escapeHtml(model.id)}</code></h3>${modelSpecHtml(model)}<h4>调用示例</h4>${sampleWidgetHtml(`doc-${model.id}`, model)}</section>`).join('')}
+    ${catalog.map(model => `<section class="doc-model" id="doc-${escapeHtml(model.id)}"><h3>${escapeHtml(model.name)} <code>${escapeHtml(model.id)}</code></h3>${modelSpecHtml(model)}<h4>调用示例</h4>${sampleWidgetHtml(`doc-${model.id}`, model, { response:true })}</section>`).join('')}
   `;
   if (video) mountSampleWidget('doc-references', video);
   if (music) mountSampleWidget('doc-music', music);

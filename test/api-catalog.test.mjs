@@ -19,7 +19,7 @@ const prices = [
   { modelId:'seedance-2.0', quality:'720p', duration:5, credits:2, yuan:0.2, unit:'second', available:true },
 ];
 const catalog = buildApiModelCatalog({
-  imageModels:[{ id:'gpt-image-2.5', label:'GPT Image 2.5' }, { id:'gpt-image-2', label:'GPT-Image-2' }, { id:'midjourney', label:'Midjourney' }],
+  imageModels:[{ id:'gpt-image-2.5', label:'GPT Image 2.5' }, { id:'gpt-image-2', label:'GPT-Image-2' }, { id:'midjourney', label:'Midjourney' }, { id:'midjourney-v8.2', label:'Midjourney V8.2' }],
   videoModels:[videoModel, { ...videoModel, id:'hidden', availability:'coming-soon' }],
   prices,
   imageAspectRatios:['1:1', '16:9', '9:16'],
@@ -27,7 +27,7 @@ const catalog = buildApiModelCatalog({
 const model = id => catalog.find(item => item.id === id);
 
 test('catalog lists only available models with OpenAI model objects', () => {
-  assert.deepEqual(catalog.map(item => item.id), ['gpt-image-2.5', 'gpt-image-2', 'midjourney', 'seedance-2.0']);
+  assert.deepEqual(catalog.map(item => item.id), ['gpt-image-2.5', 'gpt-image-2', 'midjourney', 'midjourney-v8.2', 'seedance-2.0']);
   assert.deepEqual(publicModelObject(model('gpt-image-2')), { id:'gpt-image-2', object:'model', created:model('gpt-image-2').created, owned_by:'gugu-ai', type:'image', name:'GPT-Image-2' });
   assert.deepEqual(model('seedance-2.0').pricing, [{ quality:'720p', seconds:5, unit:'second', credits:2, yuan:0.2 }]);
   const text = model('seedance-2.0').modes[0];
@@ -76,6 +76,16 @@ test('image requests map OpenAI sizes and tiers', () => {
   assert.equal(normalizeImageRequest(model('midjourney'), { prompt:'猫', resolution:'2K' }).input.midjourneyOptions.resolution, '2k');
   assert.throws(() => normalizeImageRequest(model('midjourney'), { prompt:'猫', resolution:'4k' }), /resolution/);
   assert.equal(normalizeImageRequest(model('midjourney'), { prompt:'猫', version:'8.2' }).input.midjourneyOptions.version, '9', 'legacy versions are accepted and generated as V9');
+  const v82 = normalizeImageRequest(model('midjourney-v8.2'), { prompt:'猫', version:'9', resolution:'2k', n:8 });
+  assert.equal(v82.input.modelId, 'midjourney-v8.2');
+  assert.equal(v82.input.midjourneyOptions.version, '8.2', 'the model decides the version');
+  assert.equal(v82.input.quantity, 8);
+  const names = id => model(id).parameters.map(item => item.name);
+  assert.ok(names('midjourney').includes('quality') && names('midjourney').includes('draft'));
+  assert.ok(!names('midjourney-v8.2').includes('quality') && !names('midjourney-v8.2').includes('draft'), 'V8.2 does not list options that have no effect');
+  const ignored = normalizeImageRequest(model('midjourney-v8.2'), { prompt:'猫', quality:'2', draft:true });
+  assert.equal(ignored.params.quality, undefined, 'they are still accepted, but not reported as used');
+  assert.match(model('midjourney').parameters.find(item => item.name === 'version').description, /V8\.2 请使用模型 midjourney-v8\.2/);
   assert.throws(() => normalizeImageRequest(model('midjourney'), { prompt:'猫', version:'99' }), error => error.apiParam === 'version');
 });
 
@@ -111,9 +121,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=21'));
+  assert.ok(html.includes('/js/app.js?v=22'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=15'));
+  assert.ok(html.includes('/styles/console.css?v=16'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   assert.doesNotMatch(html, /[↗→]/);
@@ -136,13 +146,13 @@ test('API platform is a standalone front end with matching cache keys', async ()
       keys.set(match[1], match[2]);
     }
   }
-  assert.equal(keys.get('core.js'), '7');
+  assert.equal(keys.get('core.js'), '8');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '14');
-  assert.equal(keys.get('insights.js'), '9');
+  assert.equal(keys.get('docs.js'), '15');
+  assert.equal(keys.get('insights.js'), '10');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
-  assert.equal(keys.get('notifications.js'), '4');
+  assert.equal(keys.get('notifications.js'), '5');
   await access(new URL('icons/models/suno.svg', site));
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');
@@ -353,4 +363,46 @@ test('API covers accept an empty prompt but extend and plain custom songs still 
   assert.equal(cover.input.musicAction, 'cover');
   assert.throws(() => normalizeMusicRequest(suno, { audio_url:'https://example.org/song.mp3', action:'extend', continue_at:10 }), /prompt/);
   assert.throws(() => normalizeMusicRequest(suno, { mode:'custom', style:'流行' }), /prompt/);
+});
+
+test('every model documents a response that matches its own sample request', async t => {
+  const { copyFile, mkdtemp, readdir, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  // The site modules are plain .js files, so load them from a module folder.
+  const dir = await mkdtemp(path.join(tmpdir(), 'gugu-api-docs-'));
+  const names = ['location', 'document', 'window', 'localStorage'];
+  const saved = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name));
+  t.after(async () => {
+    names.forEach((name, index) => { if (saved[index]) Object.defineProperty(globalThis, name, saved[index]); else delete globalThis[name]; });
+    await rm(dir, { recursive:true, force:true });
+  });
+  const source = new URL('../api-site/js/', import.meta.url);
+  for (const file of await readdir(source)) if (file.endsWith('.js')) await copyFile(new URL(file, source), path.join(dir, file));
+  await writeFile(path.join(dir, 'package.json'), '{"type":"module"}');
+  const stubs = [{ origin:'https://api.example.test', pathname:'/' }, { querySelector:() => null, querySelectorAll:() => [], addEventListener() {} }, globalThis, { getItem:() => null, setItem() {} }];
+  names.forEach((name, index) => Object.defineProperty(globalThis, name, { value:stubs[index], configurable:true, writable:true }));
+  const docs = await import(pathToFileURL(path.join(dir, 'docs.js')).href);
+
+  const models = process.env.API_CATALOG_FILE ? JSON.parse(await (await import('node:fs/promises')).readFile(process.env.API_CATALOG_FILE, 'utf8')).models
+    : [...catalog, ...buildApiModelCatalog({ musicModels:[{ id:'suno-v6.1', label:'Suno' }], prices:[{ modelId:'suno-v6.1', quality:'单曲', credits:2.5, yuan:0.25, unit:'song' }] })];
+  for (const item of models) for (const { id:scenario } of docs.sampleScenarios(item)) {
+    const label = `${item.id} ${scenario}`;
+    const body = docs.sampleRequest(item, scenario);
+    const count = name => (body[name] || []).length;
+    const { params } = item.type === 'image' ? normalizeImageRequest(item, body)
+      : item.type === 'music' ? normalizeMusicRequest(item, body)
+        : normalizeVideoRequest(item, scenario === 'file' ? { ...body, mode:'reference' } : body, { referenceCounts:{ image:scenario === 'file' ? 1 : count('input_reference'), video:count('reference_videos'), audio:count('reference_audios') } });
+    const response = docs.sampleResponse(item, scenario);
+    const shown = item.type === 'image' ? ['n', 'size', 'quality', 'resolution'] : item.type === 'music' ? ['n', 'mode', 'instrumental', 'action', 'continue_at'] : ['seconds', 'size', 'aspect_ratio', 'resolution', 'mode'];
+    for (const name of shown) assert.equal(response[name], params[name], `${label} ${name}`);
+    assert.equal(response.model, item.id);
+    if (item.type === 'video') assert.match(response.url, /\/content\?token=/);
+    else assert.deepEqual(response.data.map(entry => entry.index), Array.from({ length:params.n }, (_, index) => index), label);
+    assert.deepEqual(JSON.parse(docs.responseText(response)), response, `${label} is valid JSON`);
+    assert.deepEqual(Object.keys(JSON.parse(docs.responseText(response))), Object.keys(response), `${label} keeps the field order`);
+  }
+  const mj = docs.sampleResponse(models.find(item => item.id === 'midjourney'));
+  assert.equal(mj.data.length, 4);
 });

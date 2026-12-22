@@ -87,11 +87,14 @@ export const modelName = id => state.catalog?.find(model => model.id === id)?.na
 export const typeLabel = type => ({ image:'图片', video:'视频', music:'音乐', lyrics:'写词' })[type] || '视频';
 export const taskStatusText = { queued:'排队中', in_progress:'生成中', completed:'已完成', failed:'失败' };
 
+/** Every Midjourney version draws and bills in groups of four images. */
+export const isMidjourney = model => /^midjourney(-|$)/.test(model.id);
+
 export function priceUnit(model, row) {
   if (row.unit === 'second') return '秒';
   if (row.unit === 'song' || model.type === 'music') return '首';
   if (model.type === 'video') return '次';
-  return model.id === 'midjourney' ? '组（4 张）' : '张';
+  return isMidjourney(model) ? '组（4 张）' : '张';
 }
 
 /** Default length of a video when seconds is not passed. */
@@ -180,7 +183,7 @@ function billingText(model, row) {
     return '按次：每个视频固定价格，与时长无关';
   }
   if (model.type === 'music') return '每首歌单独计费，n 首即 n 倍';
-  if (model.id === 'midjourney') return '每 4 张为一组，n 为 8 时按 2 组计费';
+  if (isMidjourney(model)) return '每 4 张为一组，n 为 8 时按 2 组计费';
   return '每张单独计费，n 张即 n 倍';
 }
 

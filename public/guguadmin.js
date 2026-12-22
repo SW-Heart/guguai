@@ -78,7 +78,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     client: { userLabel: '用户 ID' },
   };
   const taskFilterCategories = new Set(Object.entries(logFilterSpec).filter(([, spec]) => spec.taskId).map(([key]) => key));
-  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议', 'tuzi-image': 'Tuzi 图像协议', 'wj-image': 'WJ 图像协议', 'duomi-image': 'Duomi 图像协议', 'yk-image': 'YK 图像协议' };
+  const adapterLabels = { 'yk-video': 'YK 视频', 'wj-video': 'WJ 视频协议', 'diw-video': 'DIW 视频协议', 'cntcn-video': 'CNTCN 视频协议', 'autodl-comfyui': 'AutoDL 工作流协议', 'tuzi-image': 'Tuzi 图像协议', 'wj-image': 'WJ 图像协议', 'duomi-image': 'Duomi 图像协议', 'yk-image': 'YK 图像协议', 'ttapi-image': 'TTAPI 图像协议' };
   const kindLabels = { image: '图片', video: '视频', text: '文本', llm: '文本', audio: '音频' };
 
   const ICONS = {
@@ -2454,7 +2454,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   }
   function routeDialogFields({ route = null, channels: allChannels = [], nextPriority = 1, logicalModelId = '', preferredChannelId = '' }) {
     // 图像协议的渠道 Key 只用于图像线路。
-    const channels = allChannels.filter(channel => !['tuzi-image', 'wj-image', 'duomi-image', 'yk-image'].includes(channel.adapterType));
+    const channels = allChannels.filter(channel => !['tuzi-image', 'wj-image', 'duomi-image', 'yk-image', 'ttapi-image'].includes(channel.adapterType));
     const preferredChannel = channels.some(channel => channel.id === preferredChannelId) ? preferredChannelId : '';
     const selectedChannel = route?.credentialId || preferredChannel || channels.find(channel => channel.configured)?.id || channels[0]?.id || '';
     const selectedModelId = route?.logicalModelId || logicalModelId;
@@ -2515,8 +2515,9 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     await showAdminDialog({ kicker: '调用线路', title: `编辑线路 · ${route.displayName}`, description: '修改渠道或上游模型 ID 后，需要重新检查线路状态。', submit: '保存', fields: routeDialogFields({ route, channels }), validate: validateRouteDialog, onRender: bindRouteBillingUnit, onSubmit: async values => { await api(`/api/admin/model-routes/${encodeURIComponent(route.id)}`, { method: 'PATCH', body: JSON.stringify({ ...(values.logicalModelId ? { logicalModelId: values.logicalModelId } : {}), credentialId: values.credentialId, upstreamModelId: values.upstreamModelId.trim(), adminEnabled: values.adminEnabled, priority: Number(values.priority), durations: values.durations, aspectRatios: values.aspectRatios, referenceLimits: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, Number(values[`${kind}ReferenceCount`])])), textPlaceholderImage: values.textPlaceholderImage, billingUnit: values.billingUnit, costYuan: Number(values.costYuan), salePriceYuan: Number(values.salePriceYuan), expectedVersion: route.version }) }); toast('线路已更新'); await loadModels({ refreshPricing: false }); } });
   }
   /* ---------- 图像模型调用线路 ---------- */
-  // 图像模型每个模型一组线路，不区分清晰度；价格仍在“价格设置”中按清晰度设置。
+  // 图像模型每个模型一组线路；个别模型的某档清晰度会优先使用另一条线路。价格仍在“价格设置”中按清晰度设置。
   function imageRouteStatusCell(route) {
+    if (route.usable && route.pausedUntil) return `${badge('auto_disabled', 'warn')}<div class="route-message">连续生成失败，${esc(new Date(route.pausedUntil).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))} 后自动重试，期间优先使用其他线路</div>`;
     const kind = route.status === 'available' ? 'ok' : route.status === 'disabled' ? 'muted' : 'bad';
     return `${badge(route.status, kind)}${route.statusMessage ? `<div class="route-message" title="${esc(route.statusMessage)}">${esc(route.statusMessage)}</div>` : ''}`;
   }
@@ -2525,6 +2526,16 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     if (route.upstreamModelId) return idText(route.upstreamModelId, '上游模型 ID');
     if (model?.fixedUpstream) return '<span class="detail">无需上游模型 ID</span>';
     return `<span class="detail" title="${esc(route.defaultUpstreamModelId)}">默认：${esc(route.defaultUpstreamModelId || '—')}</span>`;
+  }
+
+  // 自动选路时，除优先级以外的规则：某档清晰度优先走哪条线路、失败后是否换线。
+  function imageRouteRuleMarkup(model, routes, forced) {
+    if (forced || routes.filter(route => route.usable).length < 2) return '';
+    const preferred = Object.entries(model.preferredAdapterByResolution || {}).flatMap(([resolution, adapter]) => {
+      const route = routes.find(item => item.usable && item.adapterType === adapter);
+      return route ? [`<span>${esc(resolution.toUpperCase())} 优先使用 ${esc(route.displayName)}</span>`] : [];
+    }).join('');
+    return `${preferred}${model.failover ? '<span>线路故障时自动换到其他线路</span>' : ''}`;
   }
 
   function renderImageRoutePanel(data) {
@@ -2538,11 +2549,12 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
       const routes = items.filter(item => item.modelId === model.id).sort((a, b) => Number(a.priority) - Number(b.priority));
       const policy = (data.policies || []).find(item => item.modelId === model.id);
       const forcedRouteId = policy?.forcedRouteId || '';
-      const current = routes.find(route => route.id === forcedRouteId && route.usable) || routes.find(route => route.usable);
+      const forced = routes.find(route => route.id === forcedRouteId && route.usable);
+      const current = forced || routes.find(route => route.usable && !route.pausedUntil) || routes.find(route => route.usable);
       const usable = routes.filter(route => route.usable).length;
       return `<section class="route-group" data-image-route-group="${esc(model.id)}">
         <header>
-          <div class="route-group-title"><h4>${esc(model.label)}</h4><div class="route-group-meta">${current ? `<span>当前使用 ${esc(current.displayName)}</span>` : '<span class="is-unavailable">暂无可用线路，用户端不会显示该模型</span>'}<span>${routes.length} 条线路 · ${usable} 条可用</span></div></div>
+          <div class="route-group-title"><h4>${esc(model.label)}</h4><div class="route-group-meta">${current ? `<span>当前使用 ${esc(current.displayName)}</span>` : '<span class="is-unavailable">暂无可用线路，用户端不会显示该模型</span>'}<span>${routes.length} 条线路 · ${usable} 条可用</span>${imageRouteRuleMarkup(model, routes, forced)}</div></div>
           <div class="route-header-actions"><label class="route-policy">选路方式<select data-image-route-policy="${esc(model.id)}" data-version="${policy?.version || 1}"><option value="" ${!forcedRouteId ? 'selected' : ''}>自动（按优先级）</option>${routes.length ? `<optgroup label="固定使用某条线路">${routes.map(route => `<option value="${esc(route.id)}" ${forcedRouteId === route.id ? 'selected' : ''}>固定使用 · ${esc(route.displayName)}</option>`).join('')}</optgroup>` : ''}</select></label><button class="btn btn-sm" data-add-image-route="${esc(model.id)}" type="button">新增线路</button></div>
         </header>
         ${routes.length ? `<div class="table-wrap"><table class="route-table" aria-label="${esc(model.label)} 调用线路"><thead><tr><th>优先级</th><th>线路 / 上游模型</th><th>状态</th><th class="is-actions">操作</th></tr></thead><tbody>${routes.map(route => `<tr class="${current?.id === route.id ? 'is-selected' : ''}"${routeIssueAttributes(route, issues.has(route))}>
@@ -2903,7 +2915,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   const userCell = (_userId, nickname, extra = '') => nickname || extra ? `<span class="cell-clip log-user" title="${esc(nickname || extra)}">${esc(nickname || extra)}</span>` : '<span class="muted">—</span>';
   const signedAmount = value => `<b class="${Number(value) < 0 ? 'danger-text' : 'success-text'}">${Number(value) >= 0 ? '+' : ''}${money(value)}</b>`;
   function logModelName(item) {
-    const names = { ...routeModelLabels, 'gpt-image-2': 'GPT Image 2', 'gpt-image-2.5': 'GPT Image 2.5', 'gpt-image-2.6': 'GPT Image 2.6', midjourney: 'Midjourney V9', grok: 'Grok 1.5', oai: 'Omni Flash', 'veo-31': 'Veo 3.1', veo: 'Veo 3.1 Fast', 'minimax-h3': 'Minimax H3', 'video-upscale': '视频高清放大', 'seedance-2.0-text': 'Seedance 2.0', 'seedance-2.0-img': 'Seedance 2.0' };
+    const names = { ...routeModelLabels, 'gpt-image-2': 'GPT Image 2', 'gpt-image-2.5': 'GPT Image 2.5', 'gpt-image-2.6': 'GPT Image 2.6', midjourney: 'Midjourney V9', 'midjourney-v8.2': 'Midjourney V8.2', grok: 'Grok 1.5', oai: 'Omni Flash', 'veo-31': 'Veo 3.1', veo: 'Veo 3.1 Fast', 'minimax-h3': 'Minimax H3', 'video-upscale': '视频高清放大', 'seedance-2.0-text': 'Seedance 2.0', 'seedance-2.0-img': 'Seedance 2.0' };
     const name = item.modelName || names[item.modelId] || item.modelId || '—';
     const doc = item.details || {};
     const quality = item.quality || item.resolution || doc.quality || doc.resolution || '';

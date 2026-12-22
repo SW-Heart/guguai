@@ -74,6 +74,10 @@ test('cards initialize on the cheapest tier and carry independent discount value
   assert.match(html, /title="比官方价格低13%。按官方 16:9、无参考视频/);
   assert.match(html, /<header class="price-model-card-head">.*class="price-model-discount".*<\/header>/);
   assert.match(context.modelPriceCard('midjourney', [row('标准', 0.4, 'request')], 'image'), /class="price-model-discount" hidden/);
+  const mjCard = context.modelPriceCard('midjourney', [{ ...row('标准', 0.7, 'request'), credits:7, imagesPerRequest:4 }, { ...row('2K', 0.8, 'request'), credits:8, imagesPerRequest:4 }], 'image');
+  assert.match(mjCard, /price-model-amount">0\.175</, 'a per-image price is not rounded');
+  assert.match(mjCard, /data-amount="0\.20"/);
+  assert.match(mjCard, /1\.75 积分 \/ 张/);
 });
 
 test('tier clicks update and hide the badge along with the displayed price', () => {
@@ -134,7 +138,7 @@ test('Kling 4.5 compares 480p and 1080p with its supplied list price and Kling 4
 
 test('discount feature refreshes the script and style entry cache keys', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /\/app\.js\?v=696/);
+  assert.match(html, /\/app\.js\?v=697/);
   assert.match(html, /\/styles\.css\?v=462/);
   assert.match(app, /official-model-prices\.js\?v=20'/);
 });

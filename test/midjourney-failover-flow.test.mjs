@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { closeDatabase, openDatabase } from '../lib/db.mjs';
+import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
+import { createImageRoute, ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
+import { insertUser, findGeneration } from '../lib/store.mjs';
+import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
+
+test('a V9 job that TTAPI cannot draw is submitted to Duomi without a second charge, and refunded only when both fail', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mj-failover-'));
+  Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test' });
+  const { __test } = await import('../server.mjs');
+  openDatabase({ file:path.join(dir, 'studio.db') });
+  const originalFetch = globalThis.fetch;
+  try {
+    ensureDefaultModelRoutes();
+    ensureDefaultImageRoutes();
+    createImageRoute({ modelId:'midjourney', credentialId:'ttapi-image', upstreamModelId:'', priority:1 }, {});
+    const at = new Date().toISOString();
+    const user = { id:randomUUID(), username:'mj', passwordHash:'x', role:'user', status:'active', credits:0, creditBalanceMicro:0, creditHeldMicro:0, createdAt:at, updatedAt:at };
+    insertUser(user);
+    await grantSignupBonus(user.id, 20);
+    const scope = { deviceId:'mj-device', workspaceId:'mj-workspace' };
+    const calls = [];
+    globalThis.fetch = async (url, options = {}) => {
+      const channel = String(url).includes('ttapi') ? 'ttapi' : 'duomi';
+      calls.push([channel, options.method || 'GET']);
+      const reply = channel === 'ttapi' ? { status:'FAILED', message:'Execution error, system exception.' } : { code:500, msg:'service unavailable' };
+      return new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
+    };
+    const submitted = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a teapot', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
+    assert.equal(submitted.status, 202);
+    assert.equal(walletOf(user.id).balance, 13);
+    const read = () => findGeneration(user.id, submitted.data.tasks[0].id, scope);
+    assert.equal(read().provider, 'ttapi');
+    await __test.processGenerationTask(user.id, read());
+    assert.equal(read().status, 'queued');
+    assert.equal(read().provider, 'duomi', 'the retry is saved with the backup channel');
+    assert.equal(walletOf(user.id).balance, 13, 'switching channels does not charge again');
+    for (let index = 0; index < 5 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
+    assert.equal(read().status, 'failed');
+    assert.equal(read().creditStatus, 'refunded');
+    assert.equal(walletOf(user.id).balance, 20);
+    const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
+    assert.equal(posts[0], 'ttapi');
+    assert.ok(posts.slice(1).length && posts.slice(1).every(channel => channel === 'duomi'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    closeDatabase({ checkpoint:false });
+    rmSync(dir, { recursive:true, force:true });
+  }
+});

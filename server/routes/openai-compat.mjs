@@ -379,6 +379,7 @@ export function createOpenAiCompatRoute({
       n:task.generationIds.length,
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
+      ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
       credits:state.credits,
       data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id), completedAt ? completedAt + RESULT_RETENTION_SECONDS : null) })),
       error:state.error,

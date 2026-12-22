@@ -1,11 +1,11 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=7';
-import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=14';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=8';
+import { mountSampleWidget, refreshSampleTabs, renderDocs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=15';
 import { hydrateIcons, icon } from './icons.js?v=2';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=9';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=10';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=4';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=5';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -273,7 +273,7 @@ function openModelDialog(modelId) {
     </section>
     <section class="model-dialog-section">
       <div class="section-head"><h3>调用示例</h3><span class="panel-hint">将 sk-gugu-... 换成你的 API 密钥</span></div>
-      ${sampleWidgetHtml('model', model)}
+      ${sampleWidgetHtml('model', model, { response:true })}
     </section>
     <footer class="model-dialog-foot">
       <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>

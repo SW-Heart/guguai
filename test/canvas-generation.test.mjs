@@ -18,6 +18,18 @@ test('canvas image request keeps GPT Image 2.5 resolution and references',()=>{
   assert.throws(()=>canvasGenerationPayload(draft,config),/最多添加 7 张/);
 });
 
+test('canvas Midjourney V8.2 has no quality choice, and V9 starts at the normal quality',()=>{
+  const models={imageModels:[{id:'midjourney',label:'Midjourney V9'},{id:'midjourney-v8.2',label:'Midjourney V8.2'}]};
+  const draft={type:'image',modelId:'midjourney-v8.2',prompt:'海岸',aspect:'1:1',quality:'1k',quantity:1,attachments:[],midjourney:{resolution:'2k'}};
+  const payload=canvasGenerationPayload(draft,models);
+  assert.equal(payload.modelId,'midjourney-v8.2');
+  assert.equal(payload.quality,'');
+  assert.equal(payload.quantity,4);
+  assert.equal(payload.midjourneyOptions.resolution,'2k');
+  draft.modelId='midjourney';
+  assert.equal(canvasGenerationPayload(draft,models).quality,'1');
+});
+
 test('canvas Midjourney request preserves advanced controls and batch size',()=>{
   const draft={type:'image',modelId:'midjourney',prompt:'电影感海岸',aspect:'16:9',quality:'2',quantity:8,attachments:[],midjourney:{version:'8.2',stylize:250,chaos:8,weird:13,seed:'42',negativePrompt:'文字',imageWeight:1.5,raw:true,tile:false,draft:true}};
   const payload=canvasGenerationPayload(draft,config);

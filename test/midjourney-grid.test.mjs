@@ -54,7 +54,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
     enqueueGenerationJob:job => queued.push(job), saveGeneration:(_userId, task) => { records.set(task.id, task); return task; },
     failGeneration:async () => {}, deleteGenerationRecord:async () => ({}), saveDramaProject:async () => {}, ensureUserDirs:async () => {},
     randomId:() => `generated-${++id}`, now:() => '2026-09-09T00:00:00.000Z', resolveVideoPrompt:() => '', buildShotVideoPrompt:() => '',
-    isModelEnabled:() => true, fixedModels:{ image:'gpt-image-2' }, imageSizes:new Set(['1:1']), imageModelIds:new Set(['gpt-image-2', 'midjourney']),
+    isModelEnabled:() => true, fixedModels:{ image:'gpt-image-2' }, imageSizes:new Set(['1:1']), imageModelIds:new Set(['gpt-image-2', 'midjourney', 'midjourney-v8.2']),
     tuziImageModelId:'gpt-image-2.5', tuziImageSizes:new Set(), tuziImageTiers:new Set(), tuziImageCredits:{},
     videoModelIds:{}, legacyVideoModelIds:{}, storyboardEngineVersion:1, r2ReferenceConfigured:true, r2ReferencePublicBaseUrl:'https://reference.test',
     providerAvailability:{ duomi:true, tuzi:false, ttapi:false, cntcn:false, autodl:false, oai:false, oaiVeo:false },
@@ -63,7 +63,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   const submission = { user:{ id:'user-1' }, scope:{ deviceId:'device-1', workspaceId:'workspace-1' }, input };
   const preview = await handler.submit({ ...submission, previewOnly:true });
   assert.equal(preview.status, 200);
-  assert.equal(preview.data.costMicro, 4_000_000);
+  assert.equal(preview.data.costMicro, 7_000_000);
   assert.equal(records.size, 0);
   assert.equal(queued.length, 0);
   const overBudget = await handler.submit({ ...submission, maxCostMicro:3_000_000 });
@@ -76,7 +76,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   assert.equal(response.statusCode, 202);
   assert.equal(response.body.tasks.length, 4);
   assert.equal(response.body.balance, 96);
-  assert.deepEqual(response.body.tasks.map(task => task.creditCost), [4, 0, 0, 0]);
+  assert.deepEqual(response.body.tasks.map(task => task.creditCost), [7, 0, 0, 0]);
   assert.deepEqual(response.body.tasks.map(task => task.creditStatus), ['charged', 'included', 'included', 'included']);
   assert.deepEqual(response.body.tasks.map(task => task.midjourneyOutputIndex), [0, 1, 2, 3]);
   assert.ok(response.body.tasks.every(task => task.midjourneyOptions.version === '9'), 'Midjourney always generates with V9');
@@ -90,7 +90,17 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
   await handler({ method:'POST', headers:{} }, hdResponse, new URL('http://localhost/api/generations'));
   assert.equal(hdResponse.statusCode, 202);
   assert.ok(hdResponse.body.tasks.every(task => task.midjourneyOptions.resolution === '2k'));
-  assert.equal(hdResponse.body.tasks[0].creditCost, 4, 'HD costs the same as standard');
+  assert.equal(hdResponse.body.tasks[0].creditCost, 8, 'a 2K group costs eight credits');
+  assert.equal(hdResponse.body.tasks[1].creditCost, 0, 'the group is charged once');
+  input.modelId = 'midjourney-v8.2';
+  for (const [resolution, cost] of [['1k', 3], ['2k', 4]]) {
+    input.midjourneyOptions = { ...input.midjourneyOptions, version:'9', resolution, quality:'2', draft:true };
+    const cheaper = {};
+    await handler({ method:'POST', headers:{} }, cheaper, new URL('http://localhost/api/generations'));
+    assert.deepEqual(cheaper.body.tasks.map(task => task.creditCost), [cost, 0, 0, 0], `V8.2 ${resolution} has its own price`);
+    assert.ok(cheaper.body.tasks.every(task => task.modelId === 'midjourney-v8.2' && task.midjourneyOptions.version === '8.2'), 'the chosen model decides the version');
+    assert.ok(cheaper.body.tasks.every(task => task.midjourneyOptions.quality === '' && task.midjourneyOptions.draft === false), 'V8.2 ignores quality and draft');
+  }
   input.quantity = 2;
   const invalidResponse = {};
   await handler({ method:'POST', headers:{} }, invalidResponse, new URL('http://localhost/api/generations'));

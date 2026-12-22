@@ -1,6 +1,7 @@
 import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=7';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
-import { modelLogoUrl } from '../../components/model-logo.js?v=23';
+import { isMidjourneyModel, midjourneyModel } from '../../state/midjourney.js?v=1';
+import { modelLogoUrl } from '../../components/model-logo.js?v=24';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=12';
 import { replaceAssetMentions } from '../../video-prompt.js?v=8';
 const imageRatios=['1:1','3:4','4:3','9:16','16:9','3:2','2:3','1:2','2:1','5:4','4:5'];
@@ -21,7 +22,7 @@ export function canvasGenerationModelIcon(modelId,iconKey=''){
   return modelLogoUrl(modelId,iconKey);
 }
 export function canvasGenerationQualityLabel(draft,value){
-  if(draft?.type==='image'&&draft.modelId==='midjourney')return `质量 ${value}`;
+  if(draft?.type==='image'&&isMidjourneyModel(draft.modelId))return `质量 ${value}`;
   return ({low:'低画质',medium:'中画质',high:'高画质'})[value]||String(value??'').toUpperCase();
 }
 export function canvasGenerationFrameSize(type,aspect){
@@ -50,7 +51,7 @@ export function createCanvasGenerationDraft(type,config={}){
 export function canvasGenerationOptions(draft,config={}){
   if(draft.type==='audio')return {model:(draft.musicMode?musicModels:speechModels).find(m=>m.id===draft.modelId),modes:[],parameters:null,aspects:[],qualities:[]};
   const model=canvasGenerationModels(draft.type,config).find(item=>item.id===draft.modelId);
-  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:draft.modelId==='midjourney'?['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
+  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:isMidjourneyModel(draft.modelId)?!midjourneyModel(draft.modelId).qualityAndDraft?[]:['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
   const modes=model?.modes||[];
   const base=modes.find(item=>item.generationType===draft.mode)||modes[0]||null;
   const quality=base?.qualityOptions?.includes(draft.quality)?draft.quality:base?.qualityOptions?.[0];
@@ -73,8 +74,8 @@ export function reconcileCanvasGenerationDraft(draft,config={}, {resetDuration=f
   const options=canvasGenerationOptions(draft,config);
   if(draft.type==='image'){
     if(!options.aspects.includes(draft.aspect))draft.aspect='1:1';
-    if(!options.qualities.includes(draft.quality))draft.quality=options.qualities.includes('medium')?'medium':options.qualities.includes('1k')?'1k':options.qualities[0];
-    const midjourney=draft.modelId==='midjourney';
+    if(!options.qualities.includes(draft.quality))draft.quality=options.qualities.includes('medium')?'medium':options.qualities.includes('1k')?'1k':isMidjourneyModel(draft.modelId)&&options.qualities.length?'1':options.qualities[0]||'';
+    const midjourney=isMidjourneyModel(draft.modelId);
     draft.quantity=midjourney?(Number(draft.quantity)>=8?8:4):Math.max(1,Math.min(10,Math.round(Number(draft.quantity)||1)));
   }else{
     if(!options.modes.some(item=>item.generationType===draft.mode))draft.mode=options.modes.find(item=>item.generationType==='TEXT')?.generationType||options.modes[0]?.generationType||'';
@@ -103,7 +104,7 @@ export function canvasGenerationPayload(draft,config={}){
   const referenceAssetIds=draft.attachments.map(file=>file.id);
   if(draft.type==='image'){
     if(referenceAssetIds.length>7)throw new Error('参考图片最多添加 7 张');
-    if(draft.modelId==='midjourney'){
+    if(isMidjourneyModel(draft.modelId)){
       const options={...draft.midjourney,resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
       return {type:'image',modelId:draft.modelId,prompt,size:draft.aspect,quality:draft.quality,quantity:draft.quantity,referenceAssetIds,midjourneyOptions:options};
     }

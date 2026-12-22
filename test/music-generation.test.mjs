@@ -448,11 +448,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=696'],
-    ['app.js', './drama-studio.js?v=357'],
-    ['app.js', './features/agent/workspace.js?v=222'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=246'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=246'],
+    ['index.html', '/app.js?v=697'],
+    ['app.js', './drama-studio.js?v=358'],
+    ['app.js', './features/agent/workspace.js?v=223'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=247'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=247'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
@@ -840,7 +840,7 @@ test('the music picker starts a continuation where the sound ends and warns insi
   assert.match(source,/if\(!extend \|\| \(draft\.continueAt!=null && placedFor\.get\(draft\)!==file\.id\)\) return;/);
   const css=readFileSync(new URL('../public/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.music-ref p\.is-warning\{color:var\(--warning\)\}/);
-  for(const [file,url] of [['index.html','/app.js?v=696'],['index.html','/styles.css?v=462'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=246'],['features/agent/workspace.js','../drama/director-workspace.js?v=246'],['app.js','./drama-studio.js?v=357'],['app.js','./features/agent/workspace.js?v=222']]){
+  for(const [file,url] of [['index.html','/app.js?v=697'],['index.html','/styles.css?v=462'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=247'],['features/agent/workspace.js','../drama/director-workspace.js?v=247'],['app.js','./drama-studio.js?v=358'],['app.js','./features/agent/workspace.js?v=223']]){
     assert.ok(readFileSync(new URL('../public/'+file,import.meta.url),'utf8').includes(url),file+': missing '+url);
   }
 });

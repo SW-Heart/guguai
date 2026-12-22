@@ -10,7 +10,7 @@ import {
 import { isImageModelAvailable } from '../lib/model-controls.mjs';
 import { createWjImageProvider } from '../providers/wj-image.mjs';
 
-const saved = Object.fromEntries(['TUZI_DEFAULT_API_KEY', 'WJ_IMAGE_KEY', 'DUOMI_API_KEY', 'YK_API_KEY', 'MODEL_ROUTE_CREDENTIAL_SECRET'].map(name => [name, process.env[name]]));
+const saved = Object.fromEntries(['TUZI_DEFAULT_API_KEY', 'WJ_IMAGE_KEY', 'DUOMI_API_KEY', 'YK_API_KEY', 'TTAPI_API_KEY', 'MODEL_ROUTE_CREDENTIAL_SECRET'].map(name => [name, process.env[name]]));
 after(() => {
   for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
   closeDatabase({ checkpoint: false });
@@ -23,13 +23,14 @@ beforeEach(() => {
   process.env.WJ_IMAGE_KEY = 'wj-test';
   process.env.DUOMI_API_KEY = 'duomi-test';
   process.env.YK_API_KEY = 'yk-test';
+  process.env.TTAPI_API_KEY = 'ttapi-test';
   process.env.MODEL_ROUTE_CREDENTIAL_SECRET = 'image-route-test-secret';
   ensureDefaultModelRoutes();
   ensureDefaultImageRoutes();
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on YK first', () => {
-  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'duomi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'duomi', 'midjourney-v8.2': 'ttapi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
@@ -38,7 +39,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, undefined);
   }
-  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'tuzi-image', 'wj-image', 'yk-image']);
+  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
   const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.defaultUpstreamModelId]);
   assert.deepEqual(gpt26, [
     ['img-gpt-image-2-6-yk', 'yk-image', 1, 'yk-image-26'],
@@ -137,6 +138,17 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
   assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);
 });
 
+test('Midjourney can move to a TTAPI route while Duomi stays the default', () => {
+  assert.equal(selectImageRoute('midjourney').provider, 'duomi');
+  const route = createImageRoute({ modelId: 'midjourney', credentialId: 'ttapi-image', priority: 1 }, {});
+  assert.equal(selectImageRoute('midjourney').id, route.id);
+  assert.deepEqual(imageRouteTaskFields(selectImageRoute('midjourney')), {
+    provider: 'ttapi', imageRouteId: route.id, imageRouteVersion: route.version, imageRouteAdapter: 'ttapi-image',
+    imageRouteBaseUrl: 'https://api.ttapi.io', imageRouteCredentialId: 'ttapi-image',
+  });
+  assert.throws(() => createImageRoute({ modelId: 'gpt-image-2', credentialId: 'ttapi-image', priority: 2 }, {}), /不能调用/);
+});
+
 test('a deleted default route is not re-created at startup', () => {
   const route = listImageRoutes().find(item => item.id === 'img-midjourney-default');
   deleteImageRoute(route.id, { expectedVersion: route.version });
@@ -186,6 +198,7 @@ test('image tasks reach the provider of their own channel, and old tasks keep th
   assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'tuzi', imageRouteAdapter: 'tuzi-image', imageRouteCredentialId: 'tuzi-image' }).pollImage, 'function');
   assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'duomi', imageRouteAdapter: 'duomi-image', imageRouteCredentialId: 'duomi-image' }).pollImage, 'function');
   assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'yk', imageRouteAdapter: 'yk-image', imageRouteCredentialId: 'yk-image' }).pollImage, 'function');
+  assert.equal(typeof __test.imageProviderFor({ ...routed, provider: 'ttapi', imageRouteAdapter: 'ttapi-image', imageRouteCredentialId: 'ttapi-image' }).pollImage, 'function');
   assert.throws(() => __test.imageProviderFor({ ...routed, imageRouteAdapter: 'wj-video' }), /不支持图片生成/);
   delete process.env.WJ_IMAGE_KEY;
   assert.throws(() => __test.imageProviderFor(routed), /API Key 尚未配置/);

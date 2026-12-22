@@ -7,7 +7,7 @@ const files = Object.freeze({
   'magi-2': 'sandai', 'magi-2-value': 'sandai',
   'seedream-5.0': 'bytedance-color', 'seedream-5.5': 'bytedance-color',
   'nano-banana-2.1': 'gemini-color', 'nano-banana-3': 'gemini-color',
-  'gpt-image-2': 'openai', 'gpt-image-2.5': 'openai', 'gpt-image-2.6': 'openai', midjourney: 'midjourney', grok: 'grok',
+  'gpt-image-2': 'openai', 'gpt-image-2.5': 'openai', 'gpt-image-2.6': 'openai', midjourney: 'midjourney', 'midjourney-v8.2': 'midjourney', grok: 'grok',
   'minimax-h3-15s': 'minimax-color', 'minimax-h3': 'minimax-color',
   veo: 'gemini-color', oai: 'gemini-color', 'veo-31': 'gemini-color',
   'seedance-2.0-value': 'bytedance-color', 'seedance-2.5-value': 'bytedance-color',

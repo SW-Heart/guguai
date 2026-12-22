@@ -230,6 +230,8 @@ test('Midjourney 2k resolution appends --hd once, and 1k leaves it off', async (
   assert.equal(prompts[0], 'teapot --ar 16:9 --q 1 --v 9 --hd');
   assert.equal(prompts[1].match(/--hd/g).length, 1);
   assert.doesNotMatch(prompts[2], /--hd/);
+  await provider.createImage({ modelId:'midjourney', prompt:'teapot --hd --turbo on a table —hd', midjourneyOptions:{ aspectRatio:'16:9', version:'9', resolution:'1k' } }, [], { deferPolling:true });
+  assert.equal(prompts[3], 'teapot on a table --ar 16:9 --v 9', 'HD typed into the description cannot bypass the 2K price');
 });
 
 test('Midjourney poll returns the four original single images alongside the grid', async () => {

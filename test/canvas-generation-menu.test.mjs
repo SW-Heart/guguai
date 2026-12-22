@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { musicTags, musicQuantityMax } from '../public/features/music/catalog.js';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel } from '../public/state/midjourney.js';
 import * as generation from '../public/features/drama/canvas-generation.js';
 
 const source = await readFile(new URL('../public/features/drama/director-workspace.js', import.meta.url), 'utf8');
@@ -39,7 +40,7 @@ function fixture(type, anchor = {left:250,top:450,bottom:486}, viewport = {width
     querySelectorAll:()=>[],
   };
   const panel = {hidden:false,querySelectorAll:()=>Object.values(triggers),querySelector:selector=>triggers[selector.match(/data-gen-menu="([^"]+)"/)?.[1]]};
-  const context = vm.createContext({...generation,console,musicTags,musicQuantityMax,
+  const context = vm.createContext({...generation,isMidjourneyModel,midjourneyCredits,midjourneyModel,console,musicTags,musicQuantityMax,
     activeGenerationId:'draft',generationMenu:'',generationMenuElement:menu,speechLanguagePopover:null,speechVoiceFilters:null,
     generationDraft:()=>draft,generationConfig:()=>config,
     host:{querySelector:selector=>selector==='.dw-generation-composer'?panel:panel.querySelector(selector)},

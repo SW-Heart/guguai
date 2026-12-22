@@ -49,6 +49,7 @@ import { createDuomiProvider } from './providers/duomi.mjs';
 import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
+import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -70,6 +71,7 @@ import { createGenerationLifecycleService } from './services/generations.mjs';
 import { uploadReferenceFileWithRetry } from './services/reference-upload.mjs';
 import { createGenerationRecoveryService } from './services/generation-recovery.mjs';
 import { createMediaArchiveService } from './services/media-archive.mjs';
+import { MIDJOURNEY_MODELS, midjourneyModel } from './lib/midjourney-models.mjs';
 import { createMidjourneyGridService } from './services/midjourney-grid.mjs';
 import { createRuntimeLifecycle } from './services/runtime-lifecycle.mjs';
 import { bodyBuffer, bodyForm, bodyJson, mutationAllowed, publicHttpErrorBody, publicHttpErrorMessage, requestTraceId, sendJson, sendText } from './server/http-protocol.mjs';
@@ -95,7 +97,8 @@ import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/s
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
 import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, selectImageRoute } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, selectImageRoute } from './lib/image-routes.mjs';
+import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
@@ -312,7 +315,6 @@ const imageSizes = new Set(['1:1', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '
 const tuziImageSizes = new Set(['1024x1024', '2048x2048', '2880x2880', '816x1232', '1360x2048', '2352x3520', '1232x816', '2048x1360', '3520x2352', '880x1184', '1552x2080', '2336x3120', '1184x880', '2080x1552', '3120x2336', '1360x768', '2048x1152', '3536x1984', '768x1360', '1152x2048', '1984x3536', '720x1440', '1024x2048', '1920x3840', '1440x720', '2048x1024', '3840x1920', '1120x896', '1920x1536', '3200x2560', '896x1120', '1536x1920', '2560x3200', 'auto']);
 const tuziImageTiers = new Set(['1k', '2k', '4k']);
 const tuziImageCredits = Object.freeze({ '1k':1, '2k':2, '4k':4 });
-const midjourneyImageCredits = 4;
 const midjourneyOutputCount = 4;
 // This is the persistence envelope shared by every configured video model.
 // Model-specific validation still happens in validateVideoRequest; keeping the
@@ -326,7 +328,7 @@ const videoDurations = new Set([8, 10, 15, 20, 30]);
 const dramaVideoDurations = new Set(Array.from({ length: 30 }, (_, index) => index + 1));
 const dramaStepOrder = ['script', 'resources', 'storyboard', 'video'];
 const fixedModels = Object.freeze({ image: 'gpt-image-2.5' });
-const imageModelIds = Object.freeze({ gptImage26:'gpt-image-2.6', seedream50:'seedream-5.0', seedream55:'seedream-5.5', gptImage2: 'gpt-image-2', gptImage25: 'gpt-image-2.5', midjourney: 'midjourney', nanoBanana21: 'nano-banana-2.1', nanoBanana3: 'nano-banana-3' });
+const imageModelIds = Object.freeze({ gptImage26:'gpt-image-2.6', seedream50:'seedream-5.0', seedream55:'seedream-5.5', gptImage2: 'gpt-image-2', gptImage25: 'gpt-image-2.5', midjourney: 'midjourney', midjourneyV82: 'midjourney-v8.2', nanoBanana21: 'nano-banana-2.1', nanoBanana3: 'nano-banana-3' });
 const supportedImageModelIds = new Set(Object.values(imageModelIds));
 const imageModelCatalog = Object.freeze([
   { id:imageModelIds.gptImage26, label:'GPT Image 2.6', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage26], qualityOptions:['1K', '2K', '4K'] },
@@ -334,7 +336,7 @@ const imageModelCatalog = Object.freeze([
   { id:imageModelIds.seedream50, label:'Seedream 5.0', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.seedream50], qualityOptions:['2K', '3K', '4K'] },
   { id:imageModelIds.gptImage25, label:'GPT Image 2.5', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage25], qualityOptions:['1K', '2K', '4K'] },
   { id:imageModelIds.gptImage2, label:'GPT-Image-2', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage2] },
-  { id:imageModelIds.midjourney, label:'Midjourney V9', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.midjourney] },
+  ...Object.values(MIDJOURNEY_MODELS).map(model => ({ id:model.id, label:model.label, description:IMAGE_MODEL_DESCRIPTIONS[model.id] })),
   ...Object.values(NANO_BANANA_MODELS).map(model => ({ id:model.id, label:model.label, description:IMAGE_MODEL_DESCRIPTIONS[model.id], qualityOptions:model.qualities.map(quality => quality.toUpperCase()) })),
 ]);
 // Available image models with the descriptions written in the admin console.
@@ -685,6 +687,7 @@ const publicCreditModelIds = new Set([
   fixedModels.image,
   imageModelIds.gptImage25,
   imageModelIds.midjourney,
+  imageModelIds.midjourneyV82,
   imageModelIds.nanoBanana21,
   imageModelIds.nanoBanana3,
   imageModelIds.gptImage26,
@@ -767,12 +770,12 @@ function publicPlatformPrices(pricing, videoCapabilities) {
     }
   }
   for (const imageModel of availableImageModels()) {
-    const qualities = imageModel.qualityOptions?.length ? imageModel.qualityOptions : imageModel.id === imageModelIds.gptImage25 ? ['1K', '2K', '4K'] : ['标准'];
+    const qualities = imageModel.qualityOptions?.length ? imageModel.qualityOptions : imageModel.id === imageModelIds.gptImage25 ? ['1K', '2K', '4K'] : midjourneyModel(imageModel.id) ? midjourneyModel(imageModel.id).prices.map(item => item.quality) : ['标准'];
     for (const quality of qualities) {
       const credits = modelPrice(pricing, imageModel.id, quality, imageModel.id === imageModelIds.gptImage25
         ? tuziImageCredits[quality.toLowerCase()]
-        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : imageModel.id === imageModelIds.midjourney ? midjourneyImageCredits : pricing.imagePerRequest);
-      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(imageModel.id === imageModelIds.midjourney ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
+        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : midjourneyModel(imageModel.id) ? midjourneyModel(imageModel.id).prices.find(item => item.quality === quality).credits : pricing.imagePerRequest);
+      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(midjourneyModel(imageModel.id) ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
   for (const model of musicModels) {
@@ -1015,6 +1018,7 @@ function imageProviderFor(task) {
   if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
+  else if (task.imageRouteAdapter === 'ttapi-image') provider = createTtapiImageProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'duomi-image') provider = createDuomiProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, videoMaxPollDurationMs, buildVideoPayload, errorMessage });
   else throw Object.assign(new Error('当前调用线路的接口协议不支持图片生成'), { provider:task.provider, upstreamTerminal:true });
   // Replaced keys leave stale entries behind; a small cap keeps that bounded.
@@ -2109,7 +2113,7 @@ function scheduleGenerationArchive(userId, task) {
   generationRetryTimers.set(task.id, timer);
 }
 function isMidjourneyGridTask(task) {
-  return task?.modelId === 'midjourney'
+  return Boolean(midjourneyModel(task?.modelId))
     && Array.isArray(task.midjourneyOutputIds)
     && task.midjourneyOutputIds.length === midjourneyOutputCount;
 }
@@ -2212,6 +2216,7 @@ async function archiveGenerationWithRetry(userId, task) {
 async function completeGenerationResult(userId, task, result) {
   assertGenerationJobLease(task);
   trackModelRouteSuccess(task);
+  if (task.imageRouteId) imageRouteHealth.succeeded(task.imageRouteId);
   task.provider = result.provider || task.provider;
   task.providerTaskId = result.taskId || task.providerTaskId;
   task.sourceUrl = result.url;
@@ -2286,11 +2291,18 @@ function trackModelRouteSuccess(task) {
   try { recordModelRouteSuccess(task.routeId, { generationId:task.id }); }
   catch (healthError) { console.error('[model-routes] route success tracking failed', { routeId:task.routeId, generationId:task.id, message:healthError.message }); }
 }
+// Like video channels: one job counts at most once per channel.
+function trackImageRouteFailure(task, error) {
+  if (task?.type !== 'image' || !task.imageRouteId || !imageRouteModel(task.modelId)?.failover) return;
+  if ((task.generationAttempts || []).some(attempt => attempt.imageRouteId === task.imageRouteId)) return;
+  if (imageChannelFailure(error) === 'fault' && imageRouteHealth.failed(task.imageRouteId)) console.warn('[image-routes] route paused', { routeId:task.imageRouteId, generationId:task.id });
+}
 async function failGeneration(userId, task, error) {
   assertGenerationJobLease(task);
   // Update channel health first; the job then retries its channel once and
   // moves on to the next one while it is still inside its retry window.
   trackModelRouteFailure(task, error);
+  trackImageRouteFailure(task, error);
   const at = now();
   let retry = generationRetryAllowed(task, error, at);
   if (retry) {
@@ -2302,7 +2314,12 @@ async function failGeneration(userId, task, error) {
     // any channel: tell the user right away instead.
     if (!repaired && isPromptContentRejection(error)) retry = false;
   }
+  const nextRoute = retry ? nextImageRoute(task, error, { selectImageRoute }) : null;
   if (retry && prepareGenerationRetry(task, error, at)) {
+    if (nextRoute) {
+      delete task.imageUpstreamModelId;
+      Object.assign(task, imageRouteTaskFields(nextRoute));
+    }
     clearProviderTaskIdTimeout(task.id);
     await saveGenerationWithRetry(userId, task, 'generation-retry-scheduled');
     console.info('[generation] retry scheduled', { generationId:task.id, retryCount:task.generationRetryCount, error:error.message });
@@ -2589,7 +2606,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       const refs = task.type === 'image'
         ? await resolveImageRefs(userId, task.referenceAssetIds, task)
         : await resolveRefs(userId, task.referenceAssetIds, task);
-      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk'].includes(task.provider)
+      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi'].includes(task.provider)
         ? imagePersistenceHooks(userId, task)
         : task.provider === 'oai'
         ? oaiPersistenceHooks(userId, task)
@@ -2661,7 +2678,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     startPhase:`${task.provider}-image-recovery-running`,
     finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
-    poll:({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce }),
+    poll:({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId }),
     missingUrlMessage:'图片任务完成，但没有返回结果地址',
     logScope:'image',
     logContext:() => ({ providerTaskId:task.providerTaskId }),
@@ -2782,8 +2799,8 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (task.status === 'queued' && !task.awaitingReferences) return startGeneration(userId, task, { deferPolling:true });
   if (task.type === 'image' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiImageGeneration(userId, task, { pollOnce });
   if (task.type === 'image' && task.provider === 'tuzi' && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
-  // YK image jobs are polled the same way, through the task's own channel.
-  if (task.type === 'image' && task.provider === 'yk' && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
+  // YK and TTAPI image jobs are polled the same way, through the task's own channel.
+  if (task.type === 'image' && ['yk', 'ttapi'].includes(task.provider) && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
   if (task.type === 'video' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiVideoGeneration(userId, task, { pollOnce });
   if (task.provider === 'oai' && task.providerTaskId) return resumeOaiGeneration(userId, task, { pollOnce });
   if (task.routeId && task.providerTaskId) return resumeRoutedGeneration(userId, task, { pollOnce });
@@ -3545,9 +3562,9 @@ function agentMediaCatalog() {
     .sort((a,b) => (controls.get(a.id)?.sortOrder ?? 999) - (controls.get(b.id)?.sortOrder ?? 999)).map(m => ({
     id:m.id, label:m.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : m.label, description:m.description, isNew:Boolean(m.isNew), kind:'image',
     sizes:m.id === imageModelIds.gptImage25 ? [...tuziImageSizes] : m.id === imageModelIds.gptImage26 ? [...GPT_IMAGE_26_ASPECTS] : [...imageSizes],
-    qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : m.id === imageModelIds.midjourney ? ['0.25','0.5','1','2','4'] : ['low','medium','high'],
-    quantity:m.id === imageModelIds.midjourney ? [4,8] : [1,2,3,4,5,6,7,8,9,10],
-    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions。实际可用性与费用由 media_prepare 检查。',
+    qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : midjourneyModel(m.id) ? !midjourneyModel(m.id).qualityAndDraft ? [] : ['0.25','0.5','1','2','4'] : ['low','medium','high'],
+    quantity:midjourneyModel(m.id) ? [4,8] : [1,2,3,4,5,6,7,8,9,10],
+    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。实际可用性与费用由 media_prepare 检查。',
   }));
   const videos = publicVideoCapabilitiesWithControls().models.filter(m => m.enabled && m.availability !== 'coming-soon').map(m => ({ ...m, kind:'video', referenceUsage:'FIRST&LAST 模式 referenceAssetIds 按首帧、尾帧顺序；其他模式按模型参考素材限制填写。先预检实际线路与费用。' }));
   return [...images, ...videos];

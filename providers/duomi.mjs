@@ -1,14 +1,8 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { nanoBananaModel } from '../lib/nano-banana.mjs';
+import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
-// 提交前从用户提示词里去掉两类参数（连同其后的值，直到下一个参数为止）：
-// --sref：当前 Midjourney 线路收到风格参考会一直排队直到超时；
-// --v / --version：模型固定为 V9，版本由系统追加，避免与用户手写版本冲突。
-// 兼容输入法把 -- 变成破折号。
-const UNSUPPORTED_MIDJOURNEY_PARAMS = /(^|\s)(?:--|[—–])(?:sref|v|version)(?=\s|$)(?:\s+(?!(?:--|[—–])[a-z])\S+)*/gi;
-export function stripUnsupportedMidjourneyParams(prompt) {
-  return String(prompt || '').replace(UNSUPPORTED_MIDJOURNEY_PARAMS, '$1');
-}
+export { stripUnsupportedMidjourneyParams } from './midjourney-prompt.mjs';
 
 export function createDuomiProvider({
   baseUrl,
@@ -42,27 +36,6 @@ export function createDuomiProvider({
   const nanoBananaTaskModel = task => nanoBananaModel(task?.modelId) || nanoBananaModel(task?.model);
   const MIDJOURNEY_MODEL_ID = 'midjourney';
   const isMidjourneyTask = task => task?.modelId === MIDJOURNEY_MODEL_ID || task?.model === MIDJOURNEY_MODEL_ID;
-  function midjourneyPrompt(task, refs) {
-    const options = task.midjourneyOptions || {};
-    // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
-    // staged image URLs at the beginning of the prompt instead.
-    const prompt = stripUnsupportedMidjourneyParams(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' ')).replace(/\s+/g, ' ').trim();
-    const flags = [];
-    if (options.aspectRatio) flags.push(`--ar ${options.aspectRatio}`);
-    if (options.chaos !== undefined && options.chaos !== '') flags.push(`--c ${options.chaos}`);
-    if (options.quality !== undefined && options.quality !== '') flags.push(`--q ${options.quality}`);
-    if (options.stylize !== undefined && options.stylize !== '') flags.push(`--s ${options.stylize}`);
-    if (options.weird !== undefined && options.weird !== '') flags.push(`--w ${options.weird}`);
-    if (options.seed !== undefined && options.seed !== '') flags.push(`--seed ${options.seed}`);
-    if (options.negativePrompt) flags.push(`--no ${String(options.negativePrompt).trim()}`);
-    if (refs.length && options.imageWeight !== undefined && options.imageWeight !== '') flags.push(`--iw ${options.imageWeight}`);
-    if (options.version) flags.push(`--v ${options.version}`);
-    if (options.tile) flags.push('--tile');
-    if (options.raw) flags.push('--raw');
-    if (options.draft) flags.push('--draft');
-    if (options.resolution === '2k' && !/(^|\s)(?:--|[—–])hd(?=\s|$)/i.test(prompt)) flags.push('--hd');
-    return [...refs.slice(0, 7), prompt, flags.join(' ')].filter(Boolean).join(' ').trim();
-  }
 
   // Midjourney 结果除四宫格拼图外，还在 image_urls 里给出 4 张单图原图；
   // 高清模式下只有单图是 2K，拼图仍是缩略尺寸，所以优先使用单图。

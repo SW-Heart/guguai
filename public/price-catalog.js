@@ -1,4 +1,4 @@
-import { modelLogoUrl } from './components/model-logo.js?v=23';
+import { modelLogoUrl } from './components/model-logo.js?v=24';
 
 // Price cards are rendered by the server for the first paint (and for search engines),
 // then refreshed in the browser from the same live price list.
@@ -40,7 +40,7 @@ const renderCard = (model, rows, description = '') => {
     const range = (min, max, digits) => min === max ? formatNumber(min, digits) : `${formatNumber(min, digits)}–${formatNumber(max, digits)}`;
     const durationText = hasDuration ? `${range(duration, maxDuration, 0)} 秒视频` : item.unit === 'image' ? `每次生成 ${item.imagesPerRequest} 张` : `按${unit}计费`;
     const total = hasDuration && item.unit === 'second' && Number.isFinite(Number(item.yuan)) ? ` · ${range(Number(item.yuan) * duration, Number(item.yuan) * maxDuration)} 元 / ${range(duration, maxDuration, 0)} 秒` : '';
-    return `<div class="price-row"><div class="price-row-label"><b>${escapeHtml(item.quality || '标准')}</b><small>${durationText}${total}</small></div><div class="price-row-value"><strong>¥${formatNumber(item.yuan)}<span>/ ${unit}</span></strong><small>${formatNumber(item.credits, 2)} 积分 / ${unit}</small></div></div>`;
+    return `<div class="price-row"><div class="price-row-label"><b>${escapeHtml(item.quality || '标准')}</b><small>${durationText}${total}</small></div><div class="price-row-value"><strong>¥${item.unit === 'image' && Math.abs(item.yuan * 100 - Math.round(item.yuan * 100)) > 1e-6 ? Number(item.yuan).toFixed(3) : formatNumber(item.yuan)}<span>/ ${unit}</span></strong><small>${formatNumber(item.credits, 2)} 积分 / ${unit}</small></div></div>`;
   }).join('');
   const modelLabel = model?.label || rows[0]?.label || rows[0]?.modelId || '未命名模型';
   const badge = isValueModel(modelLabel) ? '特价' : '当前可用';
