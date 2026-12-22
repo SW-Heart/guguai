@@ -8,6 +8,7 @@ import { buildHelpHtml, renderHelpTable } from '../scripts/build-help.mjs';
 import { staticEntryFile } from '../server/static.mjs';
 import { initSiteInteractions } from '../public/site-interactions.js';
 import { initHomeMotion } from '../public/home-motion.js';
+import { initProductFilm, initWorkPlayer } from '../public/showcase.js';
 import { initHelpCopies } from '../public/help-copy.js';
 const read = file => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
 // hero-title.js is a classic script (it runs before the module graph), so load it in a sandbox.
@@ -101,8 +102,8 @@ test('all modules have published static help; every website tutorial and preview
 test('all changed marketing entries and help imports use consistent current cache keys', async () => {
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const html = await read(`public/${page}.html`);
-    assert.ok(html.includes('/marketing.js?v=48'));
-    assert.ok(html.includes('/marketing.css?v=23'));
+    assert.ok(html.includes('/marketing.js?v=49'));
+    assert.ok(html.includes('/marketing.css?v=24'));
     assert.doesNotMatch(html, /marketing\.(?:js\?v=(?:1[6789]|2[0-7])|css\?v=(?:[789]|1[0-9]|20))\b/);
   }
   const help = await read('public/help.html');
@@ -116,8 +117,9 @@ test('all changed marketing entries and help imports use consistent current cach
   assert.ok(script.includes('./help-search.js?v=3'));
   assert.doesNotMatch(script, /help-content\.js\?v=[1-9]\b/);
   assert.doesNotMatch(script, /help-search\.js\?v=[12]\b/);
-  assert.ok((await read('public/marketing.js')).includes('./site-interactions.js?v=5'));
+  assert.ok((await read('public/marketing.js')).includes('./site-interactions.js?v=6'));
   assert.ok((await read('public/site-interactions.js')).includes('./home-motion.js?v=2'));
+  assert.ok((await read('public/site-interactions.js')).includes('./showcase.js?v=1'));
   await access(new URL('../public/home-motion.js', import.meta.url));
 });
 
@@ -144,7 +146,7 @@ class Element {
 
 test('homepage film assets resolve and every chapter starts inside the film', async () => {
   const html = await read('public/home.html');
-  for (const match of html.matchAll(/(?:src|poster|srcset)="([^"]+)"/g)) {
+  for (const match of html.matchAll(/(?:src|poster|srcset|data-src|data-poster)="([^"]+)"/g)) {
     for (const candidate of match[1].split(',')) {
       const file = candidate.trim().split(/\s+/)[0].split('?')[0];
       if (file.startsWith('/')) await access(new URL(`../public${file}`, import.meta.url));
@@ -158,7 +160,7 @@ test('homepage film assets resolve and every chapter starts inside the film', as
   assert.match(html, /<video data-hero-film muted loop playsinline/);
   // The 67-second film replaced the 64-second one, so cached copies of older keys must not be reused.
   assert.match(html, /\/media\/gugu-film\.mp4\?v=4"/);
-  assert.equal(html.match(/gugu-film-poster\.webp\?v=4"/g)?.length, 2);
+  assert.equal(html.match(/gugu-film-poster\.webp\?v=4"/g)?.length, 1);
   const film = await readFile(new URL('../public/media/gugu-film.mp4', import.meta.url));
   const mvhd = film.indexOf('mvhd');
   assert.ok(mvhd > 0 && film[mvhd + 4] === 0, 'film has a version-0 movie header near the start');
@@ -401,4 +403,30 @@ test('help opens a shared search URL and safely renders unknown search text', as
   h.selectors.get('.search-clear').fire('click');
   assert.equal(h.window.location.search, '');
   assert.equal(h.selectors.get('#help-results').hidden, true);
+});
+
+test('opening a film plays that film and closing the player drops it', () => {
+  const video = Object.assign(new Element(), { play() { this.playing = true; return Promise.resolve(); }, pause() { this.playing = false; }, load() { this.reloaded = true; } });
+  const title = new Element(), close = new Element(), player = new Element(), opener = new Element();
+  opener.dataset = { src: '/a.mp4', poster: '/a.webp', title: '短片' };
+  player.querySelector = selector => ({ '[data-player-video]': video, '[data-player-title]': title, '[data-player-close]': close })[selector];
+  player.showModal = () => { player.open = true; };
+  player.close = () => { player.open = false; player.fire('close'); };
+  const doc = { querySelector: () => player, querySelectorAll: () => [opener] };
+  initWorkPlayer({ document: doc });
+  opener.fire('click');
+  assert.deepEqual([player.open, video.src, title.textContent, video.playing], [true, '/a.mp4', '短片', true]);
+  close.fire('click');
+  assert.deepEqual([player.open, video.playing, video.reloaded], [false, false, true]);
+});
+
+test('the product film waits for the viewer and a chapter starts it at the right moment', () => {
+  const video = Object.assign(new Element(), { currentTime: 0, duration: 67, play() { this.playing = true; return Promise.resolve(); } });
+  const button = new Element();
+  const chapters = [0, 24, 38, 46].map(start => Object.assign(new Element(), { dataset: { start: String(start) } }));
+  const section = { querySelector: selector => selector === '[data-film-video]' ? video : button, querySelectorAll: () => chapters };
+  initProductFilm({ document: { querySelector: () => section } });
+  assert.equal(video.playing, undefined);
+  chapters[1].fire('click');
+  assert.deepEqual([video.currentTime, video.playing, button.hidden, chapters[1].classList.contains('is-active')], [24, true, true, true]);
 });

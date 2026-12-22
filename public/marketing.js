@@ -1,7 +1,7 @@
 import { createApiClient } from './api-client.js?v=4';
-import { initSiteInteractions } from './site-interactions.js?v=5';
+import { initSiteInteractions } from './site-interactions.js?v=6';
 import { modelLogoUrl } from './components/model-logo.js?v=24';
-import { escapeHtml, formatDateTime, renderPriceCatalog } from './price-catalog.js?v=15';
+import { escapeHtml, formatDateTime, formatNumber, perImagePrice, pricedItems, priceHighlights, renderPriceCatalog } from './price-catalog.js?v=15';
 
 initSiteInteractions();
 
@@ -35,11 +35,20 @@ initSiteInteractions();
   // Homepage model families follow the live price list; the static list stays if it cannot load.
   const modelStrip = document.querySelector('[data-model-strip]');
   if (modelStrip) {
-    const families = [['bytedance', 'Seedance'], ['kling', 'Kling'], ['sandai', 'MAGI'], ['minimax', 'MiniMax'], ['openai', 'GPT Image'], ['midjourney', 'Midjourney'], ['qwen', 'Wan'], ['gemini', 'Nano Banana'], ['grok', 'Grok']];
+    const families = [['bytedance', 'Seedance', '秒'], ['kling', 'Kling', '秒'], ['sandai', 'MAGI', '秒'], ['minimax', 'MiniMax', '秒'], ['openai', 'GPT Image', '张'], ['midjourney', 'Midjourney', '张'], ['qwen', 'Wan', '秒'], ['gemini', 'Nano Banana', '张'], ['grok', 'Grok', '秒']];
     api('/api/public/model-prices', { responseShape: data => Boolean(data && Array.isArray(data.models)) }).then(payload => {
       const logos = new Set(payload.models.map(model => modelLogoUrl(model.id)).filter(Boolean));
-      const items = families.map(([key, name]) => [[...logos].find(logo => logo.includes(`/${key}`)), name]).filter(([logo]) => logo);
-      if (items.length) modelStrip.innerHTML = items.map(([logo, name]) => `<li><img src="${logo}" alt="" width="28" height="28">${escapeHtml(name)}</li>`).join('');
+      const priced = pricedItems(payload).filter(item => item.kind !== 'audio');
+      const startingPrice = (logo, unit) => {
+        const prices = priced.filter(item => modelLogoUrl(item.modelId) === logo && (unit === '秒' ? item.unit === 'second' : item.unit !== 'second' && (item.duration ?? null) === null)).map(item => Number(perImagePrice(item).yuan));
+        return prices.length ? `<small>¥${formatNumber(Math.min(...prices))}/${unit}起</small>` : '';
+      };
+      const items = families.map(([key, name, unit]) => [[...logos].find(logo => logo.includes(`/${key}`)), name, unit]).filter(([logo]) => logo);
+      if (items.length) modelStrip.innerHTML = items.map(([logo, name, unit]) => `<li><img src="${logo}" alt="" width="28" height="28"><span>${escapeHtml(name)}${startingPrice(logo, unit)}</span></li>`).join('');
+      const lead = document.querySelector('[data-price-lead]');
+      const { video, image } = priceHighlights(payload);
+      const parts = [Number.isFinite(video) ? `视频 ¥${formatNumber(video)}/秒起` : '', Number.isFinite(image) ? `图片 ¥${formatNumber(image)}/张起` : ''].filter(Boolean);
+      if (lead && parts.length) { lead.textContent = parts.join('，'); lead.hidden = false; }
     }).catch(() => {});
   }
 

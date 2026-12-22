@@ -1,4 +1,5 @@
 import { initHomeMotion } from './home-motion.js?v=2';
+import { initCopyLink, initProductFilm, initWorkPlayer } from './showcase.js?v=1';
 
 export function initSiteInteractions({ document: doc = document, window: win = window } = {}) {
   const header = doc.querySelector('#site-header');
@@ -27,6 +28,9 @@ export function initSiteInteractions({ document: doc = document, window: win = w
   }
 
   initHomeMotion({ document: doc, window: win });
+  initWorkPlayer({ document: doc });
+  initProductFilm({ document: doc });
+  initCopyLink({ document: doc, window: win });
   // Case films play only while on screen; with reduced motion they wait for the viewer.
   const caseVideos = [...doc.querySelectorAll('[data-case-video]')];
   if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) caseVideos.forEach(video => { video.controls = true; });

@@ -101,7 +101,7 @@ test('music controls, credit labels and pricing pages all reference their curren
     ['app.js', './features/music/catalog.js?v=7', './features/generation/presentation.js?v=7', './state/account-state.js?v=3'],
     ['price-catalog.js', './components/model-logo.js?v=24'],
     ['marketing.js', './price-catalog.js?v=15'],
-    ...['home','features','pricing','help'].map(page => [page+'.html','/marketing.js?v=48']),
+    ...['home','features','pricing','help'].map(page => [page+'.html','/marketing.js?v=49']),
   ];
   for (const [file, ...urls] of entries) {
     const source = await readFile(new URL('../public/'+file, import.meta.url), 'utf8');
