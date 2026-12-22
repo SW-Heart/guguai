@@ -48,5 +48,5 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
 export function nextImageRoute(task, error, { selectImageRoute }) {
   if (task?.type !== 'image' || !task.imageRouteId || !imageChannelFailure(error)) return null;
   const tried = [task.imageRouteId, ...(task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean)];
-  return selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution, excludeRouteIds:tried, failoverOnly:true });
+  return selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
 }

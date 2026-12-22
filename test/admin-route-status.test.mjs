@@ -109,22 +109,21 @@ test('image route jump only targets enabled unusable routes', () => {
 });
 
 test('admin entry loads the updated route status logic', () => {
-  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=114"/);
+  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=115"/);
 });
 
-test('image routes show the per-resolution rule, automatic switching and a temporary pause', () => {
+test('image routes show automatic switching and a temporary pause', () => {
   const h = harness([]);
-  const models = [{ id:'midjourney', label:'Midjourney V9', failover:true, preferredAdapterByResolution:{ '2k':'duomi-image' } }];
+  const models = [{ id:'midjourney', label:'Midjourney V9', failover:true }];
   const items = [
     { id:'tt', modelId:'midjourney', priority:1, adapterType:'ttapi-image', displayName:'TTAPI', status:'available', usable:true, adminEnabled:true, pausedUntil:'2026-12-22T08:00:00.000Z' },
     { id:'duo', modelId:'midjourney', priority:2, adapterType:'duomi-image', displayName:'Duomi', status:'available', usable:true, adminEnabled:true, pausedUntil:'' },
   ];
   const auto = h.renderWith({ models, items });
-  assert.match(auto, /2K 优先使用 Duomi/);
   assert.match(auto, /自动换到其他线路/);
   assert.match(auto, /连续生成失败/);
   assert.match(auto, /当前使用 Duomi/, 'a paused route is not shown as the one in use');
   const fixed = h.renderWith({ models, items, policies:[{ modelId:'midjourney', forcedRouteId:'tt', version:1 }] });
-  assert.doesNotMatch(fixed, /优先使用 Duomi<|自动换到其他线路/, 'a fixed route has no automatic rules');
-  assert.doesNotMatch(h.renderWith({ models, items:[items[1]] }), /优先使用 Duomi|自动换到/, 'one route has nothing to switch to');
+  assert.doesNotMatch(fixed, /自动换到其他线路/, 'a fixed route has no automatic rules');
+  assert.doesNotMatch(h.renderWith({ models, items:[items[1]] }), /自动换到/, 'one route has nothing to switch to');
 });

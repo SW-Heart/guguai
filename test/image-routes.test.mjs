@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on YK first', () => {
-  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'duomi', 'midjourney-v8.2': 'ttapi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'ttapi', 'midjourney-v8.2': 'ttapi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
@@ -47,7 +47,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 1);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 2);
 });
 
 test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
@@ -138,20 +138,22 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
   assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);
 });
 
-test('Midjourney can move to a TTAPI route while Duomi stays the default', () => {
+test('Midjourney V9 is drawn by TTAPI first, also where only the Duomi route existed before', () => {
+  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-ttapi'").run();
+  sql("UPDATE image_model_routes SET priority = 1 WHERE id = 'img-midjourney-default'").run();
   assert.equal(selectImageRoute('midjourney').provider, 'duomi');
-  const route = createImageRoute({ modelId: 'midjourney', credentialId: 'ttapi-image', priority: 1 }, {});
-  assert.equal(selectImageRoute('midjourney').id, route.id);
-  assert.deepEqual(imageRouteTaskFields(selectImageRoute('midjourney')), {
-    provider: 'ttapi', imageRouteId: route.id, imageRouteVersion: route.version, imageRouteAdapter: 'ttapi-image',
+  ensureDefaultImageRoutes();
+  assert.deepEqual(listImageRoutes().filter(route => route.modelId === 'midjourney').map(route => [route.provider, route.priority]), [['ttapi', 1], ['duomi', 2]]);
+  const route = selectImageRoute('midjourney');
+  assert.deepEqual(imageRouteTaskFields(route), {
+    provider: 'ttapi', imageRouteId: 'img-midjourney-ttapi', imageRouteVersion: route.version, imageRouteAdapter: 'ttapi-image',
     imageRouteBaseUrl: 'https://api.ttapi.io', imageRouteCredentialId: 'ttapi-image',
   });
   assert.throws(() => createImageRoute({ modelId: 'gpt-image-2', credentialId: 'ttapi-image', priority: 2 }, {}), /不能调用/);
 });
 
 test('a deleted default route is not re-created at startup', () => {
-  const route = listImageRoutes().find(item => item.id === 'img-midjourney-default');
-  deleteImageRoute(route.id, { expectedVersion: route.version });
+  for (const id of ['img-midjourney-ttapi', 'img-midjourney-default']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
   ensureDefaultImageRoutes();
   assert.equal(selectImageRoute('midjourney'), null);
 });

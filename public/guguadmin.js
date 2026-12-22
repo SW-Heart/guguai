@@ -2515,7 +2515,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     await showAdminDialog({ kicker: '调用线路', title: `编辑线路 · ${route.displayName}`, description: '修改渠道或上游模型 ID 后，需要重新检查线路状态。', submit: '保存', fields: routeDialogFields({ route, channels }), validate: validateRouteDialog, onRender: bindRouteBillingUnit, onSubmit: async values => { await api(`/api/admin/model-routes/${encodeURIComponent(route.id)}`, { method: 'PATCH', body: JSON.stringify({ ...(values.logicalModelId ? { logicalModelId: values.logicalModelId } : {}), credentialId: values.credentialId, upstreamModelId: values.upstreamModelId.trim(), adminEnabled: values.adminEnabled, priority: Number(values.priority), durations: values.durations, aspectRatios: values.aspectRatios, referenceLimits: Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, Number(values[`${kind}ReferenceCount`])])), textPlaceholderImage: values.textPlaceholderImage, billingUnit: values.billingUnit, costYuan: Number(values.costYuan), salePriceYuan: Number(values.salePriceYuan), expectedVersion: route.version }) }); toast('线路已更新'); await loadModels({ refreshPricing: false }); } });
   }
   /* ---------- 图像模型调用线路 ---------- */
-  // 图像模型每个模型一组线路；个别模型的某档清晰度会优先使用另一条线路。价格仍在“价格设置”中按清晰度设置。
+  // 图像模型每个模型一组线路，不区分清晰度；价格仍在“价格设置”中按清晰度设置。
   function imageRouteStatusCell(route) {
     if (route.usable && route.pausedUntil) return `${badge('auto_disabled', 'warn')}<div class="route-message">连续生成失败，${esc(new Date(route.pausedUntil).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }))} 后自动重试，期间优先使用其他线路</div>`;
     const kind = route.status === 'available' ? 'ok' : route.status === 'disabled' ? 'muted' : 'bad';
@@ -2528,14 +2528,9 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     return `<span class="detail" title="${esc(route.defaultUpstreamModelId)}">默认：${esc(route.defaultUpstreamModelId || '—')}</span>`;
   }
 
-  // 自动选路时，除优先级以外的规则：某档清晰度优先走哪条线路、失败后是否换线。
   function imageRouteRuleMarkup(model, routes, forced) {
-    if (forced || routes.filter(route => route.usable).length < 2) return '';
-    const preferred = Object.entries(model.preferredAdapterByResolution || {}).flatMap(([resolution, adapter]) => {
-      const route = routes.find(item => item.usable && item.adapterType === adapter);
-      return route ? [`<span>${esc(resolution.toUpperCase())} 优先使用 ${esc(route.displayName)}</span>`] : [];
-    }).join('');
-    return `${preferred}${model.failover ? '<span>线路故障时自动换到其他线路</span>' : ''}`;
+    if (!model.failover || forced || routes.filter(route => route.usable).length < 2) return '';
+    return '<span>线路故障时自动换到其他线路</span>';
   }
 
   function renderImageRoutePanel(data) {

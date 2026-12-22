@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { closeDatabase, openDatabase } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { createImageRoute, ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
+import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
@@ -19,7 +19,6 @@ test('a V9 job that TTAPI cannot draw is submitted to Duomi without a second cha
   try {
     ensureDefaultModelRoutes();
     ensureDefaultImageRoutes();
-    createImageRoute({ modelId:'midjourney', credentialId:'ttapi-image', upstreamModelId:'', priority:1 }, {});
     const at = new Date().toISOString();
     const user = { id:randomUUID(), username:'mj', passwordHash:'x', role:'user', status:'active', credits:0, creditBalanceMicro:0, creditHeldMicro:0, createdAt:at, updatedAt:at };
     insertUser(user);
