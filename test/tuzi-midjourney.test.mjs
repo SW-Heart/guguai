@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
+import { imageChannelFailure } from '../services/image-route-failover.mjs';
+
+const midjourneyOptions = { aspectRatio:'3:4', version:'9', resolution:'2k', imageWeight:2 };
+function setup(fetchJson) {
+  return createTuziMidjourneyProvider({
+    baseUrl:'https://tuzi.example/', apiKey:' key ', fetchJson, sleep:async () => {},
+    trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 60_000, videoPollRequestSignal:() => AbortSignal.timeout(1_000),
+    videoPollTimeoutError:() => new Error('timeout'), videoPollStartedAt:() => Date.now(), imageMaxPollDurationMs:60_000,
+    upstreamRequestErrorDetail:error => error.message, errorMessage:(value, fallback) => value || fallback,
+  });
+}
+const task = () => ({ modelId:'midjourney', prompt:'teapot', midjourneyOptions });
+const once = { immediate:true, pollOnce:true };
+
+test('Tuzi submits one relax Midjourney job with references and options in the prompt', async () => {
+  const provider = setup(async (url, options) => {
+    assert.equal(url, 'https://tuzi.example/relax/mj/submit/imagine');
+    assert.equal(options.headers.Authorization, 'Bearer key');
+    assert.deepEqual(JSON.parse(options.body), { prompt:'https://img.example/a.png teapot --ar 3:4 --iw 2 --v 9 --hd' });
+    return { code:1, description:'Submit Success', result:'17979' };
+  });
+  const submitted = [];
+  assert.deepEqual(await provider.createImage(task(), ['https://img.example/a.png'], { deferPolling:true, onSubmitted:item => submitted.push(item) }), { pending:true, provider:'tuzi', taskId:'17979' });
+  assert.deepEqual(submitted, [{ provider:'tuzi', taskId:'17979' }]);
+  assert.equal((await setup(async () => ({ code:22, result:'queued' })).createImage(task(), [], { deferPolling:true })).taskId, 'queued');
+});
+
+test('Tuzi refusals are final, a full queue only moves the job, and an unknown outcome is never sent again', async () => {
+  await assert.rejects(setup(async () => ({ code:24, description:'可能包含敏感词' })).createImage(task()), error => error.upstreamTerminal && imageChannelFailure(error) === '');
+  await assert.rejects(setup(async () => ({ code:23, description:'队列已满' })).createImage(task()), error => imageChannelFailure(error) === 'busy');
+  let calls = 0;
+  await assert.rejects(setup(async () => { calls++; throw new Error('socket closed'); }).createImage(task()), error => error.submissionUncertain === true);
+  assert.equal(calls, 1);
+  await assert.rejects(setup(async () => ({ code:1 })).createImage(task()), error => error.submissionUncertain === true);
+  calls = 0;
+  const busy = setup(async () => { if (++calls < 3) throw Object.assign(new Error('429'), { upstreamStatus:429 }); return { code:1, result:'j' }; });
+  assert.equal((await busy.createImage(task(), [], { deferPolling:true })).taskId, 'j');
+});
+
+test('Tuzi polling waits on an empty status and returns the grid with its four single images', async () => {
+  const progress = [];
+  const waiting = setup(async url => { assert.equal(url, 'https://tuzi.example/relax/mj/task/17979/fetch'); return { status:'', progress:'15%' }; });
+  assert.equal((await waiting.pollImage('17979', { onProgress:item => progress.push(item.progress) }, Date.now(), once)).pending, true);
+  assert.deepEqual(progress, [15]);
+  const urls = [1, 2, 3, 4].map(index => `https://cdn.example/${index}.png`);
+  const done = { status:'SUCCESS', imageUrl:'https://cdn.example/grid.png', imageUrls:urls.map(url => ({ url })) };
+  assert.deepEqual(await setup(async () => done).pollImage('j', {}, Date.now(), once), { provider:'tuzi', taskId:'j', url:done.imageUrl, urls });
+  assert.equal((await setup(async () => ({ ...done, imageUrls:null })).pollImage('j', {}, Date.now(), once)).urls, undefined);
+  await assert.rejects(setup(async () => ({ status:'FAILURE', failReason:'Task timeout' })).pollImage('j', {}, Date.now(), once), error => error.upstreamTerminal && error.pollTimedOut && error.providerTaskId === 'j');
+});
+
+test('words Tuzi removes from a prompt are logged, a re-hosted reference is not', async () => {
+  const original = console.warn;
+  const logged = [];
+  console.warn = (...args) => logged.push(args);
+  try {
+    const state = finalPrompt => ({ status:'SUCCESS', imageUrl:'https://cdn.example/g.png', prompt:'https://a.example/1.png thick brush strokes --v 9', properties:{ finalPrompt } });
+    await setup(async () => state('https://b.example/2.png brush strokes --v 9')).pollImage('j', {}, Date.now(), once);
+    await setup(async () => state('https://b.example/2.png thick brush strokes --v 9')).pollImage('k', {}, Date.now(), once);
+  } finally { console.warn = original; }
+  assert.deepEqual(logged.map(([, detail]) => detail), [{ taskId:'j', removed:['thick'] }]);
+});

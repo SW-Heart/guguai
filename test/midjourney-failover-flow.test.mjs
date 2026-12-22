@@ -10,9 +10,9 @@ import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
-test('a V9 job that TTAPI cannot draw three times is submitted to Duomi without a second charge, and refunded only when both fail', async () => {
+test('a V9 job Tuzi cannot draw moves to TTAPI and Duomi without a second charge, and is refunded only when all fail', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mj-failover-'));
-  Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test' });
+  Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test', TUZI_DEFAULT_API_KEY:'tuzi-test' });
   const { __test } = await import('../server.mjs');
   openDatabase({ file:path.join(dir, 'studio.db') });
   const originalFetch = globalThis.fetch;
@@ -26,17 +26,17 @@ test('a V9 job that TTAPI cannot draw three times is submitted to Duomi without 
     const scope = { deviceId:'mj-device', workspaceId:'mj-workspace' };
     const calls = [];
     globalThis.fetch = async (url, options = {}) => {
-      const channel = String(url).includes('ttapi') ? 'ttapi' : 'duomi';
+      const channel = ['ttapi', 'tu-zi'].find(name => String(url).includes(name)) || 'duomi';
       calls.push([channel, options.method || 'GET']);
-      const reply = channel === 'ttapi' ? { status:'FAILED', message:'Execution error, system exception.' } : { code:500, msg:'service unavailable' };
+      const reply = channel === 'tu-zi' ? { code:3, description:'service unavailable' } : channel === 'ttapi' ? { status:'FAILED', message:'Execution error, system exception.' } : { code:500, msg:'service unavailable' };
       return new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
     };
     const submitted = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a teapot', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
     assert.equal(submitted.status, 202);
     assert.equal(walletOf(user.id).balance, 13);
     const read = () => findGeneration(user.id, submitted.data.tasks[0].id, scope);
-    assert.equal(read().provider, 'ttapi');
-    for (const provider of ['ttapi', 'ttapi', 'duomi']) {
+    assert.equal(read().provider, 'tuzi');
+    for (const provider of ['tuzi', 'ttapi', 'duomi']) {
       await __test.processGenerationTask(user.id, read());
       assert.equal(read().status, 'queued');
       assert.equal(read().provider, provider);
@@ -48,7 +48,7 @@ test('a V9 job that TTAPI cannot draw three times is submitted to Duomi without 
     assert.equal(read().creditStatus, 'refunded');
     assert.equal(walletOf(user.id).balance, 20);
     const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
-    assert.deepEqual(posts, ['ttapi', 'ttapi', 'ttapi', 'duomi']);
+    assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'ttapi', 'duomi']);
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });

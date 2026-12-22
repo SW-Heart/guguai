@@ -50,6 +50,7 @@ import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
+import { createTuziMidjourneyProvider } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -1011,11 +1012,14 @@ function imageProviderFor(task) {
   const apiKey = routeCredential(task.imageRouteCredentialId);
   if (!apiKey) throw Object.assign(new Error('当前调用线路的 API Key 尚未配置'), { provider:task.provider, upstreamTerminal:true });
   const baseUrl = String(task.imageRouteBaseUrl || '').replace(/\/+$/, '');
-  const cacheKey = `${task.imageRouteAdapter}\n${baseUrl}\n${apiKey}`;
+  // Tuzi serves Midjourney through an interface of its own.
+  const tuziMidjourney = task.imageRouteAdapter === 'tuzi-image' && Boolean(midjourneyModel(task.modelId));
+  const cacheKey = `${task.imageRouteAdapter}${tuziMidjourney ? ':midjourney' : ''}\n${baseUrl}\n${apiKey}`;
   let provider = routedImageProviders.get(cacheKey);
   if (provider) return provider;
   const common = { baseUrl, apiKey, ...providerTransport, sleep };
-  if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
+  if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
+  else if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'ttapi-image') provider = createTtapiImageProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });

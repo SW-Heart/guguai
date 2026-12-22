@@ -1,8 +1,9 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
-// A job tries its channel this many times before it moves to the next one.
-export const IMAGE_ATTEMPTS_PER_ROUTE = 3;
+// A job tries its first channel this many times, then each backup once, so its
+// four attempts reach every channel.
+export const IMAGE_ATTEMPTS_ON_FIRST_ROUTE = 2;
 export const IMAGE_ROUTE_PAUSE_FAILURES = 3;
 export const IMAGE_ROUTE_PAUSE_MS = 10 * 60_000;
 
@@ -62,7 +63,8 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   if (task?.type !== 'image' || !task.imageRouteId || !imageChannelFailure(error)) return null;
   const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
   const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
-  if (attempts < IMAGE_ATTEMPTS_PER_ROUTE && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
+  const allowed = earlier.some(id => id !== task.imageRouteId) ? 1 : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
+  if (attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
   return selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
 }
