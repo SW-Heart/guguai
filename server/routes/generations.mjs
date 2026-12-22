@@ -216,34 +216,6 @@ export function createGenerationRouteHandler({
       setPageHeaders(res, page);
       return sendJson(res, 200, page.items.map(publicGeneration)), true;
     }
-    if (url.pathname === '/api/generations/references/complete' && req.method === 'POST') {
-      const user = await requireUser(req, res); if (!user) return true;
-      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
-      const input = await bodyJson(req);
-      const taskIds = [...new Set((Array.isArray(input.taskIds) ? input.taskIds : []).map(safeId).filter(Boolean))];
-      if (!taskIds.length || taskIds.length > 10) return sendJson(res, 400, { error:'待启动生成任务无效' }), true;
-      const tasks = taskIds.map(id => findGeneration(user.id, id, scope));
-      if (tasks.some(task => !task || !task.awaitingReferences || task.status !== 'queued')) return sendJson(res, 409, { error:'生成任务已启动或不再等待素材' }), true;
-      const first = tasks[0];
-      if (tasks.some(task => task.type !== first.type || task.requestId !== first.requestId)) return sendJson(res, 400, { error:'待启动生成任务不属于同一批次' }), true;
-      const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, first.referenceLimits, { scope });
-      // A cancel may have landed while the references were checked: start
-      // only from the stored state, read again after the last await.
-      const current = taskIds.map(id => findGeneration(user.id, id, scope));
-      if (current.some(task => !task || !task.awaitingReferences || task.status !== 'queued' || ['refunded', 'refund_failed'].includes(task.creditStatus))) return sendJson(res, 409, { error:'生成任务已启动或不再等待素材' }), true;
-      tasks.splice(0, tasks.length, ...current);
-      const actualCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
-      const expectedCounts = normalizeQuoteReferenceCounts(first.expectedReferenceCounts);
-      if (['image','video','audio'].some(kind => actualCounts[kind] !== expectedCounts[kind])) return sendJson(res, 409, { error:'上传后的素材类型或数量与扣费时不一致，请重新生成' }), true;
-      for (const task of tasks) {
-        task.referenceAssetIds = referenceAssetIds;
-        task.awaitingReferences = false;
-        task.progressStage = 'submitting';
-        saveGeneration(user.id, task);
-        if (!isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id });
-      }
-      return sendJson(res, 202, { tasks:tasks.map(publicGeneration), balance:walletOf(user.id).balance }), true;
-    }
     if (url.pathname === '/api/generations/references/cancel' && req.method === 'POST') {
       const user = await requireUser(req, res); if (!user) return true;
       const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
@@ -251,8 +223,8 @@ export function createGenerationRouteHandler({
       const taskIds = [...new Set((Array.isArray(input.taskIds) ? input.taskIds : []).map(safeId).filter(Boolean))];
       if (!taskIds.length || taskIds.length > 10) return sendJson(res, 400, { error:'待取消生成任务无效' }), true;
       const tasks = taskIds.map(id => findGeneration(user.id, id, scope)).filter(task => task?.awaitingReferences && task.status === 'queued');
-      // Claim every task before the first await so a concurrent complete
-      // can no longer start what is being refunded.
+      // Claim every task before the first await so a concurrent upload
+      // completion can no longer start what is being refunded.
       for (const task of tasks) {
         task.awaitingReferences = false;
         saveGeneration(user.id, task);
@@ -454,19 +426,15 @@ export function createGenerationRouteHandler({
     if (type === 'image' && isSeedream && !seedreamSize(size, imageQuality, seedream.id)) return sendJson(res, 400, { error:`${seedream.label} 图片尺寸与清晰度不匹配，请重新选择` }), true;
     if (type === 'image' && !isSeedream && !isNanoBanana && !isGptImage26 && !isMidjourney && !isTuziImage && !imageQualities.has(imageQuality)) return sendJson(res, 400, { error:'不支持的图片质量' }), true;
     const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
-    const suppliedReferenceCounts = normalizeQuoteReferenceCounts(input.referenceCounts);
-    const suppliedReferenceCount = Object.values(suppliedReferenceCounts).reduce((sum, count) => sum + count, 0);
-    const deferredReferences = Boolean(input.deferReferenceUpload) && requestedReferenceCount === 0 && suppliedReferenceCount > 0;
     let aspectRatio = null; let duration = null; let videoRequest = null;
-    if (type === 'video') { videoRequest = validateVideoRequest(input, requestedReferenceCount || suppliedReferenceCount); aspectRatio = videoRequest.aspectRatio; duration = videoRequest.duration; }
-    const referenceAssetIds = deferredReferences ? [] : await validateReferenceAssets(user.id, input.referenceAssetIds, videoRequest?.referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
-    const referenceCounts = deferredReferences ? suppliedReferenceCounts : referenceAssetCounts(user.id, referenceAssetIds, scope);
+    if (type === 'video') { videoRequest = validateVideoRequest(input, requestedReferenceCount); aspectRatio = videoRequest.aspectRatio; duration = videoRequest.duration; }
+    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, videoRequest?.referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
+    const referenceCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
     assertReferenceCountsWithinLimits(referenceCounts, videoRequest?.referenceLimits);
     const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;
-    if (referenceVideoBilled && deferredReferences) return sendJson(res, 409, { error:'请先添加完参考视频再生成' }), true;
     const referenceVideoSeconds = referenceVideoBilled ? await billedReferenceVideoSeconds(user.id, videoRequest.modelId, referenceAssetIds, scope) : 0;
-    // Deferred uploads and stored files need the reference bucket; public links do not.
-    const stagedImages = deferredReferences ? referenceCounts.image : stagedReferenceImageCount(user.id, referenceAssetIds, scope);
+    // Stored files need the reference bucket; public links do not.
+    const stagedImages = stagedReferenceImageCount(user.id, referenceAssetIds, scope);
     if (stagedImages && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
     const modelId = type === 'image' ? requestedImageModelId : videoRequest.modelId;
     if (!isModelEnabled(modelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
@@ -556,7 +524,7 @@ export function createGenerationRouteHandler({
         creditCost:isIncludedOutput ? 0 : pricingSnapshotValue.total,
         creditCostMicro:isIncludedOutput ? 0 : pricingSnapshotValue.totalMicro,
         pricingVersion:pricingSnapshotValue.version, pricingSnapshot:pricingSnapshotValue,
-        creditStatus:isIncludedOutput ? 'included' : 'charged', status:'queued', providerTaskId:'', assetId:'', error:'', ...(deferredReferences ? { awaitingReferences:true, expectedReferenceCounts:referenceCounts, progressStage:'preparing_references' } : {}), createdAt:now(), updatedAt:now(), finishedAt:null,
+        creditStatus:isIncludedOutput ? 'included' : 'charged', status:'queued', providerTaskId:'', assetId:'', error:'', createdAt:now(), updatedAt:now(), finishedAt:null,
       };
     });
     const existingTasks = tasks.map(task => findGeneration(user.id, task.id, scope));
@@ -573,7 +541,7 @@ export function createGenerationRouteHandler({
     if (charged.error) return sendJson(res, charged.status, { error:charged.error, balance:charged.balance }), true;
     const effectiveTasks = tasks.map(task => findGeneration(user.id, task.id, scope) || task);
     if (bindDramaTasks) { for (const task of effectiveTasks) if (!dramaShot.videoVersions.includes(task.id)) dramaShot.videoVersions.push(task.id); dramaShot.selectedVideoTaskId = effectiveTasks.at(-1).id; await saveDramaProject(user.id, dramaProject); }
-    effectiveTasks.forEach(task => { if (task.status === 'queued' && !task.awaitingReferences && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); });
+    effectiveTasks.forEach(task => { if (task.status === 'queued' && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); });
     if (precheckEvent) recordPrecheck({ ...precheckEvent, generationIds:effectiveTasks.map(task => task.id),
       outcome:precheckOutcomes.has(input.precheckOutcome) ? input.precheckOutcome : precheckMode === 'shadow' ? 'shadow' : 'not_prompted' });
     const boundProject = bindDramaTasks ? { project:publicDramaProject(dramaProject) } : {};

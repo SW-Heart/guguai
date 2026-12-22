@@ -97,3 +97,25 @@ test('model quote adds reference video seconds only for HappyWan', async () => {
     assert.equal(invalid.statusCode, 400);
   });
 });
+
+test('a video request that only declares reference counts is rejected before any charge', async () => {
+  await withRoutes(async () => {
+    const seen = [];
+    const handler = createGenerationRouteHandler({
+      bodyJson: async req => req.body,
+      sendJson: (res, status, value) => { res.status = status; res.value = value; },
+      requireUser: () => ({ id: 'user-a' }),
+      requireDesktopWorkspaceScope: () => ({ deviceId: 'device-a', workspaceId: 'workspace-a' }),
+      safeId: value => String(value || ''),
+      validateVideoRequest: (input, count) => { seen.push(count); return validateControlledVideoRequest(input, count); },
+      validateReferenceAssets: async () => { throw new Error('must not reach the reference check'); },
+      ensureUserDirs: async () => {}, charLength: value => value.length, imageSizes: new Set(), imageModelIds: new Set(), fixedModels: {},
+      videoModelIds: {}, legacyVideoModelIds: {}, tuziImageSizes: new Set(), tuziImageTiers: new Set(),
+    });
+    const body = { type: 'video', prompt: '海边散步', modelId: 'happywan', generationType: 'REFERENCE', aspectRatio: '16:9', duration: 10, quality: '720p',
+      referenceAssetIds: [], referenceCounts: { video: 1 }, deferReferenceUpload: true };
+    const error = await handler({ method: 'POST', headers: {}, body }, {}, new URL('http://localhost/api/generations')).then(() => null, value => value);
+    assert.deepEqual(seen, [0]);
+    assert.equal(error?.statusCode, 400);
+  });
+});

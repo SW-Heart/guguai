@@ -5030,7 +5030,6 @@ async function submitGeneration(type, form, payload, preparation) {
   // references, pricing and the request continue behind the progress card.
   preparation.release();
   const routedVideo = type === 'video' && ['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.6','seedance-2.6-value','seedance-2.6-flash','seedance-2.6-flash-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value'].includes(payload.modelId);
-  let chargedTasks = [];
   try {
     const localAssetIds = [...new Set(requestedReferenceIds.map(id => {
       const file = state.files.find(item => item.id === id);
@@ -5086,8 +5085,7 @@ async function submitGeneration(type, form, payload, preparation) {
     });
     if (!accountScope.isCurrent(requestAccount)) return;
     const tasks = Array.isArray(result.tasks) ? result.tasks : [result];
-    if (type !== 'music') chargedTasks = tasks;
-    else if (musicDraft.submission?.id === preparation.requestId) musicDraft.submission=null;
+    if (type === 'music' && musicDraft.submission?.id === preparation.requestId) musicDraft.submission=null;
     preparation.clear();
     preparation.settle();
     state.tasks = [...tasks, ...state.tasks.filter(item => !tasks.some(task => task.id === item.id))];
@@ -5101,16 +5099,6 @@ async function submitGeneration(type, form, payload, preparation) {
     if (!accountScope.isCurrent(requestAccount)) return;
     preparation.clear();
     preparation.settle({ restore:true });
-    if (chargedTasks.length) {
-      try {
-        const cancelled = await api('/api/generations/references/cancel', { method:'POST', body:JSON.stringify({ taskIds:chargedTasks.map(task => task.id), error:`素材准备失败：${error.message}` }) });
-        const failedTasks = Array.isArray(cancelled.tasks) ? cancelled.tasks : [];
-        failedTasks.forEach(task => observeTaskFailure(task, state.tasks.find(item => item.id === task.id) || null, { force:true }));
-        state.tasks = [...failedTasks, ...state.tasks.filter(item => !failedTasks.some(task => task.id === item.id))];
-        mergeTasksIntoLoadedHistory(failedTasks);
-        setCreditBalance(cancelled.balance);
-      } catch (cancelError) { console.warn('[generation] 素材准备失败后的退款请求未完成', cancelError); }
-    }
     if (type === 'music' && error.code === 'PRICE_CHANGED') void refreshConfig().catch(() => {});
     renderTasks(); renderReferences(); toast(error.message); await loadCredits();
   }

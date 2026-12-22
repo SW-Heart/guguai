@@ -85,23 +85,6 @@ test('existing projects keep their private recipe until the actual selection cha
   assert.notEqual(projectDramaStyleSnapshot(project).instruction,'previous-approved-recipe');
 });
 
-test('every public preset has its own 3:4 cover without text or private metadata',()=>{
-  const allowedChunks=new Set(['IHDR','PLTE','IDAT','IEND','tRNS','gAMA','sRGB','iCCP','cHRM','sBIT','pHYs']);
-  for(const style of dramaStyleCatalog()){
-    const data=readFileSync(new URL(`../public${style.coverUrl.replace(/\.webp\?v=\d+$/,'.png')}`,import.meta.url));
-    assert.equal(data.subarray(0,8).toString('hex'),'89504e470d0a1a0a',style.id);
-    const width=data.readUInt32BE(16),height=data.readUInt32BE(20);
-    assert.equal(width*4,height*3,style.id);
-    let at=8;
-    while(at<data.length){
-      const size=data.readUInt32BE(at),type=data.toString('ascii',at+4,at+8);
-      assert.ok(allowedChunks.has(type),`${style.id}: unexpected metadata ${type}`);
-      at+=12+size;
-    }
-    assert.equal(at,data.length,style.id);
-  }
-});
-
 test('style picker covers are small 3:4 WebP pictures without metadata',()=>{
   for(const style of dramaStyleCatalog()){
     assert.match(style.coverUrl,/^\/images\/drama-styles\/\d{2}-[a-z0-9-]+\.webp\?v=\d+$/,style.id);
