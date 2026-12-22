@@ -5,7 +5,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=24'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel } from './state/midjourney.js?v=1';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit, styleCodesFromText } from './state/midjourney.js?v=2';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -44,7 +44,7 @@ const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const toggleClass = (element, className, force) => element?.classList.toggle(className, force);
 const assetPreviewUrl = file => file?.kind === 'image' ? (String(file.url || '').startsWith('gugu-media://') ? file.url : (file.previewUrl || file.url || '')) : (file?.url || '');
-const state = { user:null, route:'image', authMode:'sms', tasks:[], generationPreparations:[], generationTab:'works', generationHistory:emptyHistory(), files:[], credits:0, creditTransactions:[], creditTransactionsLoaded:false, creditWallet:{ balance:0, held:0, available:0 }, creditDetailTab:'spend', creditDetailRestoreFocus:null, creditPurchaseRestoreFocus:null, alipayTopupCredits:10, purchaseProvider:'wechat', wechatTopupAmount:'1', wechatCustomAmount:'', wechatPayRestoreFocus:null, alipayOrderNo:'', notifications:[], unreadNotifications:0, pricing:{ image:1, videoPerSecond:1, signupBonus:50, yuanPerCredit:.1 }, modelQuote:null, config:{}, dramaAnalysis:null, dramaProject:null, dramaLoading:false, initialSyncReady:false, fileKind:'all', referenceTarget:'image', referenceKind:'all', refs:{ image:[], video:[] }, imagePromptMentions:[], videoPromptMentions:[], videoGenerationType:'TEXT', videoFrames:{ first:'', last:'' }, videoFrameTarget:'', dialogSelection:[], uploadJobs:[], detailTaskId:null, previewFileId:null };
+const state = { user:null, route:'image', authMode:'sms', tasks:[], generationPreparations:[], generationTab:'works', generationHistory:emptyHistory(), files:[], credits:0, creditTransactions:[], creditTransactionsLoaded:false, creditWallet:{ balance:0, held:0, available:0 }, creditDetailTab:'spend', creditDetailRestoreFocus:null, creditPurchaseRestoreFocus:null, alipayTopupCredits:10, purchaseProvider:'wechat', wechatTopupAmount:'1', wechatCustomAmount:'', wechatPayRestoreFocus:null, alipayOrderNo:'', notifications:[], unreadNotifications:0, pricing:{ image:1, videoPerSecond:1, signupBonus:50, yuanPerCredit:.1 }, modelQuote:null, config:{}, dramaAnalysis:null, dramaProject:null, dramaLoading:false, initialSyncReady:false, fileKind:'all', referenceTarget:'image', referenceKind:'all', refs:{ image:[], video:[], style:[] }, imagePromptMentions:[], videoPromptMentions:[], videoGenerationType:'TEXT', videoFrames:{ first:'', last:'' }, videoFrameTarget:'', dialogSelection:[], uploadJobs:[], detailTaskId:null, previewFileId:null };
 const accountScope = createAccountScope({ getUser: () => state.user });
 const alipayOrderStorageKey = user => `gugu_alipay_order:${encodeURIComponent(String(user?.id || user?.username || 'anonymous'))}`;
 let referenceDialogCommitted = false;
@@ -128,6 +128,7 @@ function clearFileReferencesForIds(assetIds) {
     clearFileReferences(id);
     state.refs.image = state.refs.image.filter(value => !ids.has(String(value || '')));
     state.refs.video = state.refs.video.filter(value => !ids.has(String(value || '')));
+    state.refs.style = state.refs.style.filter(value => !ids.has(String(value || '')));
     if (ids.has(String(state.videoFrames.first || ''))) state.videoFrames.first = '';
     if (ids.has(String(state.videoFrames.last || ''))) state.videoFrames.last = '';
   }
@@ -1727,7 +1728,7 @@ function clearDesktopAccountState() {
   state.files = [];
   state.tasks = [];
   state.generationPreparations = [];
-  state.refs = { image:[], video:[] };
+  state.refs = { image:[], video:[], style:[] };
   state.imagePromptMentions = [];
   state.videoPromptMentions = [];
   state.uploadJobs.splice(0).forEach(job => {
@@ -2325,8 +2326,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=223');
-const importDramaStudio = () => import('./drama-studio.js?v=358');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=224');
+const importDramaStudio = () => import('./drama-studio.js?v=359');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3331,6 +3332,9 @@ function generationParameterRows(task) {
       rows.push(detailRow('清晰度', options.resolution === '2k' ? '高清 2K' : '标准 1K'));
       if (options.quality) rows.push(detailRow('质量', options.quality));
       rows.push(detailRow('风格化 / 混乱度', `${options.stylize ?? 100} / ${options.chaos ?? 0}`));
+      const styleText = [options.styleReferenceCount ? `${options.styleReferenceCount} 张图片` : '', options.styleCodes ? `编号 ${options.styleCodes}` : ''].filter(Boolean).join('、');
+      if (styleText) rows.push(detailRow('风格参考', `${styleText} · 强度 ${options.styleWeight ?? 100}`));
+      if (task.styleReferenceSkipped) rows.push(detailRow('风格效果', '本次未能应用风格参考，可重新生成'));
       if (options.negativePrompt) rows.push(detailRow('排除内容', options.negativePrompt));
     } else if (task.modelId === 'gpt-image-2.5') {
       const selection = tuziSelectionForSize(task.size, task.quality);
@@ -3378,9 +3382,18 @@ function taskReferenceIds(task, { fallbackToOutput = false, forceOutput = false 
   if (references.length || !fallbackToOutput || task.type !== 'image') return references;
   return task.assetId ? [String(task.assetId)] : [];
 }
+// The last references of a Midjourney job may only have set its style.
+function taskStyleReferenceIds(task) {
+  const count = Number(task?.midjourneyOptions?.styleReferenceCount) || 0;
+  return count ? (task.referenceAssetIds || []).map(String).filter(Boolean).slice(-count) : [];
+}
 function taskReferenceFiles(task, target, options = {}) {
   const allowedKinds = target === 'image' ? new Set(['image']) : new Set(['image', 'video', 'audio']);
-  return taskReferenceIds(task, options).map(id => fileById(id)).filter(file => file && allowedKinds.has(file.kind));
+  const ids = taskReferenceIds(task, options);
+  const styleCount = options.forceOutput ? 0 : taskStyleReferenceIds(task).length;
+  const contentIds = ids.slice(0, ids.length - styleCount);
+  if (!contentIds.length && options.fallbackToOutput && task?.type === 'image' && task.assetId) contentIds.push(String(task.assetId));
+  return contentIds.map(id => fileById(id)).filter(file => file && allowedKinds.has(file.kind));
 }
 function taskPromptMentionNode(target, file) {
   const mention = { id:file.id, label:file.name, kind:file.kind };
@@ -3430,6 +3443,7 @@ function restoreTaskPromptMentions(target, task, files) {
 }
 function addTaskReference(task, target=task.type, { fallbackToOutput = false, forceOutput = false, replace = false, restoreMentions = false } = {}) {
   if (!task) return false;
+  const styleIds = target === 'image' && !forceOutput ? taskStyleReferenceIds(task) : [];
   const references = taskReferenceFiles(task, target, { fallbackToOutput, forceOutput });
   const ids = references.map(file => String(file.id));
   if (target === 'video' && String(task.generationType || '').toUpperCase() === 'FIRST&LAST') {
@@ -3437,11 +3451,12 @@ function addTaskReference(task, target=task.type, { fallbackToOutput = false, fo
     state.videoFrames = replace ? { first:first || '', last:last || '' } : { first:state.videoFrames.first || first || '', last:state.videoFrames.last || last || '' };
     if (replace) state.refs.video = [];
   } else {
+    if (replace && target === 'image') state.refs.style = styleIds.filter(id => fileById(id)?.kind === 'image');
     state.refs[target] = replace ? ids : [...new Set([...ids, ...state.refs[target]])];
   }
   if (restoreMentions) restoreTaskPromptMentions(target, task, references);
   renderReferences();
-  return ids.length > 0;
+  return ids.length + styleIds.length > 0;
 }
 function continueFromTask(task, target=task.type, includeReference=false, { fallbackToOutput = false, forceOutput = false, replaceReferences = false, restoreMentions = false, carryPrompt = true } = {}) {
   if (!task) return;
@@ -3488,6 +3503,8 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       if (options.weird !== undefined) $('#imageMjWeird').value = options.weird;
       if (options.seed !== undefined) $('#imageMjSeed').value = options.seed;
       if (options.imageWeight !== undefined) $('#imageMjImageWeight').value = options.imageWeight;
+      $('#imageMjStyleCodes').value = options.styleCodes || '';
+      $('#imageMjStyleWeight').value = options.styleWeight ?? 100;
       $('#imageMjNegative').value = options.negativePrompt || '';
       $('#imageMjRaw').checked = Boolean(options.raw); $('#imageMjTile').checked = Boolean(options.tile); $('#imageMjDraft').checked = Boolean(options.draft);
       syncRatioGridSelection($('.ratio-grid[data-select="imageMjAspect"]'), $('#imageMjAspect').value);
@@ -3768,7 +3785,7 @@ function removeUploadJob(id) {
 function autoSelectUploadedReference(asset, kind, job) {
   if (!asset || job?.context !== 'reference') return false;
   const referenceTarget=job.referenceTarget || state.referenceTarget; const isFrame=referenceTarget==='video-frame'; const isVideo=referenceTarget==='video';
-  const limits=isFrame ? {image:1,video:0,audio:0,total:1} : isVideo ? referenceLimits() : {image:7,video:0,audio:0,total:7};
+  const limits=isFrame ? {image:1,video:0,audio:0,total:1} : isVideo ? referenceLimits() : imageReferenceLimits(referenceTarget);
   const allowedKinds=isFrame ? new Set(['image']) : isVideo ? referenceFileKinds() : new Set(['image']);
   if (!allowedKinds.has(kind)) return false;
   const limitIds=referenceDialogLimitIds(referenceTarget);
@@ -3781,7 +3798,7 @@ function autoSelectUploadedReference(asset, kind, job) {
 function projectPendingReferenceToCreation(job) {
   if (!job?.deferUpload) return;
   if (job.referenceTarget === 'video-frame') state.videoFrames[job.videoFrameTarget] = job.id;
-  else if (['image','video'].includes(job.referenceTarget) && !state.refs[job.referenceTarget].includes(job.id)) state.refs[job.referenceTarget] = [...state.refs[job.referenceTarget], job.id];
+  else if (['image','video','style'].includes(job.referenceTarget) && !state.refs[job.referenceTarget].includes(job.id)) state.refs[job.referenceTarget] = [...state.refs[job.referenceTarget], job.id];
   renderReferences();
 }
 function libraryFileMatches(file) {
@@ -3839,6 +3856,7 @@ $('#loadMoreFiles')?.addEventListener('click', async event => {
 function clearFileReferences(fileId) {
   state.refs.image = state.refs.image.filter(id => id !== fileId);
   state.refs.video = state.refs.video.filter(id => id !== fileId);
+  state.refs.style = state.refs.style.filter(id => id !== fileId);
   if (state.videoFrames.first === fileId) state.videoFrames.first = '';
   if (state.videoFrames.last === fileId) state.videoFrames.last = '';
   removeImagePromptMentionNodes(fileId);
@@ -3870,6 +3888,8 @@ function referenceFileKinds(modelId=$('#videoModel')?.value) { const limits = re
 const IMAGE_REFERENCE_MAX_BYTES = 10 * 1024 * 1024;
 function imageReferenceTooLarge(file) { return file?.kind === 'image' && Number(file.size || 0) >= IMAGE_REFERENCE_MAX_BYTES; }
 function imageReferenceTooLargeText(file) { return `${file?.name || '图片'} 超过 10 MB，请选择小于 10 MB 的图片`; }
+function imageReferenceLimits(target) { const image = target === 'style' ? midjourneyStyleImageLimit : 7; return { image, video:0, audio:0, total:image }; }
+function normalizeStyleReferenceIds(ids) { return normalizeImageReferenceIds(ids).slice(0, midjourneyStyleImageLimit); }
 function normalizeImageReferenceIds(ids) { return [...new Set(Array.isArray(ids) ? ids : [])].filter(id => referenceFileById(id)?.kind === 'image').slice(0, 7); }
 function pendingReferenceJob(id) { return state.uploadJobs.find(job => job.id === id && job.context === 'reference') || null; }
 function pendingReferenceFile(job) { return job ? { id:job.id, name:job.name, kind:job.kind, mimeType:job.mimeType, size:job.size, url:job.previewUrl, previewUrl:job.previewUrl, pendingUpload:true, localOnly:true } : null; }
@@ -3927,7 +3947,7 @@ async function desktopImportToContext(context, { multiple = true, maxFiles = Inf
   const isFrame = inDialog && state.referenceTarget === 'video-frame';
   const isVideoReference = inDialog && state.referenceTarget === 'video';
   const allowedKinds = inDialog ? (isFrame ? new Set(['image']) : referenceFileKinds()) : canvasOnly ? new Set(['image', 'video']) : new Set(['image', 'video', 'audio']);
-  const limits = isFrame ? { image: 1, video: 0, audio: 0, total: 1 } : isVideoReference ? referenceLimits() : { image: 7, video: 0, audio: 0, total: 7 };
+  const limits = isFrame ? { image: 1, video: 0, audio: 0, total: 1 } : isVideoReference ? referenceLimits() : imageReferenceLimits(state.referenceTarget);
   const allowedKindText = [...allowedKinds].map(kind => kind === 'image' ? '图片' : kind === 'video' ? '视频' : '音频').join('、');
   let localImported = 0;
   let localAdded = 0;
@@ -3938,7 +3958,7 @@ async function desktopImportToContext(context, { multiple = true, maxFiles = Inf
     if (item.error) { if (canRemoveImportedLocalAsset(item)) void bridge.media.removeLocal(item.id).catch(()=>{}); toast(`${item.filePath || '文件'} 导入失败：${item.error}`); continue; }
     const kind = desktopMediaKind(item);
     const discardImported = () => { if (canRemoveImportedLocalAsset(item)) void bridge.media.removeLocal(item.id).catch(error => console.warn('[desktop] 清理非法导入失败', error)); };
-    if (inDialog && state.referenceTarget === 'image' && imageReferenceTooLarge({ kind, size:item.size })) {
+    if (inDialog && ['image','style'].includes(state.referenceTarget) && imageReferenceTooLarge({ kind, size:item.size })) {
       discardImported();
       toast(imageReferenceTooLargeText(item));
       continue;
@@ -4153,7 +4173,11 @@ function renderReferences() {
   if (state.videoFrames.last && !referenceFileById(state.videoFrames.last)) state.videoFrames.last = '';
   const imageSelected = state.refs.image.map(id => referenceFileById(id)).filter(Boolean);
   const imageReferences = $('#imageReferences');
-  if (imageReferences) imageReferences.innerHTML = imageSelected.map(file => `<div class="reference-thumb${file.pendingUpload ? ' pending-reference-thumb' : ''}">${referenceMediaMarkup(file, file.name)}${file.pendingUpload ? '<small>待上传</small>' : ''}<button type="button" class="remove-ref" data-target="image" data-id="${file.id}" aria-label="移除参考图">×</button></div>`).join('') + `<button class="add-reference pick-reference" data-target="image" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>添加</span></button>`;
+  const strip = (files, target, label, limit) => files.map(file => `<div class="reference-thumb${file.pendingUpload ? ' pending-reference-thumb' : ''}">${referenceMediaMarkup(file, file.name)}${file.pendingUpload ? '<small>待上传</small>' : ''}<button type="button" class="remove-ref" data-target="${target}" data-id="${file.id}" aria-label="移除${label}">×</button></div>`).join('') + (files.length < limit ? `<button class="add-reference pick-reference" aria-label="添加${label}" data-target="${target}" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>添加</span></button>` : '');
+  if (imageReferences) imageReferences.innerHTML = strip(imageSelected, 'image', '参考图', Infinity);
+  state.refs.style = normalizeStyleReferenceIds(state.refs.style);
+  const styleReferences = $('#imageStyleReferences');
+  if (styleReferences) styleReferences.innerHTML = strip(state.refs.style.map(id => referenceFileById(id)).filter(Boolean), 'style', '风格参考图', midjourneyStyleImageLimit);
   const videoReferenceHead = $('#videoReferenceLabel')?.closest('.reference-head');
   const videoReferences = $('#videoReferences');
   videoReferenceHead?.classList.remove('hidden');
@@ -4173,7 +4197,7 @@ function renderReferences() {
     else state.refs[target] = state.refs[target].filter(item => item !== id);
     if (target === 'image' && !state.refs.image.includes(id)) removeImagePromptMentionNodes(id);
     if (target === 'video' && !state.refs.video.includes(id)) removeVideoPromptMentionNodes(id);
-    if (!state.refs[target].includes(id) && pendingReferenceJob(id)) removeUploadJob(id);
+    if (!Object.values(state.refs).some(ids => ids.includes(id)) && pendingReferenceJob(id)) removeUploadJob(id);
     if (!videoHasImages()) state.videoGenerationType = 'TEXT';
     renderReferences();
   });
@@ -4196,13 +4220,13 @@ function setVideoGenerationType(type) {
   renderReferences();
 }
 function cleanupUncommittedReferenceJobs() {
-  const committed = new Set([...state.refs.image, ...state.refs.video, state.videoFrames.first, state.videoFrames.last].filter(Boolean));
+  const committed = new Set([...state.refs.image, ...state.refs.video, ...state.refs.style, state.videoFrames.first, state.videoFrames.last].filter(Boolean));
   state.uploadJobs.filter(job => job.context === 'reference' && job.deferUpload && !job.assetId && !job.inUse && !committed.has(job.id)).map(job => job.id).forEach(removeUploadJob);
 }
 function restoreReferenceDialogOriginal() {
   if (!referenceDialogOriginal) return;
   if (referenceDialogOriginal.target === 'video-frame') state.videoFrames[referenceDialogOriginal.frame] = referenceDialogOriginal.value || '';
-  else if (['image','video'].includes(referenceDialogOriginal.target)) state.refs[referenceDialogOriginal.target] = [...referenceDialogOriginal.value];
+  else if (['image','video','style'].includes(referenceDialogOriginal.target)) state.refs[referenceDialogOriginal.target] = [...referenceDialogOriginal.value];
 }
 function refreshReferenceLibrary() {
   const version=++referenceLibraryRequest,requestAccount=accountScope.snapshot();
@@ -4315,7 +4339,7 @@ function renderReferenceDialog() {
   const isVideo = state.referenceTarget === 'video';
   const promptMentionMode = ['image', 'video'].includes(state.referenceTarget) && Boolean(isVideo ? videoPromptMentionRequest : imagePromptMentionRequest);
   const canvasLimit=canvasAssetRequest?.limit||1;
-  const limits = isCanvas ? { image: canvasLimit, video: canvasLimit, audio: isChat?canvasLimit:0, total: canvasLimit } : isFrame ? { image: 1, video: 0, audio: 0, total: 1 } : isVideo ? referenceLimits() : { image: 7, video: 0, audio: 0, total: 7 };
+  const limits = isCanvas ? { image: canvasLimit, video: canvasLimit, audio: isChat?canvasLimit:0, total: canvasLimit } : isFrame ? { image: 1, video: 0, audio: 0, total: 1 } : isVideo ? referenceLimits() : imageReferenceLimits(state.referenceTarget);
   const allowedKinds = isMusic ? new Set(['audio']) : isCanvas ? new Set(isChat?['image','video','audio']:['image','video']) : isFrame ? new Set(['image']) : isVideo ? referenceFileKinds() : new Set(['image']);
   if (state.referenceKind !== 'all' && !allowedKinds.has(state.referenceKind)) state.referenceKind = 'all';
   const visibleKind = state.referenceKind;
@@ -4324,7 +4348,7 @@ function renderReferenceDialog() {
   const selectedFiles = limitSelectionIds.map(id => referenceFileById(id)).filter(Boolean);
   const counts = Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, selectedFiles.filter(file => file.kind === kind).length]));
   const totalSelected = limitSelectionIds.length;
-  $('#referenceDialog h2').textContent = isMusic ? '选择参考音频' : isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : '选择参考素材';
+  $('#referenceDialog h2').textContent = isMusic ? '选择参考音频' : isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : state.referenceTarget === 'style' ? '选择风格参考图' : '选择参考素材';
   $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 50 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
   $('#dialogUpload').innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>${isCanvas ? '上传文件' : isFrame ? '上传首尾帧图片' : '上传素材'}</span>`;
   $('#selectionCount').textContent = isCanvas ? (Number.isFinite(canvasLimit)?`已选择 ${totalSelected} / ${canvasLimit}`:`已选择 ${totalSelected} 个`) : isFrame ? `已选择 ${totalSelected} / 1` : `已选择 ${totalSelected} / ${limits.total}（图片 ${counts.image}、视频 ${counts.video}、音频 ${counts.audio}）`;
@@ -4376,19 +4400,19 @@ function renderReferenceDialog() {
     if (!file) {
       const local = state.files.find(item => item.id === id && item.localOnly);
       if (!local) return;
-      if (state.referenceTarget === 'image' && imageReferenceTooLarge(local)) return toast(imageReferenceTooLargeText(local));
+      if (['image','style'].includes(state.referenceTarget) && imageReferenceTooLarge(local)) return toast(imageReferenceTooLargeText(local));
       const localAssetId = local.localId || local.id;
       const existingJob = state.uploadJobs.find(job => job.context === 'reference' && job.deferUpload && job.localAssetId === localAssetId);
       const job = existingJob || createUploadJob({ name:local.name, size:local.size, type:local.mimeType }, 'reference', { previewUrl:local.url, mimeType:local.mimeType, deferUpload:true, localAssetId });
       id = job.id; file = pendingReferenceFile(job);
     }
     if (!file || !allowedKinds.has(file.kind)) return toast('该素材不符合当前创作模式');
-    if (state.referenceTarget === 'image' && !state.dialogSelection.includes(id) && imageReferenceTooLarge(file)) return toast(imageReferenceTooLargeText(file));
+    if (['image','style'].includes(state.referenceTarget) && !state.dialogSelection.includes(id) && imageReferenceTooLarge(file)) return toast(imageReferenceTooLargeText(file));
     if (state.dialogSelection.includes(id)) {
       state.dialogSelection = state.dialogSelection.filter(item => item !== id);
       if (pendingReferenceJob(id)) {
         if (state.referenceTarget === 'video-frame' && state.videoFrames[state.videoFrameTarget] === id) state.videoFrames[state.videoFrameTarget] = '';
-        else if (['image','video'].includes(state.referenceTarget)) state.refs[state.referenceTarget] = state.refs[state.referenceTarget].filter(item => item !== id);
+        else if (['image','video','style'].includes(state.referenceTarget)) state.refs[state.referenceTarget] = state.refs[state.referenceTarget].filter(item => item !== id);
       }
     } else {
       if (isMusic) { state.dialogSelection = [id]; renderReferenceDialog(); return; }
@@ -4625,6 +4649,7 @@ function syncImageModelParameters() {
   $('#imageGptOptions')?.classList.toggle('hidden', isMidjourney || isTuzi);
   $('#imageTuziOptions')?.classList.toggle('hidden', !isTuzi);
   $('#imageMidjourneyOptions')?.classList.toggle('hidden', !isMidjourney);
+  $('#imageStyleField')?.classList.toggle('hidden', !isMidjourney);
   if (isMidjourney) {
     const { qualityAndDraft } = midjourneyModel(modelId);
     $('#imageMidjourneyOptions .mj-quality-field')?.classList.toggle('hidden', !qualityAndDraft);
@@ -4634,6 +4659,10 @@ function syncImageModelParameters() {
   syncImageQuantityControl();
   syncImagePromptState();
   updateImageCost();
+}
+function styleWeightValue() {
+  const value = Math.round(Number($('#imageMjStyleWeight').value));
+  return $('#imageMjStyleWeight').value.trim() && Number.isFinite(value) ? Math.max(0, Math.min(1000, value)) : 100;
 }
 function currentMidjourneyOptions() {
   return {
@@ -4650,6 +4679,9 @@ function currentMidjourneyOptions() {
     raw:$('#imageMjRaw').checked,
     tile:$('#imageMjTile').checked,
     draft:$('#imageMjDraft').checked,
+    styleCodes:styleCodesFromText($('#imageMjStyleCodes').value),
+    styleWeight:styleWeightValue(),
+    styleReferenceCount:state.refs.style.length,
   };
 }
 function syncMidjourneyRangeLabels() {
@@ -4953,6 +4985,7 @@ function replacePendingReferenceId(oldId, newId) {
   const replace = ids => ids.map(id => id === oldId ? newId : id);
   state.refs.image=replace(state.refs.image);
   state.refs.video=replace(state.refs.video);
+  state.refs.style=replace(state.refs.style);
   if (state.videoFrames.first === oldId) state.videoFrames.first=newId;
   if (state.videoFrames.last === oldId) state.videoFrames.last=newId;
   state.dialogSelection=replace(state.dialogSelection);
@@ -5006,13 +5039,16 @@ async function resolveReferenceAssetIds(ids, { force = false } = {}) {
     replacePendingReferenceId(id, asset.id);
     return asset.id;
   }
+  // One picture can guide both content and style; it is uploaded once.
+  const pending=new Map();
+  const resolveOnce=id => { if (!pending.has(id)) pending.set(id, resolveReferenceAsset(id, force)); return pending.get(id); };
   const list=Array.isArray(ids) ? ids : [];
   const resolved=new Array(list.length);
   let next=0, failed=false;
   await Promise.all(Array.from({ length:Math.min(2, list.length) }, async () => {
     while (!failed && next < list.length) {
       const index=next++;
-      try { resolved[index]=await resolveReferenceAsset(list[index], force); }
+      try { resolved[index]=await resolveOnce(list[index]); }
       catch (error) { failed=true; throw error; }
     }
   }));
@@ -5131,7 +5167,7 @@ function generationCostEstimate(type) {
 }
 function composerEmpty(type) {
   const prompt = type === 'video' ? videoPromptText() : imagePromptText();
-  return !prompt.trim() && !state.refs[type].length && (type !== 'video' || (!state.videoFrames.first && !state.videoFrames.last));
+  return !prompt.trim() && !state.refs[type].length && (type !== 'image' || !isMidjourneyModel($('#imageModel').value) || !state.refs.style.length) && (type !== 'video' || (!state.videoFrames.first && !state.videoFrames.last));
 }
 // The composer empties the moment generate is pressed. If the generation
 // cannot start, what was submitted comes back unless something new was typed.
@@ -5153,10 +5189,11 @@ function takeComposer(type) {
     };
   }
   const editor = type === 'video' ? videoPromptEditor() : imagePromptEditor();
-  const snapshot = { html:editor?.innerHTML || '', mentions:[...(type === 'video' ? state.videoPromptMentions : state.imagePromptMentions)], refs:[...state.refs[type]], frames:type === 'video' ? { ...state.videoFrames } : null };
+  const snapshot = { html:editor?.innerHTML || '', mentions:[...(type === 'video' ? state.videoPromptMentions : state.imagePromptMentions)], refs:[...state.refs[type]], styleRefs:type === 'image' && isMidjourneyModel($('#imageModel').value) ? [...state.refs.style] : null, frames:type === 'video' ? { ...state.videoFrames } : null };
   if (type === 'video') setVideoPromptText(''); else setImagePromptText('');
   editor?.dispatchEvent(new Event('input', { bubbles:true }));
   state.refs[type] = [];
+  if (snapshot.styleRefs) state.refs.style = [];
   if (type === 'video') state.videoFrames = { first:'', last:'' };
   renderReferences();
   return () => {
@@ -5165,6 +5202,7 @@ function takeComposer(type) {
     if (editor) editor.innerHTML = snapshot.html;
     if (type === 'video') state.videoPromptMentions = snapshot.mentions; else state.imagePromptMentions = snapshot.mentions;
     state.refs[type] = snapshot.refs.map(restoredId);
+    if (snapshot.styleRefs) state.refs.style = snapshot.styleRefs.map(restoredId);
     if (snapshot.frames) state.videoFrames = { first:snapshot.frames.first ? restoredId(snapshot.frames.first) : '', last:snapshot.frames.last ? restoredId(snapshot.frames.last) : '' };
     editor?.dispatchEvent(new Event('input', { bubbles:true }));
     renderReferences();
@@ -5234,13 +5272,16 @@ $('#imageForm').onsubmit = async event => {
   const midjourneyOptions = isMidjourneyModel(modelId) ? currentMidjourneyOptions() : null;
   const tuziQuality = modelId === 'gpt-image-2.5' ? ($('#imageTuziQuality').value || '1k') : '';
   const quantity = commitImageQuantity($('#imageQuantity').value);
-  const oversized = state.refs.image.map(referenceFileById).find(imageReferenceTooLarge);
+  if (midjourneyOptions?.styleCodes === null) { toast('风格编号只能填写数字，最多 4 个，用空格分开'); $('#imageMjStyleCodes').focus(); return; }
+  // Style images go last; midjourneyOptions.styleReferenceCount says how many.
+  const referenceIds = midjourneyOptions ? [...state.refs.image, ...state.refs.style] : state.refs.image;
+  const oversized = referenceIds.map(referenceFileById).find(imageReferenceTooLarge);
   if (oversized) return toast(imageReferenceTooLargeText(oversized));
   // Everything is read before the composer empties for the next generation.
   const mentions = state.imagePromptMentions;
   const size = midjourneyOptions ? midjourneyOptions.aspectRatio : modelId === 'gpt-image-2.5' ? tuziImageSize() : $('#imageSize').value;
   const quality = midjourneyOptions ? midjourneyOptions.quality : modelId === 'gpt-image-2.5' ? tuziQuality : $('#imageQuality').value;
-  const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:quantity, referenceIds:state.refs.image });
+  const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:quantity, referenceIds });
   // Edits made in the check dialog apply to this submission only; @mentions in the text still resolve.
   const checked = await checkPromptBeforeGeneration(preparation, { prompts:[prompt], modelId, source:'image' });
   if (!checked) return;

@@ -107,7 +107,7 @@ export function createTuziMidjourneyProvider({
 
   async function createImage(task, refs = [], hooks = {}) {
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
-    const body = JSON.stringify({ prompt:midjourneyPrompt(task, refs) });
+    const body = JSON.stringify({ prompt:midjourneyPrompt(task, refs, { styleReferences:true }) });
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;

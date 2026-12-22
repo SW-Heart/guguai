@@ -6,6 +6,7 @@ import { assertPublicUrl, decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMedia
 import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
 import { generationRequestFingerprint } from '../../lib/generation-service.mjs';
 import { musicGenerationIds } from '../../services/music-generation.mjs';
+import { midjourneyModel } from '../../lib/midjourney-models.mjs';
 import { API_SCOPE, hashApiKey } from '../../repositories/api-platform.mjs';
 
 // OpenAI-compatible endpoints. Paths and payload shapes follow the OpenAI API
@@ -183,11 +184,22 @@ export function createOpenAiCompatRoute({
 
   const listOf = value => value === undefined || value === null || value === '' ? [] : [].concat(value).filter(item => item !== undefined && item !== null && item !== '');
 
+  // A style reference is an image or a numeric style code.
+  function styleReferences(body) {
+    const isCode = item => typeof item === 'number' || (typeof item === 'string' && /^[\d\s,，]+$/.test(item));
+    const items = listOf(body.style_reference);
+    return { codes:items.filter(isCode), images:items.filter(item => !isCode(item)) };
+  }
+
   function referenceSources(body, kind) {
     // The cover/extend source is read from our own copy: its length is checked
     // and a continuation is joined onto it.
     if (kind === 'music') return listOf(body.audio_url).slice(0, 1).map(source => ({ source, slot:'audio', param:'audio_url', download:true }));
-    if (kind === 'image') return listOf(body.image).map(source => ({ source, slot:'image', param:'image' }));
+    // Style images go last: the job counts them from the end.
+    if (kind === 'image') return [
+      ...listOf(body.image).map(source => ({ source, slot:'image', param:'image' })),
+      ...styleReferences(body).images.map(source => ({ source, slot:'image', param:'style_reference' })),
+    ];
     return [
       ...listOf(body.input_reference).map(source => ({ source, slot:'image', param:'input_reference' })),
       ...listOf(body.reference_videos).map(source => ({ source, slot:'video', param:'reference_videos' })),
@@ -366,6 +378,8 @@ export function createOpenAiCompatRoute({
 
   function imageObject(req, userId, task) {
     const state = taskState(userId, task);
+    const styled = state.completed.filter(generation => generation.styleReferenceSkipped !== undefined);
+    const styleSkipped = styled.length ? styled.some(generation => generation.styleReferenceSkipped) : undefined;
     const completedAt = state.status === 'completed' ? unix(state.finishedAt) : null;
     return {
       id:task.id,
@@ -380,6 +394,7 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
+      ...(styleSkipped === undefined ? {} : { style_reference_applied:!styleSkipped }),
       credits:state.credits,
       data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id), completedAt ? completedAt + RESULT_RETENTION_SECONDS : null) })),
       error:state.error,
@@ -539,13 +554,15 @@ export function createOpenAiCompatRoute({
     if (!model) throw new ApiError(404, `模型 ${modelId} 不存在或暂不可用，可通过 GET /v1/models 查看可用模型`, { code:'model_not_found', param:'model' });
     if (model.type !== kind) throw new ApiError(400, `${model.name} 是${KINDS[model.type]?.label || ''}模型，请使用 ${model.endpoints[0]}`, { code:'invalid_model_for_endpoint', param:'model' });
 
+    const style = kind === 'image' && midjourneyModel(model.id) ? styleReferences(body) : { codes:[], images:[] };
+    if (kind === 'image' && !midjourneyModel(model.id) && listOf(body.style_reference).length) throw new ApiError(400, 'style_reference 仅支持 Midjourney 模型', { code:'invalid_parameter', param:'style_reference' });
     const sources = referenceSources(body, kind);
-    if (requireImage && !sources.length) throw new ApiError(400, '请提供参考图 image', { code:'invalid_parameter', param:'image' });
+    if (requireImage && sources.length <= style.images.length) throw new ApiError(400, '请提供参考图 image', { code:'invalid_parameter', param:'image' });
     const counts = { image:0, video:0, audio:0 };
     for (const item of sources) counts[item.slot]++;
     let normalized;
     try {
-      normalized = kind === 'image' ? normalizeImageRequest(model, body, { referenceCount:counts.image })
+      normalized = kind === 'image' ? normalizeImageRequest(model, body, { referenceCount:counts.image - style.images.length, styleReferenceCount:style.images.length, styleCodes:style.codes })
         : kind === 'music' ? normalizeMusicRequest(model, body)
           : normalizeVideoRequest(model, body, { referenceCounts:counts });
     } catch (error) {

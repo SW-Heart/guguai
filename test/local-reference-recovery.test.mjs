@@ -40,10 +40,10 @@ test('changed frontend entries use matching refreshed cache keys', async () => {
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const controller = await fs.readFile(new URL('../public/features/media/controller.js', import.meta.url), 'utf8');
   const drama = await fs.readFile(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-  assert.ok(html.includes('/app.js?v=698'));
+  assert.ok(html.includes('/app.js?v=699'));
   assert.ok(frontend.includes('./features/generation/polling.js?v=5'));
   assert.ok(frontend.includes('./features/media/controller.js?v=15'));
-  assert.ok(frontend.includes('./drama-studio.js?v=358'));
+  assert.ok(frontend.includes('./drama-studio.js?v=359'));
   for (const source of [frontend, controller, drama]) assert.ok(source.includes('desktop-media-sync.js?v=16'));
 });
 
@@ -101,7 +101,7 @@ test('dialog cleanup and direct removal retain references used by a submission',
   const active = { id:'active', context:'reference', deferUpload:true, localAssetId:'local-a', removeLocalOnDiscard:true, inUse:1 };
   const unused = { ...active, id:'unused', localAssetId:'local-b', inUse:0 };
   const removed = [];
-  const state = { refs:{ image:[], video:[] }, videoFrames:{}, uploadJobs:[active, unused] };
+  const state = { refs:{ image:[], video:[], style:[] }, videoFrames:{}, uploadJobs:[active, unused] };
   const context = vm.createContext({ state, shouldRemoveUploadJobLocalAsset,
     window:{ guguDesktop:{ media:{ removeLocal:async id => { removed.push(id); } } } },
     loadFiles:() => {}, notifyUploadSurfaceChanged:() => {} });
@@ -121,7 +121,7 @@ test('removing a reference then cancelling the remaining batch preserves files a
     const files = Array.from({ length:6 }, (_, index) => ({ id:`local-${index}`, name:`中文图${index}.webp`, relativePath:`library/中文图${index}.webp`, kind:'image', size:5, localStatus:'saved', url:`gugu-media://asset/local-${index}` }));
     for (const file of files) { await fs.writeFile(path.join(root, file.relativePath), 'image'); upsertLocalAsset(file); }
     const jobs = files.map(file => ({ id:`job-${file.id}`, localAssetId:file.id, context:'reference', deferUpload:true, removeLocalOnDiscard:true }));
-    const state = { files, uploadJobs:jobs, refs:{ image:[], video:[] }, videoFrames:{} };
+    const state = { files, uploadJobs:jobs, refs:{ image:[], video:[], style:[] }, videoFrames:{} };
     let deletes = 0;
     const context = vm.createContext({ state, shouldRemoveUploadJobLocalAsset,
       window:{ guguDesktop:{ media:{ removeLocal:async () => { deletes++; } } } }, notifyUploadSurfaceChanged:() => {} });

@@ -31,13 +31,14 @@ test('a V9 job Tuzi cannot draw moves to TTAPI and Duomi without a second charge
       const reply = channel === 'tu-zi' ? { code:3, description:'service unavailable' } : channel === 'ttapi' ? { status:'FAILED', message:'Execution error, system exception.' } : { code:500, msg:'service unavailable' };
       return new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
     };
-    const submitted = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a teapot', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
+    const submitted = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a teapot --sref 123', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
     assert.equal(submitted.status, 202);
     assert.equal(walletOf(user.id).balance, 13);
     const read = () => findGeneration(user.id, submitted.data.tasks[0].id, scope);
     assert.equal(read().provider, 'tuzi');
     for (const provider of ['tuzi', 'ttapi', 'duomi']) {
       await __test.processGenerationTask(user.id, read());
+      if (provider === 'tuzi') assert.equal(read().styleReferenceSkipped, false);
       assert.equal(read().status, 'queued');
       assert.equal(read().provider, provider);
     }
@@ -46,6 +47,7 @@ test('a V9 job Tuzi cannot draw moves to TTAPI and Duomi without a second charge
     for (let index = 0; index < 5 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
     assert.equal(read().status, 'failed');
     assert.equal(read().creditStatus, 'refunded');
+    assert.equal(read().styleReferenceSkipped, true, 'a channel that ignored the style is reported');
     assert.equal(walletOf(user.id).balance, 20);
     const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
     assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'ttapi', 'duomi']);

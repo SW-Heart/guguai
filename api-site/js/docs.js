@@ -60,12 +60,14 @@ export function sampleScenarios(model) {
   return [
     { id:'text', label:'文生图' },
     ...(model.limits?.reference_images ? [{ id:'url', label:'参考图（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
+    ...(isMidjourney(model) ? [{ id:'style', label:'风格参考' }] : []),
   ];
 }
 
 const SCENARIO_NOTES = {
   url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
+  style:'style_reference 只决定画面风格，可以填风格图、风格编号，或两者一起放进数组；style_weight 调整强度，默认 100。要保留图中的人物或物品，请改用 image。',
   first_last:'input_reference 按顺序传首帧和尾帧两张图片，也可以只传首帧；可以是链接、data URL 或上传的文件。',
   custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
   instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
@@ -168,7 +170,7 @@ function mediaFields(model, scenario) {
     ? mode?.sizes?.find(item => item.resolution === '720p')?.size || mode?.sizes?.[0]?.size || '1280x720'
     : model.parameters?.find(param => param.name === 'size')?.default;
   const seconds = String(mode?.default_seconds || mode?.seconds?.[0] || 5);
-  const withReference = scenario !== 'text';
+  const withReference = !['text', 'style'].includes(scenario);
   const prompt = video
     ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
     : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
@@ -180,6 +182,7 @@ function mediaFields(model, scenario) {
     if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
     if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
   }
+  if (scenario === 'style') fields.push(['style_reference', [EXAMPLE.image, '2213253170']], ['style_weight', 200]);
   if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
   return fields;
 }
@@ -231,6 +234,7 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
   const resolution = defaultOf('resolution');
   return {
     ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
+    ...(done && request.style_reference ? { style_reference_applied:true } : {}),
     credits:sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(), error:null,
   };
 }
@@ -260,7 +264,7 @@ export function modelSamples(model, scenario = 'text') {
   if (model.type === 'music') return musicSamples(model, scenario);
   const base = state.baseUrl || `${location.origin}/v1`;
   const video = model.type === 'video';
-  const withReference = scenario !== 'text';
+  const withReference = !['text', 'style'].includes(scenario);
   const path = video ? '/videos' : withReference ? '/images/edits' : '/images/generations';
   const queryPath = video ? '/videos' : '/images';
   const idExample = video ? 'video_xxx' : 'img_xxx';

@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
 import { escapeHtml, isMidjourney, state } from './core.js?v=9';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=16';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=17';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {
@@ -75,7 +75,16 @@ Invoke-RestMethod @request`)}
       <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型文档</a></td></tr>
       <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 没有这个参数，两个版本的清晰度都用 <code>resolution</code> 设置</td></tr>
       <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
+      <tr><td><code>style_reference</code> · <code>style_weight</code></td><td>风格参考与强度，仅 Midjourney 可用，见 <a href="#style-reference">风格参考</a></td></tr>
     </tbody></table></div>
+    <h2 id="style-reference">风格参考</h2>
+    <p>Midjourney V9 和 V8.2 支持用 <code>style_reference</code> 指定画风，对应 Midjourney 的 <code>--sref</code>。它只影响色彩、笔触和氛围，不会照搬图中的内容；两个图片接口都可以使用。</p>
+    <ul>
+      <li>风格图：https 图片链接、data URL 或上传的文件，最多 4 张，不占用 <code>image</code> 的 7 张名额。</li>
+      <li>风格编号：如 <code>"2213253170"</code>，最多 4 个，可以和风格图放在同一个数组里。</li>
+      <li><code>style_weight</code>：风格参考强度，0–1000，默认 100，对应 <code>--sw</code>。</li>
+    </ul>
+    <p>使用了风格参考的任务完成后会返回 <code>style_reference_applied</code>。少数情况下为 <code>false</code>，表示图片已生成，但没有应用风格参考。</p>
     <h2 id="image-upload">上传参考图</h2>
     <p><code>/v1/images/edits</code> 同时支持 multipart/form-data 上传文件，字段名为 <code>image</code> 或 <code>image[]</code>；JSON 请求中 <code>image</code> 可以是图片的 https 链接、data URL 或它们组成的数组。</p>
     ${image ? `<h2 id="image-example">请求示例</h2>
@@ -257,6 +266,7 @@ else:
     <h2 id="reference-fields">对应参数</h2>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">用于</th><th scope="col">说明</th></tr></thead><tbody>
       <tr><td><code>image</code></td><td><code>POST /v1/images/edits</code></td><td>参考图，单张或数组，数量上限见各模型参数</td></tr>
+      <tr><td><code>style_reference</code></td><td><code>POST /v1/images/generations</code> · <code>edits</code></td><td>风格参考图或风格编号，单个或数组，仅 Midjourney 可用</td></tr>
       <tr><td><code>input_reference</code></td><td><code>POST /v1/videos</code></td><td>参考图片，单张或数组；首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧</td></tr>
       <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频，单个或数组，仅部分模型支持</td></tr>
       <tr><td><code>reference_audios</code></td><td><code>POST /v1/videos</code></td><td>参考音频，单个或数组，仅部分模型支持</td></tr>

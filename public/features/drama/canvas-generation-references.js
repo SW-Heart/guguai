@@ -1,4 +1,5 @@
-import { canvasGenerationOptions } from './canvas-generation.js?v=46';
+import { canvasGenerationOptions } from './canvas-generation.js?v=47';
+import { isMidjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=2';
 
 
 export function addGenerationReference(draft, file, config) {
@@ -7,7 +8,8 @@ export function addGenerationReference(draft, file, config) {
   let mode = draft.mode;
   if (draft.type === 'image') {
     if (file.kind !== 'image') throw new Error('图像生成只能添加图片参考');
-    if (draft.attachments.length >= 7) throw new Error('参考图片最多添加 7 张');
+    const limit = isMidjourneyModel(draft.modelId) ? 7 + midjourneyStyleImageLimit : 7;
+    if (draft.attachments.length >= limit) throw new Error(limit > 7 ? `参考图片最多添加 7 张，风格参考图最多 ${midjourneyStyleImageLimit} 张` : '参考图片最多添加 7 张');
   } else {
     if (mode === 'TEXT') {
       const modes = canvasGenerationOptions(draft, config).modes;

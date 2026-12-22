@@ -37,7 +37,7 @@ test('every Midjourney version keeps at least a 20% margin on its dearest channe
 
 test('V9 starts on Tuzi, with TTAPI and then Duomi as backups', () => {
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi');
-  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'ttapi');
+  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi');
 });
 
 const fail = (task, error) => {

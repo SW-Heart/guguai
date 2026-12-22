@@ -121,7 +121,7 @@ test('image generation refuses references of 10 MB or more before charging, from
   assert.match(backend, /const maxImageGenerationReferenceBytes = 10 \* 1024 \* 1024;/);
   assert.match(backend, /asset\.kind === 'image' && Number\(asset\.size\) >= maxImageBytes\) throw Object\.assign\(new Error\(`参考图“\$\{asset\.name\}”超过/);
   // Only image generation tightens the cap; video references keep 20 MB.
-  assert.match(routes, /validateReferenceAssets\(user\.id, input\.referenceAssetIds, videoRequest\?\.referenceLimits, \{ scope, \.\.\.\(type === 'image' \? \{ maxImageBytes:maxImageGenerationReferenceBytes \} : \{\}\) \}\)/);
+  assert.match(routes, /validateReferenceAssets\(user\.id, input\.referenceAssetIds, referenceLimits, \{ scope, \.\.\.\(type === 'image' \? \{ maxImageBytes:maxImageGenerationReferenceBytes \} : \{\}\) \}\)/);
   assert.ok(routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes') < routes.indexOf('chargeGenerationBatchMicro(', routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes')));
 });
 

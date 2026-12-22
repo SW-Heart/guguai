@@ -1,4 +1,4 @@
-import { midjourneyModel, midjourneyPriceTier } from '../../lib/midjourney-models.mjs';
+import { midjourneyModel, midjourneyPriceTier, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
@@ -105,7 +105,7 @@ export function createGenerationRouteHandler({
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
   // 1k 为标准生成，2k 追加 --hd 原生生成高清单图。
   const midjourneyResolutions = new Set(['1k', '2k']);
-  function normalizeMidjourneyOptions(value, { version, qualityAndDraft }) {
+  function normalizeMidjourneyOptions(value, { version, qualityAndDraft }, referenceCount = 0) {
     const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const aspectRatio = String(input.aspectRatio || '1:1').trim();
     if (!imageSizes.has(aspectRatio)) throw Object.assign(new Error('不支持的 Midjourney 画幅'), { statusCode:400 });
@@ -126,12 +126,18 @@ export function createGenerationRouteHandler({
     const imageWeight = input.imageWeight === undefined || input.imageWeight === '' ? 1 : Number(input.imageWeight);
     if (!Number.isFinite(imageWeight) || imageWeight < 0 || imageWeight > 3) throw Object.assign(new Error('Midjourney 图片权重参数无效'), { statusCode:400 });
     const negativePrompt = String(input.negativePrompt || '').trim().slice(0, 500);
+    // The last styleReferenceCount references of the job set its style only.
+    const styleReferenceCount = Math.min(referenceCount, integerOption('styleReferenceCount', 0, 0, MIDJOURNEY_STYLE_IMAGE_LIMIT));
+    const styleCodes = normalizeStyleCodes(input.styleCodes);
+    if (styleCodes === null) throw Object.assign(new Error(`风格编号只能填写数字，最多 ${MIDJOURNEY_STYLE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
+    const styleWeight = integerOption('styleWeight', 100, 0, 1000);
     return {
       // 该版本不支持的选项仍可传入，但不会生效。
       aspectRatio, version, quality:qualityAndDraft ? quality : '', resolution, stylize, chaos, weird,
       seed: seedValue === '' ? '' : Math.trunc(seedValue), negativePrompt,
       imageWeight: Number(imageWeight.toFixed(2)),
       tile: Boolean(input.tile), raw: Boolean(input.raw), draft: qualityAndDraft && Boolean(input.draft),
+      ...(styleReferenceCount ? { styleReferenceCount } : {}), ...(styleCodes ? { styleCodes } : {}), ...(styleWeight !== 100 ? { styleWeight } : {}),
     };
   }
   // A quote may come before the reference videos are uploaded; the client then
@@ -400,7 +406,8 @@ export function createGenerationRouteHandler({
     const isNanoBanana = Boolean(nanoBanana);
     const isGptImage26 = requestedImageModelId === GPT_IMAGE_26_MODEL_ID;
     const isTuziImage = requestedImageModelId === tuziImageModelId;
-    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, midjourneyModel(requestedImageModelId)) : null;
+    const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
+    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, midjourneyModel(requestedImageModelId), requestedReferenceCount) : null;
     const promptMaxLength = type === 'image' ? 5000 : 10000;
     if (charLength(prompt) > promptMaxLength) return sendJson(res, 400, { error:`${type === 'image' ? '图片' : '视频'}提示词不能超过 ${promptMaxLength} 个字符` }), true;
     const userPrompt = prompt;
@@ -423,12 +430,13 @@ export function createGenerationRouteHandler({
     if (type === 'image' && isSeedream && !seedream.qualities.includes(imageQuality)) return sendJson(res, 400, { error:seedreamQualityError(seedream.id) }), true;
     if (type === 'image' && isSeedream && !seedreamSize(size, imageQuality, seedream.id)) return sendJson(res, 400, { error:`${seedream.label} 图片尺寸与清晰度不匹配，请重新选择` }), true;
     if (type === 'image' && !isSeedream && !isNanoBanana && !isGptImage26 && !isMidjourney && !isTuziImage && !imageQualities.has(imageQuality)) return sendJson(res, 400, { error:'不支持的图片质量' }), true;
-    const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
+    const styleReferenceCount = midjourneyOptions?.styleReferenceCount || 0;
     let aspectRatio = null; let duration = null; let videoRequest = null;
     if (type === 'video') { videoRequest = validateVideoRequest(input, requestedReferenceCount); aspectRatio = videoRequest.aspectRatio; duration = videoRequest.duration; }
-    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, videoRequest?.referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
+    const referenceLimits = styleReferenceCount ? { image:7 + styleReferenceCount, video:0, audio:0, total:7 + styleReferenceCount } : videoRequest?.referenceLimits;
+    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
     const referenceCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
-    assertReferenceCountsWithinLimits(referenceCounts, videoRequest?.referenceLimits);
+    assertReferenceCountsWithinLimits(referenceCounts, referenceLimits);
     const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;
     const referenceVideoSeconds = referenceVideoBilled ? await billedReferenceVideoSeconds(user.id, videoRequest.modelId, referenceAssetIds, scope) : 0;
     // Stored files need the reference bucket; public links do not.

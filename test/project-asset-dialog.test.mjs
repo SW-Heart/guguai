@@ -103,8 +103,8 @@ test('desktop drama asset picker returns the complete batch when multiple is req
 
 test('batch upload changes reach the current versioned frontend entrypoints', async () => {
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
-  assert.match(html,/\/app\.js\?v=698\b/);
-  assert.match(app,/\.\/drama-studio\.js\?v=358\b/);
+  assert.match(html,/\/app\.js\?v=699\b/);
+  assert.match(app,/\.\/drama-studio\.js\?v=359\b/);
 });
 
 test('short-drama asset imports keep the local copy and skip cloud upload', async () => {
@@ -115,7 +115,7 @@ test('short-drama asset imports keep the local copy and skip cloud upload', asyn
     const items = [{id:'local-1',kind:'image',name:'角色.png',mimeType:'image/png',size:100},{id:'local-2',kind:'image',name:'场景.png',mimeType:'image/png',size:100}];
     const context = vm.createContext({
       window:{guguDesktop:{media:{chooseAndImport:async () => items,url:async id => `gugu-media://${id}`,syncLocal:async ({assetId}) => { synced.push(assetId); return {cloudAsset:{id:assetId}}; }}}},
-      state:{},desktopMediaKind:item => item.kind,verifyImportedImagePreview:async () => {},
+      imageReferenceLimits:() => ({image:7,video:0,audio:0,total:7}),state:{},desktopMediaKind:item => item.kind,verifyImportedImagePreview:async () => {},
       desktopScope:{localAsset:item => ({...item,localId:item.id,localOnly:true,localStatus:'saved'})},
       mediaController:{mergeLocalAssets(){}},createUploadJob:() => { jobs.push(1); return {}; },
       renderReferenceDialog(){},resetReferenceDialogScroll(){},renderReferences(){},loadFiles:async () => {},toast:value => notices.push(value),console,

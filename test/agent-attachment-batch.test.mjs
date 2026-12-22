@@ -145,7 +145,7 @@ test('desktop chat import stops at 30 files and leaves uploading to the conversa
   let pickerOptions;
   const context = vm.createContext({registerCanvasFile:async file=>file,loadReferenceFiles:async()=>[],
     window:{guguDesktop:{media:{chooseAndImport:async options => { pickerOptions = options;return items; },url:async id => `gugu-media://${id}`,syncLocal:async ({assetId}) => { synced.push(assetId);return {cloudAsset:{id:assetId}}; }}}},
-    state:{},desktopMediaKind:() => 'image',verifyImportedImagePreview:async () => {},desktopScope:{localAsset:item => item},
+    imageReferenceLimits:() => ({image:7,video:0,audio:0,total:7}),state:{},desktopMediaKind:() => 'image',verifyImportedImagePreview:async () => {},desktopScope:{localAsset:item => item},
     mediaController:{mergeLocalAssets(){}},createUploadJob:() => ({}),updateUploadJob(){},finishUploadJob(){},
     cloudAssetFromDesktopSync:value => value.cloudAsset,renderReferenceDialog(){},resetReferenceDialogScroll(){},renderReferences(){},loadFiles:async () => {},toast:value => notices.push(value),console,
   });

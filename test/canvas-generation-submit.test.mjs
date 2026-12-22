@@ -33,7 +33,7 @@ function fixture(result,{entity=null,links:linked=[],describe=()=>null,quote={pr
     canvasGenerationPayload:request=>({type:request.type,prompt:request.prompt,referenceAssetIds:request.attachments.map(file=>file.id)}),generationConfig:()=>({}),renderGenerationComposer(){},syncCanvas(){},scheduleCanvasSave:now=>saves.push(now),crypto:{randomUUID},
     closeGenerationMenu(){},canvas:{selectNodes:ids=>{selected.push(...ids);const node=workspace.generationDrafts.find(item=>item.id===ids[0]);context.activeGenerationId=node?.taskId?'':node?.id||'';}},focusNewCanvasContent:ids=>focused.push(...ids),
     describeInput:describe,liveCanvasNodes:()=>[{id:'other',x:386,y:20,width:200,height:200}],nodeRect:node=>({x:node.x,y:node.y,width:node.width,height:node.height}),
-    canvasGenerationFrameSize:()=>({width:240,height:320}),...links,
+    canvasGenerationFrameSize:()=>({width:240,height:320}),isMidjourneyModel:()=>false,...links,
     bridge:{toast:message=>messages.push(message),prepareCloudFiles:async files=>{uploads.push(files.map(file=>file.id));return files.map(file=>({id:`cloud-${file.id}`}));},
       agentApi:async(url,options)=>{requests.push({url,options});if(url==='/api/model-quote')return quote;if(result instanceof Error)throw result;return result;}}});
   vm.runInContext(source.slice(source.indexOf('  function generationRequest(draft){'),source.indexOf('  function mount()')),context);

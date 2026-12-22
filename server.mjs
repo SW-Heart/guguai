@@ -50,6 +50,7 @@ import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
+import { hasStyleReference } from './providers/midjourney-prompt.mjs';
 import { createTuziMidjourneyProvider } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
@@ -595,7 +596,7 @@ const publicGenerationFields = Object.freeze([
   'id', 'type', 'status', 'prompt', 'referenceAssetIds', 'modelId', 'size', 'quality', 'aspectRatio', 'duration',
   'musicMode', 'instrumental', 'speechMode', 'characters', 'voiceId', 'voiceName', 'previewText', 'speed', 'emotion',
   'videoModelId', 'generationType', 'midjourneyOptions', 'assetId', 'creditCost', 'creditStatus', 'createdAt', 'updatedAt', 'submittedAt',
-  'finishedAt', 'progress', 'awaitingReferences', 'batchSize', 'midjourneyOutputIndex', 'midjourneyOutputCount',
+  'finishedAt', 'progress', 'awaitingReferences', 'batchSize', 'midjourneyOutputIndex', 'midjourneyOutputCount', 'styleReferenceSkipped',
 ]);
 function publicGeneration(task) {
   // Keep this response allow-listed. Generation records also contain provider
@@ -1687,7 +1688,8 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes = 
   }
 }
 async function resolveImageRefs(userId, ids, task = {}) {
-  const referenceIds = ids.slice(0, task.referenceLimits?.image || 7);
+  const styleCount = Number(task.midjourneyOptions?.styleReferenceCount) || 0;
+  const referenceIds = ids.slice(0, (task.referenceLimits?.image || 7) + styleCount);
   const scope = { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
   if (!referenceIds.length) return [];
   // Image providers may fetch the reference after submission. Always stage a
@@ -1697,9 +1699,13 @@ async function resolveImageRefs(userId, ids, task = {}) {
   return withMediaTempDir(`image-reference-${task.id}`, async jobDir => {
     const refs = [];
     const staged = new Map();
-    for (const id of referenceIds) {
+    for (const [index, id] of referenceIds.entries()) {
       const asset = findAsset(userId, id, scope);
-      if (!asset || asset.kind !== 'image') continue;
+      if (!asset || asset.kind !== 'image') {
+        // Style images are counted from the end, so none of them may go missing.
+        if (index >= referenceIds.length - styleCount) throw new Error('参考图片准备失败：风格参考图已不存在');
+        continue;
+      }
       if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes }));
       refs.push(staged.get(id));
     }
@@ -2172,6 +2178,7 @@ async function archiveGenerationWithRetry(userId, task) {
         const asset = findAsset(userId, outputTask.assetId || `generation-${outputTask.id}`);
         if (!asset?.objectKey) throw new Error('Midjourney 切图未完成云端保存');
         outputTask.assetId = asset.id;
+        if (current.styleReferenceSkipped !== undefined) outputTask.styleReferenceSkipped = current.styleReferenceSkipped;
         outputTask.archiveFailureCount = 0;
         outputTask.archivePending = false;
         outputTask.localDeliveryDeadlineAt = '';
@@ -2624,6 +2631,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
             ? autodlPersistenceHooks(userId, task)
             : {};
       hooks.deferPolling = deferPolling;
+      if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = task.imageRouteAdapter !== 'tuzi-image';
       const result = task.type === 'image'
         ? await imageProviderFor(task).createImage(task, refs, hooks)
         : await createVideo(task, refs, hooks);
@@ -3569,7 +3577,7 @@ function agentMediaCatalog() {
     sizes:m.id === imageModelIds.gptImage25 ? [...tuziImageSizes] : m.id === imageModelIds.gptImage26 ? [...GPT_IMAGE_26_ASPECTS] : [...imageSizes],
     qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : midjourneyModel(m.id) ? !midjourneyModel(m.id).qualityAndDraft ? [] : ['0.25','0.5','1','2','4'] : ['low','medium','high'],
     quantity:midjourneyModel(m.id) ? [4,8] : [1,2,3,4,5,6,7,8,9,10],
-    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。实际可用性与费用由 media_prepare 检查。',
+    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。Midjourney 可参考风格：把风格图放在 referenceAssetIds 末尾并用 midjourneyOptions.styleReferenceCount 说明末尾有几张，或用 styleCodes 填风格编号，styleWeight 调强度。实际可用性与费用由 media_prepare 检查。',
   }));
   const videos = publicVideoCapabilitiesWithControls().models.filter(m => m.enabled && m.availability !== 'coming-soon').map(m => ({ ...m, kind:'video', referenceUsage:'FIRST&LAST 模式 referenceAssetIds 按首帧、尾帧顺序；其他模式按模型参考素材限制填写。先预检实际线路与费用。' }));
   return [...images, ...videos];

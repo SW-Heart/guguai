@@ -15,11 +15,11 @@ function feedbackContext(check, { cost = '12', credits = 100 } = {}) {
     setAttribute(name, value) { button.attributes[name] = value; }, removeAttribute(name) { delete button.attributes[name]; } };
   const form = { querySelector:selector => selector === '.generate' ? button : null };
   const editors = { image:{ innerHTML:'', dispatchEvent() {} }, video:{ innerHTML:'', dispatchEvent() {} } };
-  const state = { generationPreparations:[], credits, refs:{ image:[], video:[] }, videoFrames:{ first:'', last:'' }, imagePromptMentions:[], videoPromptMentions:[], files:[], tasks:[] };
+  const state = { generationPreparations:[], credits, refs:{ image:[], video:[], style:[] }, videoFrames:{ first:'', last:'' }, imagePromptMentions:[], videoPromptMentions:[], files:[], tasks:[] };
   const messages = [];
   const context = vm.createContext({ state, generationSubmissionForms:new Set(), renderTasks:() => {}, toast:message => messages.push(message),
-    crypto:{ randomUUID:() => 'group-1' }, setTimeout:() => 0, clearTimeout:() => {}, promptPrecheck:{ check },
-    $:selector => (selector === '#imageCost' || selector === '#videoCost' ? { textContent:cost } : null),
+    isMidjourneyModel:id => id === 'midjourney', crypto:{ randomUUID:() => 'group-1' }, setTimeout:() => 0, clearTimeout:() => {}, promptPrecheck:{ check },
+    $:selector => (selector === '#imageCost' || selector === '#videoCost' ? { textContent:cost } : selector === '#imageModel' ? { value:'midjourney' } : null),
     setCreditBalance:value => { state.credits = value; }, pendingReferenceJob:() => null, removeUploadJob() {}, renderReferences() {},
     Event:class {}, imagePromptEditor:() => editors.image, videoPromptEditor:() => editors.video,
     imagePromptText:() => editors.image.innerHTML, videoPromptText:() => editors.video.innerHTML,
@@ -181,4 +181,28 @@ test('failed music submission restores the input and credits without overwriting
   second.clear();second.settle({restore:true});second.release();
   assert.equal(context.musicDraft.prompt,'新歌词');
   assert.equal(state.credits,100);
+});
+
+test('style images leave the form with the submission and come back when it is cancelled', () => {
+  const { context, state, form, editors } = feedbackContext(() => {});
+  Object.assign(state.refs, { image:['person'], style:['style-1', 'style-2'] });
+  editors.image.innerHTML = '一只猫';
+  const preparation = context.startGenerationPreparation('image', form, { prompt:'一只猫', count:4, referenceIds:[...state.refs.image, ...state.refs.style] });
+  assert.deepEqual([...preparation.referenceIds], ['person', 'style-1', 'style-2']);
+  assert.deepEqual([[...state.refs.image], [...state.refs.style]], [[], []]);
+  preparation.settle({ restore:true });
+  assert.deepEqual([[...state.refs.image], [...state.refs.style]], [['person'], ['style-1', 'style-2']]);
+});
+
+test('reusing a Midjourney job puts style images back apart from content images', () => {
+  const pick = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+  const state = { refs:{ image:['old'], video:[], style:['old-style'] } };
+  const context = vm.createContext({ state, fileById:id => ({ id, kind:'image' }), renderReferences() {}, restoreTaskPromptMentions() {} });
+  vm.runInContext(pick('function taskReferenceIds(', 'function restoreTaskPromptMentions(').split('\nfunction ').filter((part, index) => index === 0 || /^task(Style)?Reference/.test(part)).map((part, index) => index ? `function ${part}` : part).join('\n'), context);
+  vm.runInContext(pick('function addTaskReference(', 'function continueFromTask('), context);
+  const task = { type:'image', assetId:'output', referenceAssetIds:['a', 'b', 'c'], midjourneyOptions:{ styleReferenceCount:1 } };
+  context.addTaskReference(task, 'image', { replace:true });
+  assert.deepEqual([[...state.refs.image], [...state.refs.style]], [['a', 'b'], ['c']]);
+  context.addTaskReference({ ...task, referenceAssetIds:['a'], midjourneyOptions:{} }, 'image', { replace:true });
+  assert.deepEqual([[...state.refs.image], [...state.refs.style]], [['a'], []]);
 });

@@ -1,6 +1,6 @@
 import { musicSettings, validMusicQuantity } from '../music/catalog.js?v=7';
 import { normalizeProjectAssets } from './project-assets.js?v=4';
-import { normalizeLinks, entityKinds } from './canvas-links.js?v=6';
+import { normalizeLinks, entityKinds } from './canvas-links.js?v=7';
 // Persist only inert canvas attributes, never executable HTML or application state.
 function isMeaningfulRichText(node) {
  const html=typeof node?.$_htmlContent==='string'?node.$_htmlContent:(typeof node?.text==='string'?node.text:'');
@@ -76,7 +76,7 @@ export function normalizeDirectorWorkspace(value = {}) {
       aspect:String(item.aspect||'').slice(0,20),quality:String(item.quality||'').slice(0,20),mode:String(item.mode||'').slice(0,20),
       duration:Number.isFinite(Number(item.duration))?Number(item.duration):0,quantity:item.musicMode&&!item.taskId?(validMusicQuantity(item.quantity)?item.quantity:2):Number.isFinite(Number(item.quantity))?Number(item.quantity):1,
       attachments:(Array.isArray(item.attachments)?item.attachments:[]).slice(0,50).filter(file=>file&&typeof file.id==='string').map(file=>({id:String(file.id).slice(0,200),kind:String(file.kind||'').slice(0,20),name:String(file.name||'').slice(0,200),url:String(file.url||'').slice(0,2000)})),
-      midjourney:item.midjourney&&typeof item.midjourney==='object'?Object.fromEntries(Object.entries(item.midjourney).filter(([key])=>['version','resolution','stylize','chaos','weird','seed','negativePrompt','imageWeight','raw','tile','draft'].includes(key))):{},
+      midjourney:item.midjourney&&typeof item.midjourney==='object'?Object.fromEntries(Object.entries(item.midjourney).filter(([key])=>['version','resolution','stylize','chaos','weird','seed','negativePrompt','imageWeight','raw','tile','draft','styleIds','styleCodes','styleWeight'].includes(key))):{},
       taskId:String(item.taskId||'').slice(0,200),status:String(item.status||'').slice(0,30),
       ...(!item.musicMode&&typeof item.title==='string'&&item.title?{title:item.title.slice(0,160)}:{}),
       ...(item.source&&typeof item.source==='object'?{source:normalizeDraftSource(item.source)}:{}),

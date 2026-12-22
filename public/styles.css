@@ -5058,6 +5058,9 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 #imageTuziOptions .segmented { margin-bottom: 7px; }
 
 #imageMidjourneyOptions { display: grid; gap: 10px; padding-top: 2px; }
+.image-style-field .field-label { margin-bottom: 8px; }
+.image-style-field .reference-strip { padding-bottom: 8px; }
+.image-style-field .mj-two-cols { gap: 8px; padding-bottom: 14px; }
 #imageMidjourneyOptions > .control-section { padding: 0; }
 #imageMidjourneyOptions .mj-aspect-field,
 #imageMidjourneyOptions .mj-resolution-field,
@@ -6593,6 +6596,10 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.drama-proj
 .dw-frame-action:hover,.dw-frame-action:focus-visible{background:var(--theme-brand, #4f46e5);outline:0}
 .dw-gen-reference.is-linked{border-color:rgba(99,102,241,.45)}
 .dw-gen-reference.is-pending{border-style:dashed}
+.director-workspace .dw-gen-reference .dw-gen-reference-role{flex:none;min-height:0;height:24px;margin:0;padding:0 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--theme-muted, #6f7390);font-size:11px;line-height:1;cursor:pointer}
+.director-workspace .dw-gen-reference .dw-gen-reference-role:hover{background:var(--theme-surface, #f1f0f8)}
+.director-workspace .dw-gen-reference .dw-gen-reference-role[aria-pressed="true"]{border-color:rgba(99,102,241,.35);background:rgba(99,102,241,.12);color:var(--theme-brand, #4d47bb);font-weight:600}
+.director-workspace .dw-gen-reference .dw-gen-reference-role:focus-visible{outline:2px solid var(--theme-brand, #4d47bb);outline-offset:1px}
 .dw-gen-reference-note{flex:none;color:var(--theme-muted, #8a8ea6);font-size:11px}
 .dw-input-picker .wb-mention-options>button img{flex:none;width:32px;height:32px;border-radius:6px;object-fit:cover}
 .dw-input-picker .wb-mention-options>button small{margin-left:auto;padding-left:8px;white-space:nowrap}

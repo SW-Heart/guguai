@@ -10,7 +10,7 @@ import { createAgentAssetMetadataSync } from './agent-asset-metadata.js?v=1';
 import { mountMediaNameEditor } from './media-name-editor.js?v=1';
 import { mountProjectAssetsDrawer } from './project-assets.js?v=4';
 import { isDocumentCard, documentCardMarkup, mountDocumentCard, documentDownload } from './document-card.js?v=3';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel } from '../../state/midjourney.js?v=1';
+import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=2';
 import { modelLogoMarkup } from '../../components/model-logo.js?v=24';
 import { ImageCache, mapImagesWithLimit } from '../media/image-cache.js?v=1';
 import { canvasImageUrl } from '../media/thumbnail-url.js?v=2';
@@ -31,19 +31,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=16';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=30';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=46';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=31';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=47';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=38';
-import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=6';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=39';
+import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, orderStyleReferences, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=7';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=34';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=38';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=35';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=39';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=46';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=47';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -1899,7 +1899,7 @@ export function createDirectorWorkspace(host, bridge) {
     }
     const midjourney=isMidjourneyModel(draft.modelId),min=midjourney?4:1,max=midjourney?8:10,quantity=Number(draft.quantity)||min;
     const stepper=section('数量',`<div class="dw-gen-stepper" role="group" aria-label="生成数量"><button type="button" data-gen-step="-1" data-focus-key="quantity:-" aria-label="减少数量" ${quantity<=min?'disabled':''}>${genIcons.minus}</button><output aria-live="polite">${quantity} 张</output><button type="button" data-gen-step="1" data-focus-key="quantity:+" aria-label="增加数量" ${quantity>=max?'disabled':''}>${genIcons.plus}</button></div>`,' is-inline');
-    const mj=midjourney?`<details class="dw-gen-advanced"><summary>更多参数${genIcons.chevron}</summary><div class="dw-gen-advanced-grid"><label>风格化<input data-gen-mj="stylize" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.stylize??100)}"></label><label>混乱度<input data-gen-mj="chaos" type="number" min="0" max="100" value="${escape(draft.midjourney.chaos??0)}"></label><label>怪异度<input data-gen-mj="weird" type="number" min="0" max="3000" step="10" value="${escape(draft.midjourney.weird??0)}"></label><label>种子<input data-gen-mj="seed" type="number" min="0" max="4294967295" value="${escape(draft.midjourney.seed??'')}" placeholder="随机"></label><label>参考图权重<input data-gen-mj="imageWeight" type="number" min="0" max="3" step="0.1" value="${escape(draft.midjourney.imageWeight??1)}"></label><label class="dw-gen-wide">排除内容<input data-gen-mj="negativePrompt" type="text" maxlength="500" value="${escape(draft.midjourney.negativePrompt??'')}" placeholder="例如：文字、水印"></label><label class="dw-gen-check"><input data-gen-mj="raw" type="checkbox" ${draft.midjourney.raw?'checked':''}> Raw 模式</label><label class="dw-gen-check"><input data-gen-mj="tile" type="checkbox" ${draft.midjourney.tile?'checked':''}> 无缝平铺</label>${midjourneyModel(draft.modelId).qualityAndDraft?`<label class="dw-gen-check"><input data-gen-mj="draft" type="checkbox" ${draft.midjourney.draft?'checked':''}> 草稿模式</label>`:''}</div></details>`:'';
+    const mj=midjourney?`<details class="dw-gen-advanced"><summary>更多参数${genIcons.chevron}</summary><div class="dw-gen-advanced-grid"><label>风格化<input data-gen-mj="stylize" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.stylize??100)}"></label><label>混乱度<input data-gen-mj="chaos" type="number" min="0" max="100" value="${escape(draft.midjourney.chaos??0)}"></label><label>怪异度<input data-gen-mj="weird" type="number" min="0" max="3000" step="10" value="${escape(draft.midjourney.weird??0)}"></label><label>种子<input data-gen-mj="seed" type="number" min="0" max="4294967295" value="${escape(draft.midjourney.seed??'')}" placeholder="随机"></label><label>参考图权重<input data-gen-mj="imageWeight" type="number" min="0" max="3" step="0.1" value="${escape(draft.midjourney.imageWeight??1)}"></label><label>风格编号<input data-gen-mj="styleCodes" type="text" maxlength="90" value="${escape(draft.midjourney.styleCodes??'')}" placeholder="选填"></label><label>风格参考强度<input data-gen-mj="styleWeight" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.styleWeight??100)}"></label><label class="dw-gen-wide">排除内容<input data-gen-mj="negativePrompt" type="text" maxlength="500" value="${escape(draft.midjourney.negativePrompt??'')}" placeholder="例如：文字、水印"></label><label class="dw-gen-check"><input data-gen-mj="raw" type="checkbox" ${draft.midjourney.raw?'checked':''}> Raw 模式</label><label class="dw-gen-check"><input data-gen-mj="tile" type="checkbox" ${draft.midjourney.tile?'checked':''}> 无缝平铺</label>${midjourneyModel(draft.modelId).qualityAndDraft?`<label class="dw-gen-check"><input data-gen-mj="draft" type="checkbox" ${draft.midjourney.draft?'checked':''}> 草稿模式</label>`:''}</div></details>`:'';
     const mjResolution=midjourney?section('清晰度',`<div class="dw-gen-segmented" role="radiogroup" aria-label="清晰度">${[['1k','标准 1K'],['2k','高清 2K']].map(([value,label])=>choice('mjResolution',value,label,draft.midjourney?.resolution==='2k'?'2k':'1k')).join('')}</div>`):'';
     return `${aspect}${mjResolution}${quality}${stepper}${mj}`;
   }
@@ -2088,15 +2088,18 @@ export function createDirectorWorkspace(host, bridge) {
       changeMusicMode(draft,draft.musicMode,draft.instrumental,'');
       draft.audioWeight=null;draft.continueAt=null;
     }
+    const styleIds=new Set(draft.type==='image'&&isMidjourneyModel(draft.modelId)?draft.midjourney?.styleIds||[]:[]);
+    // Midjourney pictures can guide the content or only the style.
+    const styleToggle=(id,kind,label)=>draft.type==='image'&&kind==='image'&&isMidjourneyModel(draft.modelId)?`<button type="button" class="dw-gen-reference-role" data-gen-style="${escape(id)}" aria-pressed="${styleIds.has(id)}" aria-label="${escape(label)}只用来参考风格" title="${styleIds.has(id)?'只参考风格，点击改为参考内容':'参考内容，点击改为只参考风格'}">风格</button>`:'';
     const linkedChips=linked.filter(item=>!music||item.kind!=='audio'||!item.file).map(item=>{
       const thumb=item.kind==='image'&&item.file?.url?`<img src="${escape(item.file.url)}" alt="">`:item.kind==='video'&&item.file?.url?`<video src="${escape(item.file.url)}" muted playsinline preload="metadata"></video>`:`<span class="dw-gen-reference-icon" aria-hidden="true">${item.kind==='text'?canvasIcon('file-text'):genIcons[item.kind]||genIcons.image}</span>`;
       const note=item.kind!=='text'&&!item.file?'<span class="dw-gen-reference-note">未生成</span>':'';
-      return `<span class="dw-gen-reference is-linked${note?' is-pending':''}" title="${escape(item.label)}"><span class="dw-gen-reference-preview">${thumb}<button type="button" class="dw-gen-reference-remove" data-gen-unlink="${escape(item.id)}" aria-label="移除${escape(item.label)}" title="移除">${genIcons.x}</button></span>${note}</span>`;
+      return `<span class="dw-gen-reference is-linked${note?' is-pending':''}" title="${escape(item.label)}"><span class="dw-gen-reference-preview">${thumb}<button type="button" class="dw-gen-reference-remove" data-gen-unlink="${escape(item.id)}" aria-label="移除${escape(item.label)}" title="移除">${genIcons.x}</button></span>${styleToggle(item.id,item.kind,item.label)}${note}</span>`;
     }).join('');
     const references=(music?[]:draft.attachments).map((file,index)=>{
       const label=firstLast?index===0?'首帧':'尾帧':file.name;
       const thumb=file.kind==='image'&&file.url?`<img src="${escape(file.url)}" alt="">`:file.kind==='video'&&file.url?`<video src="${escape(file.url)}" muted playsinline preload="metadata"></video>`:`<span class="dw-gen-reference-icon" aria-hidden="true">${genIcons[file.kind]||genIcons.image}</span>`;
-      return `<span class="dw-gen-reference${firstLast?' is-frame':''}" title="${escape(file.name)}"><span class="dw-gen-reference-preview">${thumb}<button type="button" class="dw-gen-reference-remove" data-gen-remove="${escape(file.id)}" aria-label="移除${escape(label)}" title="移除">${genIcons.x}</button></span>${firstLast?`<span class="dw-gen-reference-name">${escape(label)}</span>`:''}</span>`;
+      return `<span class="dw-gen-reference${firstLast?' is-frame':''}" title="${escape(file.name)}"><span class="dw-gen-reference-preview">${thumb}<button type="button" class="dw-gen-reference-remove" data-gen-remove="${escape(file.id)}" aria-label="移除${escape(label)}" title="移除">${genIcons.x}</button></span>${styleToggle(file.id,file.kind,file.name)}${firstLast?`<span class="dw-gen-reference-name">${escape(label)}</span>`:''}</span>`;
     }).join('')+linkedChips;
     // Keep the frame positions visible when choosing a first and last frame.
     const slotLabel=firstLast&&draft.attachments.length<2?draft.attachments.length?'添加尾帧':'添加首帧':'';
@@ -2267,7 +2270,8 @@ export function createDirectorWorkspace(host, bridge) {
     const inputs=resolveGenerationInputs(draft,workspace().links,describeInput);
     if(draft.musicMode==='custom'&&inputs.missing.length)throw new Error('参考音频还未生成，请等待完成或移除连线');
     if(inputs.missing.length&&draft.musicMode!=='simple')throw new Error(`「${inputs.missing[0]}」还没有生成好的画面，请先生成或移除这条连线`);
-    return generationRequestDraft(draft,inputs);
+    const request=generationRequestDraft(draft,inputs);
+    return draft.type==='image'&&isMidjourneyModel(draft.modelId)?orderStyleReferences(request,draft.midjourney?.styleIds,inputs.aliases):request;
   }
   async function submitGenerationArea(){
     const draft=generationDraft(activeGenerationId);
@@ -2515,7 +2519,7 @@ export function createDirectorWorkspace(host, bridge) {
         return;
       }
       if(!draft||!mj)return;
-      draft.midjourney[mj]=event.target.type==='checkbox'?event.target.checked:['seed','negativePrompt'].includes(mj)?event.target.value:Number(event.target.value);
+      draft.midjourney[mj]=event.target.type==='checkbox'?event.target.checked:['seed','negativePrompt','styleCodes'].includes(mj)?event.target.value:Number(event.target.value);
       reconcileCanvasGenerationDraft(draft,generationConfig());scheduleCanvasSave();
     });
     const applySpeechLanguageFilter=()=>{
@@ -2561,6 +2565,18 @@ export function createDirectorWorkspace(host, bridge) {
       if(menuTrigger){openGenerationMenu(menuTrigger.dataset.genMenu);return;}
       const unlink=event.target.closest('[data-gen-unlink]');
       if(unlink){disconnectNodes(unlink.dataset.genUnlink,draft.id);return;}
+      const styleButton=event.target.closest('[data-gen-style]');
+      if(styleButton){
+        const id=styleButton.dataset.genStyle,current=draft.midjourney?.styleIds||[],on=current.includes(id);
+        // Marks of pictures no longer on this node do not count.
+        const present=new Set([...draft.attachments,...linkedGenerationInputs(draft)].map(item=>item.id));
+        const kept=current.filter(item=>present.has(item)&&item!==id);
+        if(!on&&kept.length>=midjourneyStyleImageLimit){bridge.toast(`风格参考图最多添加 ${midjourneyStyleImageLimit} 张`);return;}
+        draft.midjourney={...(draft.midjourney||{}),styleIds:on?kept:[...kept,id]};
+        scheduleCanvasSave();renderGenerationComposer();
+        [...generationPanel.querySelectorAll('[data-gen-style]')].find(button=>button.dataset.genStyle===id)?.focus({preventScroll:true});
+        return;
+      }
       const remove=event.target.closest('[data-gen-remove]');
       if(remove){
         const id=remove.dataset.genRemove;

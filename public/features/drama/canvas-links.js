@@ -127,6 +127,15 @@ export function generationRequestDraft(draft,inputs){
   return {...request,prompt:prefix+own,promptSegments:consistent?[prefix,...segments]:[]};
 }
 
+// Pictures marked as style references go last; the request says how many.
+// Marks are kept by attachment or linked node and follow the resolved file.
+export function orderStyleReferences(request,styleIds=[],aliases=new Map()){
+  const marked=new Set(styleIds.map(id=>aliases.get(id)||id));
+  const style=request.attachments.filter(file=>file.kind==='image'&&marked.has(file.id));
+  if(!style.length)return request;
+  return {...request,attachments:[...request.attachments.filter(file=>!style.includes(file)),...style],midjourney:{...request.midjourney,styleReferenceCount:style.length}};
+}
+
 const overlaps=(a,b,gap)=>a.x<b.x+b.width+gap&&a.x+a.width>b.x-gap&&a.y<b.y+b.height+gap&&a.y+a.height>b.y-gap;
 
 // Results line up in a column to the right of their generation node, skipping
