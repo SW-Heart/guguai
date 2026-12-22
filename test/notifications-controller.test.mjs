@@ -254,6 +254,31 @@ test('a summarized message shows its preview text while the full body loads', as
   assert.equal(globalThis.document.querySelector('#notificationDialogBody').innerHTML, '<p>预览第一行<br>第二行</p>');
 });
 
+test('the full body fills the open dialog after a short outage, and a removed message is not asked for again', async () => {
+  for (const [status, failures, expected] of [[502, 3, 4], [404, 9, 1]]) {
+    globalThis.document = createFakeDocument();
+    globalThis.window = { clearTimeout, setTimeout };
+    let requests = 0;
+    const waits = [];
+    const item = { id:'long', title:'长公告', contentText:'预览…', summary:true, updatedAt:'v1', isRead:true };
+    const controller = createNotificationController({
+      state:{ notifications:[item], unreadNotifications:0 },
+      api: async () => {
+        requests += 1;
+        if (requests <= failures) throw Object.assign(new Error('unavailable'), { status });
+        return { item:{ ...item, contentHtml:'<p>完整正文</p>', summary:false } };
+      },
+      esc:String, toast() {}, accountSnapshot:() => ({}), isAccountCurrent:() => true,
+      sleep: async ms => { waits.push(ms); },
+    });
+    controller.openNotification(item);
+    for (let index = 0; index < 5; index++) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, expected);
+    assert.deepEqual(waits, [1_000, 2_000, 4_000].slice(0, expected - 1));
+    assert.equal(globalThis.document.querySelector('#notificationDialogBody').innerHTML, status === 502 ? '<p>完整正文</p>' : '<p>预览…</p>');
+  }
+});
+
 test('messages arriving while the app is open wait for the next page switch', async () => {
   const items = [{ id:'old', title:'旧公告', isRead:false }];
   const { state, controller } = startupHarness(items);

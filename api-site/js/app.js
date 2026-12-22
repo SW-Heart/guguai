@@ -5,7 +5,7 @@ import { hydrateIcons, icon } from './icons.js?v=2';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=10';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=5';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=6';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({

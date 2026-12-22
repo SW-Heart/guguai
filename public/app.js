@@ -23,7 +23,7 @@ import { createCreditRedemptionController } from './features/credits/redemption.
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
 import { createPromptEditorCodec, linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
 import { createAccountScope } from './state/account-scope.js?v=2';
-import { createNotificationController } from './features/notifications/controller.js?v=11';
+import { createNotificationController } from './features/notifications/controller.js?v=12';
 import { emptyHistory, resetAccountState } from './state/account-state.js?v=3';
 import { createAccountLifecycle } from './state/account-lifecycle.js?v=1';
 import { createMediaController } from './features/media/controller.js?v=15';

@@ -4,8 +4,11 @@ function query(selector) {
 
 // Unread messages are shown one after another in a single dialog, at most this many at a time.
 const MAX_DIALOG_MESSAGES = 4;
+// A failed full message is asked for again after these waits, so a short
+// outage does not leave the dialog on its cut-off preview.
+const FULL_RETRY_DELAYS = [1_000, 2_000, 4_000, 8_000, 15_000];
 
-export function createNotificationController({ state, api, esc, toast, accountSnapshot, isAccountCurrent, render:renderOverride = null }) {
+export function createNotificationController({ state, api, esc, toast, accountSnapshot, isAccountCurrent, render:renderOverride = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   let closeTimer = 0;
   // Messages that arrive while the app is open wait for the next page switch,
   // so they never interrupt work on the current page.
@@ -101,8 +104,17 @@ export function createNotificationController({ state, api, esc, toast, accountSn
     const key = `${item.id}:${item.updatedAt || ''}`;
     if (fullRequests.has(key)) return fullRequests.get(key);
     const requestAccount = accountSnapshot();
-    const request = Promise.resolve()
-      .then(() => api(`/api/notifications/${encodeURIComponent(item.id)}`))
+    const load = async () => {
+      for (let attempt = 0; ; attempt += 1) {
+        try { return await api(`/api/notifications/${encodeURIComponent(item.id)}`); }
+        catch (error) {
+          if ([401, 403, 404].includes(Number(error?.status)) || attempt >= FULL_RETRY_DELAYS.length) throw error;
+          await sleep(FULL_RETRY_DELAYS[attempt]);
+          if (!isAccountCurrent(requestAccount)) return null;
+        }
+      }
+    };
+    const request = load()
       .then(result => {
         const full = result?.item;
         if (!full?.contentHtml || !isAccountCurrent(requestAccount)) return null;

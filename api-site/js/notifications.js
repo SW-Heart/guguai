@@ -11,6 +11,9 @@ import { $, $$, api, escapeHtml, formatTime, state, toast } from './core.js?v=8'
 
 const MAX_DIALOG_MESSAGES = 4;
 const POLL_DELAY = 60_000;
+// A failed full message is asked for again after these waits, so a short
+// outage does not leave the dialog on its cut-off preview.
+const FULL_RETRY_DELAYS = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 const ICONS = Object.freeze({
   checkAll:'<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
@@ -158,11 +161,22 @@ function trackArrivals() {
   notice.arrivedIds = new Set([...notice.arrivedIds].filter(id => notice.knownIds.has(id)));
 }
 
+async function loadFull(id, session) {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return await api(`/api/notifications/${encodeURIComponent(id)}`); }
+    catch (error) {
+      if ([401, 403, 404].includes(Number(error?.status)) || attempt >= FULL_RETRY_DELAYS.length) throw error;
+      await new Promise(resolve => { setTimeout(resolve, FULL_RETRY_DELAYS[attempt]); });
+      if (!isCurrent(session)) return null;
+    }
+  }
+}
+
 function fetchFull(item) {
   const key = `${item.id}:${item.updatedAt || ''}`;
   if (fullRequests.has(key)) return fullRequests.get(key);
   const session = notice.session;
-  const request = api(`/api/notifications/${encodeURIComponent(item.id)}`)
+  const request = loadFull(item.id, session)
     .then(result => (result?.item?.contentHtml && isCurrent(session) ? { contentHtml:result.item.contentHtml, contentText:result.item.contentText } : null))
     .catch(() => null)
     .then(full => {
