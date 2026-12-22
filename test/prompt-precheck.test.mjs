@@ -102,6 +102,7 @@ test('scanning a long prompt stays fast', () => {
 test('content rejections are traced to the side the upstream named', () => {
   assert.equal(contentRejectionSource('InputTextSensitiveContentDetected: The request failed'), 'input_text');
   assert.equal(contentRejectionSource('输入的提示词包含违禁词'), 'input_text');
+  assert.equal(contentRejectionSource('400 · banned prompt words：exposed'), 'input_text');
   assert.equal(contentRejectionSource('OutputVideoSensitiveContentDetected'), 'output');
   assert.equal(contentRejectionSource('参考图审核未通过'), 'reference');
   assert.equal(contentRejectionSource('400 CD requires 1 to 9 reference images'), '');

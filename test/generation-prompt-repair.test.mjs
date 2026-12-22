@@ -18,7 +18,12 @@ test('only a refused description counts as a content rejection that ends the job
   for (const message of [
     "上游任务失败: task failed with status: FAIL, message: The request failed because the input text 'content[0]' may contain sensitive information. Request id: 021792395528712b",
     '输入文本可能包含敏感内容，请修改后重试', '输入的提示词包含违禁词', 'prompt rejected by safety filter', '上游拒绝生成,请修改提示词后重试',
-  ]) assert.equal(isPromptContentRejection(new Error(message)), true, message);
+    // TTAPI Midjourney names the refused word after "banned prompt words".
+    '400 · banned prompt words：exposed',
+  ]) {
+    assert.equal(isPromptContentRejection(new Error(message)), true, message);
+    assert.equal(isPromptRejection(new Error(message)), true, message);
+  }
   // 710082022 names no side and often passes on a plain retry, so it keeps retrying.
   for (const message of ['提示词过长', '参考图审核拒绝，请调整提示词', '视频生成失败，请凭任务编号联系客服', 'The generated images appear to be unsafe', '503 service unavailable', '返回错误码 710082022，疑似包含侵权/违规内容'])
     assert.equal(isPromptContentRejection(new Error(message)), false, message);
