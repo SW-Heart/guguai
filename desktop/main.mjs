@@ -1,5 +1,7 @@
 import { createLocalSkillRegistry } from './local-skills.mjs';
 import { createStartupUpdateGate } from './startup-update.mjs';
+import { createStudioLoader, isInterruptedLoad } from './studio-loader.mjs';
+import { macMenuTemplate } from './app-menu.mjs';
 import { createUpdateCheckScheduler } from './update-check-scheduler.mjs';
 import { app, autoUpdater as nativeUpdater, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, session, shell, Tray, WebContentsView } from 'electron';
 import { spawn } from 'node:child_process';
@@ -1016,10 +1018,17 @@ async function serveLocalMedia(request) {
 
 async function openOfflinePage(message = '', { autoRetry = true } = {}) {
   if (!mainWindow) return;
+  studioLoader.dismiss();
   if (process.platform === 'win32') {
     setWindowsModalState(false);
   }
-  await mainWindow.loadFile(path.join(rendererDir, 'offline.html'), { query: autoRetry ? { message } : { message, autoRetry:'0' } });
+  try {
+    await mainWindow.loadFile(path.join(rendererDir, 'offline.html'), { query: autoRetry ? { message } : { message, autoRetry:'0' } });
+  } catch (error) {
+    // Reconnecting while this page opens replaces it, which is not a failure.
+    if (!isInterruptedLoad(error) && error?.code !== 'ERR_FAILED') throw error;
+    console.warn('[desktop] 重试页面已被新的加载替换');
+  }
 }
 
 function updateFeedUrl() {
@@ -1215,7 +1224,35 @@ async function checkForUpdates({ promptOnStartup = false } = {}) {
   }
 }
 
-async function loadStudio() {
+const studioLoader = createStudioLoader({
+  load: () => mainWindow.loadURL(`${configuredApiBase()}/`),
+  resetNetwork: async () => {
+    // A damaged cache entry or a dead connection survives an ordinary reload.
+    await session.defaultSession.closeAllConnections();
+    await session.defaultSession.clearCache();
+    await session.defaultSession.clearCodeCaches({});
+  },
+  openOffline: async () => {
+    if (!isQuitting && mainWindow && !mainWindow.isDestroyed()) await runDesktopAction('显示重试页面', () => openOfflinePage());
+  },
+});
+
+function followStudioRequests() {
+  const observe = failed => details => {
+    if (!mainWindow || mainWindow.isDestroyed() || details.webContentsId !== mainWindow.webContents.id) return;
+    let url;
+    try { url = new URL(details.url); } catch { return; }
+    if (url.origin !== trustedOrigin) return;
+    // The page asks who is signed in once its scripts run. From then on it
+    // shows its own sign-in, workspace or retry view.
+    if (url.pathname === '/api/auth/me' && !(failed && details.error === 'net::ERR_ABORTED')) studioLoader.ready();
+    else if (!failed) studioLoader.progress();
+  };
+  session.defaultSession.webRequest.onCompleted({ urls: ['*://*/*'] }, observe(false));
+  session.defaultSession.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, observe(true));
+}
+
+async function loadStudio({ fresh = false } = {}) {
   const apiBase = configuredApiBase();
   trustedOrigin = apiBase ? new URL(apiBase).origin : '';
   if (!apiBase) {
@@ -1233,19 +1270,14 @@ async function loadStudio() {
       } catch {}
       callback({ requestHeaders: details.requestHeaders });
     });
+    followStudioRequests();
     desktopRequestHeaderInstalled = true;
   }
-  try {
-    if (process.platform === 'win32') {
-      setWindowsModalState(false);
-    }
-    // Loading the actual page is the health check. A separate `/healthz`
-    // request used to add one full network round trip before the renderer
-    // could even begin loading its HTML, CSS and JavaScript.
-    await mainWindow.loadURL(`${apiBase}/`);
-  } catch (error) {
-    await openOfflinePage(`无法连接创作服务：${error.message}`);
-  }
+  if (process.platform === 'win32') setWindowsModalState(false);
+  // Loading the actual page is the health check. A separate `/healthz`
+  // request used to add one full network round trip before the renderer
+  // could even begin loading its HTML, CSS and JavaScript.
+  await studioLoader.open({ fresh });
 }
 
 function isMainWindowEvent(event) {
@@ -1593,11 +1625,7 @@ function registerIpc() {
   handle('desktop:retry', () => loadStudio());
   // A damaged entry in the HTTP or compiled-script cache survives reinstalls and
   // stops the studio page before its own error handling exists.
-  handle('desktop:reload-fresh', async () => {
-    await session.defaultSession.clearCache();
-    await session.defaultSession.clearCodeCaches({});
-    await loadStudio();
-  });
+  handle('desktop:reload-fresh', () => loadStudio({ fresh:true }));
   handle('window:minimize', event => {
     if (!isMainWindowEvent(event)) return false;
     if (process.platform === 'win32' && !mainWindow.isMinimizable()) return false;
@@ -1835,7 +1863,7 @@ async function createWindow({ loadStudioAfter = true } = {}) {
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     // -3 (ERR_ABORTED) is a navigation replaced by another one, not a failure.
     const log = isMainFrame && errorCode !== -3 ? console.error : console.warn;
-    log('[desktop] 页面加载失败', { errorCode, errorDescription, validatedURL });
+    log(`[desktop] 页面加载失败 ${errorDescription} (${errorCode}) ${validatedURL}`);
   });
   mainWindow.on('unresponsive', () => console.warn('[desktop] 主窗口无响应'));
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1883,7 +1911,8 @@ async function bootstrap() {
   registerIpc();
   // This is a web-based studio inside Electron, so the browser-style default
   // application menu is noise rather than a useful part of the client UI.
-  Menu.setApplicationMenu(null);
+  // macOS still needs its own menu for quitting and editing shortcuts.
+  Menu.setApplicationMenu(process.platform === 'darwin' ? Menu.buildFromTemplate(macMenuTemplate(productName)) : null);
   await createWindow({ loadStudioAfter: false });
 
   const [loadedPackageMetadata, loadedSettings] = await Promise.all([
