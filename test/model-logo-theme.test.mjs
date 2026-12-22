@@ -81,10 +81,10 @@ test('generator hover and selection override local light tokens and remain disti
 
 test('logo and parameter fixes reach all current versioned frontend entries', () => {
   const entries = [
-    ['index.html', ['/app.js?v=695', '/styles/theme.css?v=4']],
-    ['app.js', ['./components/model-logo.js?v=23', './drama-studio.js?v=356', './features/agent/workspace.js?v=221']],
-    ['drama-studio.js', ['./components/model-logo.js?v=23', './features/drama/director-workspace.js?v=245']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=245', './model-preference-picker.js?v=45']],
+    ['index.html', ['/app.js?v=696', '/styles/theme.css?v=4']],
+    ['app.js', ['./components/model-logo.js?v=23', './drama-studio.js?v=357', './features/agent/workspace.js?v=222']],
+    ['drama-studio.js', ['./components/model-logo.js?v=23', './features/drama/director-workspace.js?v=246']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=246', './model-preference-picker.js?v=45']],
     ['features/drama/director-workspace.js', ['./canvas-generation.js?v=45', '../agent/model-preference-picker.js?v=45', '../../components/model-logo.js?v=23']],
     ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=23']],
     ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=45']],

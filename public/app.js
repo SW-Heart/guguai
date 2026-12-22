@@ -2324,8 +2324,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=221');
-const importDramaStudio = () => import('./drama-studio.js?v=356');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=222');
+const importDramaStudio = () => import('./drama-studio.js?v=357');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -2439,7 +2439,7 @@ function scheduleRouteContentRender(route, routeChanged) {
         return;
       }
       if (route === 'assistant') {
-        void Promise.all([import('./features/assistant/workspace.js?v=22'),loadAssistantStyles()]).then(([{mountAssistant}])=>{
+        void Promise.all([import('./features/assistant/workspace.js?v=23'),loadAssistantStyles()]).then(([{mountAssistant}])=>{
           if(epoch!==routeRenderEpoch||state.route!=='assistant')return;
           if(!assistantController)assistantController=mountAssistant({host:$('#assistantView'),api,toast,setCreditBalance});
         }).catch(error=>toast(`助手打开失败：${error.message}`));

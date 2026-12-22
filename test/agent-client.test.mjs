@@ -212,3 +212,132 @@ test('a fresh project conversation reuses workspace content but clears the old t
     assert.equal('workspaceUnchanged' in fresh,false);
   }finally{client.dispose();}
 });
+
+function pollHarness(t,session){
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  const listeners=new Map(),polls=[],states=[],errors=[];
+  const page={hidden:false,addEventListener:(type,fn)=>listeners.set(type,fn),removeEventListener:type=>listeners.delete(type)};
+  const server={session,fail:false};
+  const client=createCreativeAgentClient({projectId:'p',page,onState:state=>states.push(state),onError:error=>errors.push(error),api:async(url,options)=>{
+    if(url==='/api/agent/config')return {configured:true};
+    if(url.includes('?'))return {sessions:[]};
+    if(!options)polls.push(Date.now());
+    if(!options&&server.fail)throw new Error('网络连接已断开');
+    return structuredClone(server.session);
+  }});
+  const flush=async()=>{for(let i=0;i<12;i+=1)await Promise.resolve();};
+  const advance=async ms=>{for(let at=0;at<ms;at+=100){t.mock.timers.tick(100);await flush();}};
+  const show=async hidden=>{page.hidden=hidden;listeners.get('visibilitychange')();await flush();};
+  const touch=async()=>{listeners.get('pointermove')();await flush();};
+  return {client,server,polls,states,errors,listeners,advance,show,touch};
+}
+
+test('someone using the page always gets the normal pace',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'idle',messages:[]});
+  await h.client.start();
+  for(let i=0;i<10;i+=1){await h.advance(30_000);await h.touch();}
+  const gaps=h.polls.slice(1).map((at,index)=>at-h.polls[index]);
+  assert.ok(Math.max(...gaps)<=1_300,`${Math.max(...gaps)}ms between checks`);
+  assert.equal(h.states.length,h.polls.length+1,'every check still redraws local changes');
+  h.client.dispose();
+  assert.equal(h.listeners.size,0);
+});
+
+test('an untouched idle conversation rests, then refreshes on the first movement',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'idle',messages:[]});
+  await h.client.start();
+  await h.advance(65_000);
+  const before=h.polls.length;
+  await h.advance(60_000);
+  assert.ok(h.polls.length-before<=13,`${h.polls.length-before} checks in a resting minute`);
+  h.server.session={id:'chat',state:'idle',messages:[{id:'m1'}]};
+  await h.touch();
+  assert.equal(h.states.at(-1).messages.length,1);
+  const count=h.polls.length;
+  await h.touch();await h.touch();
+  assert.equal(h.polls.length,count,'more movement does not add requests');
+  await h.advance(1_300);
+  assert.equal(h.polls.length,count+1);
+  h.client.dispose();
+});
+
+test('a working conversation keeps its quick updates without redundant redraws',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'running',draft:'一'});
+  await h.client.start();
+  await h.advance(3_000);
+  assert.ok(h.polls.length>=5);
+  assert.ok(h.states.length<h.polls.length);
+  h.server.session={id:'chat',state:'running',draft:'一二'};
+  await h.advance(600);
+  assert.equal(h.states.at(-1).draft,'一二');
+  h.client.dispose();
+});
+
+test('pending generations are still followed closely after the reply ends',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'idle',generations:[{id:'g',status:'running'}]});
+  await h.client.start();
+  await h.advance(300_000);
+  h.server.session={id:'chat',state:'idle',generations:[{id:'g',status:'completed'}]};
+  await h.advance(1_300);
+  assert.equal(h.states.at(-1).generations[0].status,'completed');
+  h.client.dispose();
+});
+
+test('a hidden idle conversation stops checking and catches up when shown',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'idle',messages:[]});
+  await h.client.start();
+  await h.show(true);
+  await h.advance(5_000);
+  const paused=h.polls.length;
+  await h.advance(60_000);
+  assert.equal(h.polls.length,paused);
+  h.server.session={id:'chat',state:'idle',messages:[{id:'m1'}]};
+  await h.show(false);
+  assert.equal(h.states.at(-1).messages.length,1);
+  h.client.dispose();
+});
+
+test('a hidden conversation that is still working keeps checking until it finishes',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'running'});
+  await h.client.start();
+  await h.show(true);
+  await h.advance(4_100);
+  assert.ok(h.polls.length>=2);
+  h.server.session={id:'chat',state:'idle'};
+  await h.advance(2_100);
+  assert.equal(h.states.at(-1).state,'idle');
+  h.client.dispose();
+});
+
+test('recovering from a connection error publishes again and retries promptly',async t=>{
+  const h=pollHarness(t,{id:'chat',state:'idle'});
+  await h.client.start();
+  await h.advance(30_000);
+  h.server.fail=true;
+  await h.advance(1_300);
+  assert.ok(h.errors.length>=1);
+  h.server.fail=false;
+  const before=h.states.length;
+  await h.advance(1_300);
+  assert.equal(h.states.length,before+1);
+  h.client.dispose();
+});
+
+test('returning to the window while another conversation opens cannot discard it',async t=>{
+  t.mock.timers.enable({apis:['setTimeout','Date']});
+  let wake,resolveNext;const states=[];
+  const client=createCreativeAgentClient({projectId:'p',page:{hidden:false,addEventListener:(type,fn)=>{if(type==='visibilitychange')wake=fn;},removeEventListener(){}},onState:state=>states.push(state),onError(){},api:async url=>{
+    if(url==='/api/agent/config')return {configured:true};
+    if(url.includes('?'))return {sessions:[]};
+    if(url.endsWith('/next'))return new Promise(resolve=>{resolveNext=resolve;});
+    return {id:'chat',state:'idle'};
+  }});
+  await client.start();
+  const opening=client.open('next');
+  wake();
+  for(let i=0;i<12;i+=1)await Promise.resolve();
+  resolveNext({id:'next',state:'idle'});
+  await opening;
+  assert.equal(states.at(-1).id,'next');
+  client.dispose();
+});

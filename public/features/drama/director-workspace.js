@@ -26,7 +26,7 @@ import { createReasoningText, reasoningPhrases } from '../agent/reasoning-text.j
 import { createMessageScroller } from '../agent/message-scroller.js?v=7';
 import { mediaFrameSize } from '../agent/frames.js?v=4';
 import { placeCanvasNodes, placeCanvasRow, focusCanvasViewport, canvasNodeBounds } from './canvas-layout.js?v=2';
-import { createCreativeAgentClient } from '../agent/client.js?v=15';
+import { createCreativeAgentClient } from '../agent/client.js?v=16';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
@@ -391,9 +391,9 @@ export function createDirectorWorkspace(host, bridge) {
     mainLayer?.children?.forEach?.(node=>{if(!found&&node.id?.()===id)found=node;});
     return found;
   }
-  function liveCanvasNodes(state=canvas?.getState?.()) {
+  function liveCanvasNodes(state=canvas?.getState?.(),only=null) {
     if(!state)return [];
-    return (state.nodes||[]).map(node=>{
+    return (only?(state.nodes||[]).filter(node=>only.has(node.id)):state.nodes||[]).map(node=>{
       // Konva owns the live geometry while a node is being dragged. The
       // whiteboard state is rebuilt on dragend and can therefore still carry
       // the previous coordinates when this callback runs.
@@ -673,10 +673,11 @@ export function createDirectorWorkspace(host, bridge) {
     }
     saveTimer=setTimeout(()=>{if(get()?.id===projectId)void save().catch(e=>bridge.toast(e.message));},600);
   }
-  function renderEdges(snapshotNodes=canvas?.getState().nodes||[], persist=false) {
+  function renderEdges(snapshotNodes=canvas?.getState().nodes||[], persist=false, links=null) {
     if(!canvas||!mainLayer)return;
+    if(!links)draggedLinks=null;
     const byId=new Map(snapshotNodes.map(node=>[node.id,node]));
-    edgeLinks().forEach(link=>{
+    (links||edgeLinks()).forEach(link=>{
       const from=byId.get(link.from),to=byId.get(link.to);
       if(!from||!to)return;
       const points=edgePointsFor(link,from,to),id=link.id;
@@ -692,9 +693,19 @@ export function createDirectorWorkspace(host, bridge) {
     mainLayer.batchDraw?.();
   }
 
-  function scheduleEdgeRender() {
+  // A drag moves only the arrows attached to the dragged nodes. The list of
+  // links is kept for the gesture; every full render starts a fresh one.
+  let draggedLinks=null;
+  const draggedIds=new Set();
+  function scheduleEdgeRender(ids) {
+    ids.forEach(id=>draggedIds.add(id));
     if(edgeRenderFrame)return;
-    edgeRenderFrame=queueWorkspaceFrame(()=>{edgeRenderFrame=0;renderEdges(liveCanvasNodes());});
+    edgeRenderFrame=queueWorkspaceFrame(()=>{
+      edgeRenderFrame=0;
+      const links=(draggedLinks||=edgeLinks()).filter(link=>draggedIds.has(link.from)||draggedIds.has(link.to));
+      draggedIds.clear();
+      if(links.length)renderEdges(liveCanvasNodes(undefined,new Set(links.flatMap(link=>[link.from,link.to]))),false,links);
+    });
   }
   const documentCards=new WeakMap();
   function bindDocumentCard(id,element){
@@ -896,7 +907,13 @@ export function createDirectorWorkspace(host, bridge) {
   function alignCards(){if(!canvas)return;nodes().forEach(n=>alignCard(n.id));mediaNameEditor?.update();}
   // Panning and zooming move cards without changing their content; skip media
   // and document binding, which only matter when a card's HTML is replaced.
-  function alignCardGeometry(){if(!canvas)return;nodes().forEach(n=>alignCard(n.id,undefined,true));mediaNameEditor?.update();}
+  function alignCardGeometry(){
+    if(!canvas)return;
+    // The canvas already knows its cards; rebuilding the project model on every
+    // frame only to read their ids is wasted work.
+    canvas.getState().nodes.forEach(node=>{if(node.$_type==='html')alignCard(node.id,undefined,true);});
+    mediaNameEditor?.update();
+  }
   function canvasView(){
     const surface=canvas.getContainer();
     return {viewport:canvas.getState().viewport,width:visibleCanvasWidth(surface),height:surface.clientHeight};
@@ -2718,7 +2735,7 @@ export function createDirectorWorkspace(host, bridge) {
         ids.forEach(id=>alignCard(id,undefined,true));
         mediaNameEditor?.update();
         if(ids.includes(activeGenerationId))positionGenerationComposer();
-        scheduleEdgeRender();
+        scheduleEdgeRender(ids);
       };
       const onGeometryEnd=event=>{
         const ids=geometryIds(event);

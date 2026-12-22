@@ -94,7 +94,14 @@ test('wheel bursts align cards once per frame and copy node state only after the
 });
 
 test('panning aligns geometry only, and only document cards rebuild the project model',()=>{
-  assert.match(source,/function alignCardGeometry\(\)\{if\(!canvas\)return;nodes\(\)\.forEach\(n=>alignCard\(n\.id,undefined,true\)\);mediaNameEditor\?\.update\(\);\}/);
+  const aligned=[];
+  const align=vm.runInNewContext(`${source.slice(source.indexOf('  function alignCardGeometry('),source.indexOf('  function canvasView('))};alignCardGeometry`,{
+    canvas:{getState:()=>({nodes:[{id:'card',$_type:'html'},{id:'photo',$_type:'image'},{id:'edge-1',$_type:'arrow'}]})},
+    nodes(){throw new Error('panning must not rebuild the project model');},
+    alignCard:(...args)=>aligned.push(args),mediaNameEditor:null,
+  });
+  align();
+  assert.equal(JSON.stringify(aligned),JSON.stringify([['card',null,true]]));
   const bind=source.slice(source.indexOf('  function bindDocumentCard('),source.indexOf('    let controller=documentCards.get(card);'));
   assert.ok(bind.indexOf("if(!card)return;")<bind.indexOf('nodes()'),'plain cards return before rebuilding nodes');
 });

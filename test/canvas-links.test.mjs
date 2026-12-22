@@ -291,3 +291,22 @@ test('generated connections never open stroke controls, including mixed selectio
     context.select(ids);assert.deepEqual(selected,[]);
   }
 });
+
+test('dragging a card redraws only its own connections',()=>{
+  const source=readFileSync(new URL('../public/features/drama/director-workspace.js',import.meta.url),'utf8');
+  const nodes=['a','b','c','d'].map(id=>({id})),drawn=[],frames=[];let listed=0;
+  const context=vm.createContext({edgeRenderFrame:0,canvas:{getState:()=>({nodes})},mainLayer:{batchDraw(){}},
+    queueWorkspaceFrame:fn=>frames.push(fn),edgeStyles:{input:{}},edgePointsFor:()=>[],
+    liveCanvasNodes:(_,only)=>nodes.filter(node=>!only||only.has(node.id)),
+    findLayerNode:id=>({setAttrs(){},points(){drawn.push(id);}}),
+    edgeLinks:()=>{listed+=1;return [{id:'ab',from:'a',to:'b',style:'input'},{id:'cd',from:'c',to:'d',style:'input'}];}});
+  vm.runInContext(source.slice(source.indexOf('  function renderEdges('),source.indexOf('  const documentCards=')),context);
+  context.scheduleEdgeRender(['a']);context.scheduleEdgeRender(['a']);
+  assert.equal(frames.length,1);frames.shift()();
+  context.scheduleEdgeRender(['b']);frames.shift()();
+  assert.deepEqual(drawn,['ab','ab']);assert.equal(listed,1);
+  context.renderEdges(nodes);
+  assert.deepEqual(drawn.slice(2),['ab','cd']);assert.equal(listed,2);
+  context.scheduleEdgeRender(['d']);frames.shift()();
+  assert.equal(drawn.at(-1),'cd');assert.equal(listed,3);
+});
