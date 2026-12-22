@@ -1,21 +1,31 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
+// A job tries its channel this many times before it moves to the next one.
+export const IMAGE_ATTEMPTS_PER_ROUTE = 3;
 export const IMAGE_ROUTE_PAUSE_FAILURES = 3;
 export const IMAGE_ROUTE_PAUSE_MS = 10 * 60_000;
 
 // The channel itself could not draw the picture. Content review, parameters
 // and references are left out: another channel would refuse them as well.
 const CHANNEL_FAILURE_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED', 'UPSTREAM_BILLING', 'NETWORK_ERROR', 'TIMEOUT', 'RESULT_INVALID']);
+// Trying the same channel again cannot help (no balance, no access, model
+// gone) or would cost the user another long wait (timeout).
+const SWITCH_NOW_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED', 'UPSTREAM_BILLING', 'TIMEOUT']);
 
-/** 'fault' counts against the channel, 'busy' only moves the job elsewhere. */
+/** 'fault' counts against the channel; 'busy' and 'unknown' only move the job elsewhere. */
 export function imageChannelFailure(error) {
   if (!error || error.submissionUncertain || isPromptContentRejection(error)) return '';
   const code = generationFailureCode({ error:String(error.message || '') });
   if (['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED'].includes(code)) return '';
   if (code === 'RATE_LIMITED' || [429, 499].includes(Number(error.upstreamStatus))) return 'busy';
   if (error.pollTimedOut || CHANNEL_FAILURE_CODES.has(code)) return 'fault';
-  return '';
+  return code === 'UNKNOWN' ? 'unknown' : '';
+}
+
+function switchesNow(error) {
+  return Boolean(error.pollTimedOut) || [401, 402, 403].includes(Number(error.upstreamStatus))
+    || SWITCH_NOW_CODES.has(generationFailureCode({ error:String(error.message || '') }));
 }
 
 /**
@@ -44,9 +54,15 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
   });
 }
 
-/** The channel a failed job should try next, or null to stay where it is. */
-export function nextImageRoute(task, error, { selectImageRoute }) {
+/**
+ * The channel a failed job should try next, or null to stay where it is.
+ * Called before the failed attempt is added to task.generationAttempts.
+ */
+export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true }) {
   if (task?.type !== 'image' || !task.imageRouteId || !imageChannelFailure(error)) return null;
-  const tried = [task.imageRouteId, ...(task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean)];
+  const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
+  const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
+  if (attempts < IMAGE_ATTEMPTS_PER_ROUTE && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
+  const tried = [task.imageRouteId, ...earlier];
   return selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
 }

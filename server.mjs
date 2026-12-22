@@ -97,7 +97,7 @@ import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/s
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
 import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, selectImageRoute } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
@@ -2314,7 +2314,7 @@ async function failGeneration(userId, task, error) {
     // any channel: tell the user right away instead.
     if (!repaired && isPromptContentRejection(error)) retry = false;
   }
-  const nextRoute = retry ? nextImageRoute(task, error, { selectImageRoute }) : null;
+  const nextRoute = retry ? nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable }) : null;
   if (retry && prepareGenerationRetry(task, error, at)) {
     if (nextRoute) {
       delete task.imageUpstreamModelId;

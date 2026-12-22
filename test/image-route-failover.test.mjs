@@ -2,7 +2,7 @@ import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, selectImageRoute, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, selectImageRoute, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
 import { createImageRouteHealth, imageChannelFailure, nextImageRoute, IMAGE_ROUTE_PAUSE_MS } from '../services/image-route-failover.mjs';
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
@@ -22,6 +22,7 @@ beforeEach(() => {
 });
 const failure = (message, extra = {}) => Object.assign(new Error(message), { upstreamTerminal:true, ...extra });
 const broken = () => failure('Execution error, system exception.');
+const tired = task => ({ ...task, generationAttempts:[1, 2].map(attempt => ({ attempt, imageRouteId:task.imageRouteId })) });
 const job = (resolution = '1k') => ({ id:'t', type:'image', modelId:'midjourney', midjourneyOptions:{ resolution }, createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('midjourney')) });
 
 test('every Midjourney version keeps at least a 20% margin on its dearest channel', () => {
@@ -38,21 +39,33 @@ test('V9 starts on TTAPI at every resolution, with Duomi as the backup', () => {
   assert.equal(selectImageRoute('midjourney-v8.2').provider, 'ttapi');
 });
 
-test('a channel failure moves the job to the other channel once, and the retry keeps the record', () => {
+const fail = (task, error) => {
+  const next = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable });
+  assert.equal(prepareGenerationRetry(task, error), true);
+  if (next) Object.assign(task, imageRouteTaskFields(next));
+  return task.provider;
+};
+
+test('a job tries TTAPI three times, then Duomi once', () => {
+  for (const error of [broken(), failure('queue full', { upstreamStatus:499 }), failure('something odd happened')]) {
+    const task = job();
+    assert.deepEqual([fail(task, error), fail(task, error), fail(task, error)], ['ttapi', 'ttapi', 'duomi'], error.message);
+    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [ttapi.id, ttapi.id, ttapi.id]);
+    assert.equal(prepareGenerationRetry(task, error), false, 'Duomi gets the last attempt');
+  }
+});
+
+test('timeouts, missing balance or access, and a paused channel move the job at once', () => {
+  for (const error of [failure('timed out', { pollTimedOut:true }), failure('insufficient balance'), failure('denied', { upstreamStatus:401 })]) assert.equal(fail(job(), error), 'duomi', error.message);
   const task = job();
-  const next = nextImageRoute(task, broken(), { selectImageRoute });
-  assert.equal(next.provider, 'duomi');
-  assert.equal(prepareGenerationRetry(task, broken()), true);
-  assert.equal(task.generationAttempts[0].imageRouteId, ttapi.id);
-  Object.assign(task, imageRouteTaskFields(next));
-  assert.equal(nextImageRoute(task, broken(), { selectImageRoute }), null, 'both channels have had their turn');
-  assert.equal(nextImageRoute(job('2k'), broken(), { selectImageRoute }).provider, 'duomi');
+  for (let index = 0; index < 3; index++) imageRouteHealth.failed(ttapi.id);
+  assert.equal(fail(task, broken()), 'duomi');
 });
 
 test('refused content, bad parameters and unknown submissions stay on their channel', () => {
   for (const error of [failure('Banned prompt detected'), failure('[Invalid parameter] Unrecognized parameter(s): `--foo`'), failure('fetch failed', { submissionUncertain:true })]) {
     assert.equal(imageChannelFailure(error), '', error.message);
-    assert.equal(nextImageRoute(job(), error, { selectImageRoute }), null);
+    assert.equal(nextImageRoute(tired(job()), error, { selectImageRoute }), null);
   }
   assert.equal(imageChannelFailure(failure('queue full', { upstreamStatus:499 })), 'busy');
   assert.equal(imageChannelFailure(failure('insufficient balance')), 'fault');
@@ -60,10 +73,10 @@ test('refused content, bad parameters and unknown submissions stay on their chan
 
 test('models without a backup rule and channels fixed by an administrator never switch', () => {
   const gpt = { type:'image', modelId:'gpt-image-2.6', ...imageRouteTaskFields(selectImageRoute('gpt-image-2.6')) };
-  assert.equal(nextImageRoute(gpt, broken(), { selectImageRoute }), null);
+  assert.equal(nextImageRoute(tired(gpt), broken(), { selectImageRoute }), null);
   const task = job();
   updateImageRoutePolicy('midjourney', ttapi.id, { expectedVersion:listImageRoutePolicies().find(item => item.modelId === 'midjourney').version });
-  assert.equal(nextImageRoute(task, broken(), { selectImageRoute }), null);
+  assert.equal(nextImageRoute(tired(task), broken(), { selectImageRoute }), null);
 });
 
 test('three failed jobs pause a channel, one trial follows, and a success restores it', () => {

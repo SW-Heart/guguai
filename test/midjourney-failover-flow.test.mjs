@@ -10,7 +10,7 @@ import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
-test('a V9 job that TTAPI cannot draw is submitted to Duomi without a second charge, and refunded only when both fail', async () => {
+test('a V9 job that TTAPI cannot draw three times is submitted to Duomi without a second charge, and refunded only when both fail', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mj-failover-'));
   Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test' });
   const { __test } = await import('../server.mjs');
@@ -36,8 +36,11 @@ test('a V9 job that TTAPI cannot draw is submitted to Duomi without a second cha
     assert.equal(walletOf(user.id).balance, 13);
     const read = () => findGeneration(user.id, submitted.data.tasks[0].id, scope);
     assert.equal(read().provider, 'ttapi');
-    await __test.processGenerationTask(user.id, read());
-    assert.equal(read().status, 'queued');
+    for (const provider of ['ttapi', 'ttapi', 'duomi']) {
+      await __test.processGenerationTask(user.id, read());
+      assert.equal(read().status, 'queued');
+      assert.equal(read().provider, provider);
+    }
     assert.equal(read().provider, 'duomi', 'the retry is saved with the backup channel');
     assert.equal(walletOf(user.id).balance, 13, 'switching channels does not charge again');
     for (let index = 0; index < 5 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
@@ -45,8 +48,7 @@ test('a V9 job that TTAPI cannot draw is submitted to Duomi without a second cha
     assert.equal(read().creditStatus, 'refunded');
     assert.equal(walletOf(user.id).balance, 20);
     const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
-    assert.equal(posts[0], 'ttapi');
-    assert.ok(posts.slice(1).length && posts.slice(1).every(channel => channel === 'duomi'));
+    assert.deepEqual(posts, ['ttapi', 'ttapi', 'ttapi', 'duomi']);
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });
