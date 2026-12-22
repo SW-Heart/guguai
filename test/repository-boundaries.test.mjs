@@ -106,50 +106,15 @@ function directorServiceDependencies(overrides = {}) {
   };
 }
 
-test('director service keeps LLM orchestration independent from the HTTP entrypoint', async () => {
-  let persistedProject;
-  const service = createDirectorService(directorServiceDependencies({
-    reserveLlmCredits: async () => ({ status: 200 }),
-    callLlm: async options => {
-      assert.equal(options.config.model, 'test-model');
-      return { text: JSON.stringify({ title: '第一集', logline: '冲突', scenes: [], assets: { characters: [], locations: [], props: [], costumes: [] } }) };
-    },
-  }));
-  const result = await service.analyzeScript({
-    userId: 'user-1',
-    script: '女主走进雨夜。',
-    scope: { deviceId: 'device-1', workspaceId: 'workspace-1' },
-    saveProject: async (_userId, project, options) => {
-      assert.deepEqual(options, { create: true });
-      persistedProject = project;
-    },
-  });
-  assert.equal(result.project.title, '第一集');
-  assert.equal(persistedProject.originWorkspaceId, 'workspace-1');
-});
-
-test('director service preserves wallet details when an LLM reservation is rejected', async () => {
+test('director service reports the balance when an LLM reservation is rejected', async () => {
   const service = createDirectorService(directorServiceDependencies());
   await assert.rejects(
-    service.analyzeScript({ userId: 'missing-user', script: '剧本', saveProject: async () => {} }),
+    service.runSmartDirector({ userId: 'missing-user', project: { id: 'p', input: '剧本', settings: {} }, saveProject: async () => {} }),
     error => {
       assert.equal(error.statusCode, 402);
-      assert.deepEqual(error.publicData, { balance: 0, held: 0, available: 0 });
+      assert.deepEqual(error.publicData, { balance: 0 });
       return true;
     },
   );
 });
 
-test('director agent returns a validated plan without changing project contents', async () => {
-  const project={id:'p',resources:[],shots:[{id:'s',duration:8}],directorWorkspace:{lockedIds:[]}};
-  const original=JSON.stringify(project);
-  const service=createDirectorService(directorServiceDependencies({reserveLlmCredits:async()=>({status:200}),callLlm:async()=>({text:JSON.stringify({summary:'调整时长',actions:[{type:'update_shot',targetId:'s',data:{duration:10}}]})})}));
-  const result=await service.planDirectorActions({userId:'u',project,message:'改成10秒'});
-  assert.equal(result.plan.actions[0].status,'queued');assert.equal(result.balance,9);assert.equal(JSON.stringify(project),original);
-});
-test('invalid director output preserves billed usage rather than releasing settled credits', async () => {
-  let released=false;
-  const service=createDirectorService(directorServiceDependencies({reserveLlmCredits:async()=>({status:200}),releaseLlmCredits:async()=>{released=true;},callLlm:async()=>({text:JSON.stringify({summary:'bad',actions:[{type:'arbitrary_code'}]})})}));
-  await assert.rejects(service.planDirectorActions({userId:'u',project:{resources:[],shots:[]},message:'test'}),error=>error.publicData.balance===9);
-  assert.equal(released,false);
-});

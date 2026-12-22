@@ -1,4 +1,3 @@
-import { validateDirectorPlan } from '../public/features/drama/director-actions.js';
 import { randomUUID } from 'node:crypto';
 import { buildPromptOptimizationInput, loadPromptOptimizationGuidance, promptOptimizationSystem, validatePromptOptimization } from '../lib/prompt-optimization.mjs';
 import { collectPromptRepairCues } from './generation-prompt-repair.mjs';
@@ -20,11 +19,7 @@ import {
   parseJsonObject,
   prepareDirectorPackage,
   replaceDirectorShots,
-  scriptAnalysisSystemPrompt,
-  storyboardSystemPrompt,
   validateDirectorPackage,
-  validateScriptAnalysis,
-  validateStoryboard,
 } from '../lib/drama-analysis.mjs';
 
 // 文本模型默认先思考再输出，思考也占输出额度；按结果长度估算会被思考耗尽（finish_reason: length），统一给足上限。
@@ -460,103 +455,6 @@ export function createDirectorService({
     }
   }
 
-  async function analyzeScript({ userId, script, scope = {}, saveProject }) {
-    if (typeof saveProject !== 'function') throw new TypeError('导演服务缺少 saveProject 依赖');
-    const maxOutputTokens = LLM_JSON_MAX_OUTPUT_TOKENS;
-    const requestId = randomId();
-    const inputTokenUpperBound = conservativeInputTokenUpperBound(scriptAnalysisSystemPrompt, script);
-    const reservedMicro = llmReservationMicro(inputTokenUpperBound, maxOutputTokens, llmRates);
-    const reserved = await reserveLlmCredits(userId, requestId, reservedMicro, { skillName: 'script-structure', skillVersion: '1.0.0' });
-    if (reserved.error) throwReservationError(reserved, true);
-    try {
-      const result = await callLlm({ system: scriptAnalysisSystemPrompt, prompt: script, maxOutputTokens, jsonMode: true, config: llmConfig });
-      const analysis = validateScriptAnalysis(parseJsonObject(result.text));
-      const settled = await settleLlmCredits(userId, requestId, result, { skillName: 'script-structure', skillVersion: '1.0.0' });
-      const project = {
-        id: randomId(),
-        ownerId: userId,
-        originDeviceId: scope.deviceId,
-        originWorkspaceId: scope.workspaceId,
-        title: analysis.title,
-        script,
-        analysis,
-        storyboard: null,
-        status: 'analysis_complete',
-        analysisRequestId: requestId,
-        analysisUsage: { inputTokens: settled.inputTokens, outputTokens: settled.outputTokens, cacheReadTokens: settled.cacheReadTokens ?? 0, cacheCreationTokens: settled.cacheCreationTokens ?? 0, chargedCredits: settled.chargedCredits },
-        createdAt: now(),
-        updatedAt: now(),
-      };
-      await saveProject(userId, project, { create: true });
-      return {
-        project: publicDramaProject(project),
-        analysis,
-        usage: project.analysisUsage,
-        balance: settled.wallet.balance,
-        held: settled.wallet.held,
-        available: settled.wallet.available,
-      };
-    } catch (error) {
-      if (error.billingReconcileRequired) await markLlmBillingReconcile(userId, requestId, error);
-      else await releaseLlmCredits(userId, requestId, error.message).catch(releaseError => console.error('释放 LLM 冻结额度失败', releaseError));
-      throw error;
-    }
-  }
-
-  async function createStoryboard({ userId, project, saveProject }) {
-    if (typeof saveProject !== 'function') throw new TypeError('导演服务缺少 saveProject 依赖');
-    const baseRevision = Number(project.revision);
-    const maxOutputTokens = LLM_JSON_MAX_OUTPUT_TOKENS;
-    const requestId = randomId();
-    const prompt = `${project.style ? '画面表现由项目设置另行控制。只规划故事与镜头内容，不固定真人、动漫或三维媒介，不因画风修改人物、年代、服装、陈设与情节。\n' : ''}原始剧本：\n${project.script}\n\n已确认分析：\n${JSON.stringify(project.analysis)}`;
-    const inputTokenUpperBound = conservativeInputTokenUpperBound(storyboardSystemPrompt, prompt);
-    const reservedMicro = llmReservationMicro(inputTokenUpperBound, maxOutputTokens, llmRates);
-    const reserved = await reserveLlmCredits(userId, requestId, reservedMicro, { projectId: project.id, skillName: 'shot-director', skillVersion: '1.0.0' });
-    if (reserved.error) throwReservationError(reserved, true);
-    try {
-      const result = await callLlm({ system: storyboardSystemPrompt, prompt, maxOutputTokens, jsonMode: true, config: llmConfig });
-      const storyboard = validateStoryboard(parseJsonObject(result.text));
-      storyboard.shots = storyboard.shots.map(shot => ({ id: randomId(), ...shot, keyframeTaskId: '', videoTaskId: '' }));
-      const settled = await settleLlmCredits(userId, requestId, result, { projectId: project.id, skillName: 'shot-director', skillVersion: '1.0.0' });
-      project.storyboard = storyboard;
-      project.status = 'storyboard_ready';
-      project.storyboardRequestId = requestId;
-      project.storyboardUsage = { inputTokens: settled.inputTokens, outputTokens: settled.outputTokens, cacheReadTokens: settled.cacheReadTokens ?? 0, cacheCreationTokens: settled.cacheCreationTokens ?? 0, chargedCredits: settled.chargedCredits };
-      await saveProject(userId, project, { expectedRevision: baseRevision });
-      return {
-        project: publicDramaProject(project),
-        usage: project.storyboardUsage,
-        balance: settled.wallet.balance,
-        held: settled.wallet.held,
-        available: settled.wallet.available,
-      };
-    } catch (error) {
-      if (error.billingReconcileRequired) await markLlmBillingReconcile(userId, requestId, error);
-      else await releaseLlmCredits(userId, requestId, error.message).catch(releaseError => console.error('释放分镜 LLM 冻结额度失败', releaseError));
-      throw error;
-    }
-  }
-
-  async function planDirectorActions({ userId, project, message }) {
-    const system = `你是短剧导演控制器。只返回 JSON {summary,actions:[{type,targetId,label,data}]}。summary 是给用户的简短决策摘要，不包含思考过程或逐步日志。
-允许操作：design_story(data.input 创作目标，data.settings 包含 shotCount,totalDuration,shotDuration,aspectRatio；按用户要求设置总长与镜头数量，shotDuration 使用8/10/15/20秒，仅在空项目使用)，add_resource/update_resource(data: name,type character/location/prop,description,prompt,bible)，add_shot/update_shot(data: title,script,prompt,duration,resourceIds,generation)，generate_resource，generate_video，read_tail(读取目标镜头尾帧用于下一镜)，check_continuity，assemble。
-更新或生成必须引用已有 targetId。新增内容与生成分两轮计划，不能编造 ID。尊重 lockedIds；保留已有台词、已选版本和用户指定首尾帧。修改只提交变化字段。没有必要操作时 actions 可为空。
-用户委托剩余制作时：先补齐故事，再为缺失素材生成角色与场景图，然后生成未完成镜头，检查并拼接；不要重复生成已完成内容。单次最多 80 个操作。所有模型调用与生成会按项目现有积分规则计费。画布项目数据是唯一事实来源。`;
-    const prompt = JSON.stringify({message,project:publicDramaProject(project)});
-    const requestId=randomId(); const maxOutputTokens=LLM_JSON_MAX_OUTPUT_TOKENS;
-    const reserved=await reserveLlmCredits(userId,requestId,llmReservationMicro(conservativeInputTokenUpperBound(system,prompt),maxOutputTokens,llmRates),{projectId:project.id,skillName:'director-agent',skillVersion:'1.0.0'});
-    if(reserved.error)throwReservationError(reserved,true);
-    let settled;
-    try {
-      const result=await callLlm({system,prompt,maxOutputTokens,jsonMode:true,config:llmConfig});
-      settled=await settleLlmCredits(userId,requestId,result,{projectId:project.id,skillName:'director-agent',skillVersion:'1.0.0'});
-      return {plan:validateDirectorPlan(parseJsonObject(result.text),project),balance:settled.wallet.balance};
-    } catch(error) {
-      if(!settled) { if(error.billingReconcileRequired)await markLlmBillingReconcile(userId,requestId,error); else await releaseLlmCredits(userId,requestId,error.message); }
-      if(settled)error.publicData={balance:settled.wallet.balance};
-      throw error;
-    }
-  }
   async function optimizeShotPrompt({ userId, project, shot, originalPrompt, prompt, direction, mentionLabels, references = [], model, maxLength }) {
     const input = buildPromptOptimizationInput({ originalPrompt, prompt, direction, mentionLabels, shot, project, references, model, maxLength });
     const guidance = await loadPromptOptimizationGuidance({ skills, modelId:shot.generation?.modelId, mode:shot.generation?.type,
@@ -582,6 +480,6 @@ export function createDirectorService({
       throw error;
     }
   }
-  return { runSmartDirector, analyzeScript, createStoryboard, planDirectorActions, optimizeShotPrompt };
+  return { runSmartDirector, optimizeShotPrompt };
 
 }

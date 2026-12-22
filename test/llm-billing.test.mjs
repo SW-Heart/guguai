@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conservativeInputTokenUpperBound, creditsToMicro, llmCostMicro, llmRatesFromEnv, llmReservationMicro, microToCredits, normalizeWallet } from '../lib/billing.mjs';
-import { analyzeDirectorPlanRecovery, analyzeDirectorShotShortage, buildDirectorPackageRepairPrompt, buildDirectorShotCompletionPrompt, buildDirectorShotRepairPrompt, directorPackageJsonSchema, directorRecoveryDiagnostic, directorShotCompletionJsonSchema, directorShotRepairJsonSchema, mergeDirectorShotCompletion, parseJsonObject, prepareDirectorPackage, replaceDirectorShots, validateDirectorPackage, validateScriptAnalysis, validateStoryboard } from '../lib/drama-analysis.mjs';
+import { analyzeDirectorPlanRecovery, analyzeDirectorShotShortage, buildDirectorPackageRepairPrompt, buildDirectorShotCompletionPrompt, buildDirectorShotRepairPrompt, directorPackageJsonSchema, directorRecoveryDiagnostic, directorShotCompletionJsonSchema, directorShotRepairJsonSchema, mergeDirectorShotCompletion, parseJsonObject, prepareDirectorPackage, replaceDirectorShots, validateDirectorPackage } from '../lib/drama-analysis.mjs';
 import { callLlm, llmConfigFromEnv, normalizeLlmResponse } from '../lib/llm-client.mjs';
 
 const rates = llmRatesFromEnv({
@@ -141,22 +141,9 @@ test('structured tasks prefer forced function calls and read tool arguments as o
   assert.equal(result.outputKind, 'tool_call');
 });
 
-test('script analysis accepts fenced JSON and validates required collections', () => {
+test('model output accepts fenced JSON', () => {
   const value = parseJsonObject('```json\n{"title":"第一集","logline":"冲突","scenes":[],"assets":{"characters":[],"locations":[],"props":[],"costumes":[]}}\n```');
-  assert.equal(validateScriptAnalysis(value).title, '第一集');
-  assert.throws(() => validateScriptAnalysis({ title: 'x', logline: '', scenes: [], assets: {} }), /characters/);
-});
-
-test('storyboard validation fixes shot order and enforces twenty-second production units', () => {
-  const result = validateStoryboard({ shots:[{
-    shotNumber:99, sceneNumber:'2', title:'回头', narrativeFunction:'发现追兵', shotSize:'近景', cameraMovement:'快速摇镜',
-    characters:['阿青'], action:'阿青停步回头', dialogue:'他们来了。', continuityNotes:'红色围巾在左肩',
-    keyframePrompt:'9:16 真人短剧，阿青在雨巷回头，冷色侧光', videoPrompt:'阿青停步后回头，镜头快速摇向巷口，保持人物服装不变',
-  }] });
-  assert.equal(result.shots[0].shotNumber, 1);
-  assert.equal(result.shots[0].sceneNumber, 2);
-  assert.equal(result.shots[0].duration, 20);
-  assert.throws(() => validateStoryboard({ shots:[{ title:'缺字段' }] }), /narrativeFunction/);
+  assert.equal(value.title, '第一集');
 });
 
 test('smart director package keeps production settings and known resource references', () => {

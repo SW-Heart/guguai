@@ -7,7 +7,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=23'
 import { isRemoteReferenceReady, withoutSupersededLocalFiles } from './desktop-media-sync.js?v=16';
 import { canvasSnapshotKey, readCanvasSnapshot, writeCanvasSnapshot, deleteCanvasSnapshot } from './features/drama/local-snapshot.js?v=1';
 import { buildResourceImagePrompt } from './resource-prompt.js?v=4';
-import { buildShotVideoPrompt, orderedShotReferenceMentions, videoPromptMaxLength } from './video-prompt.js?v=7';
+import { buildShotVideoPrompt, orderedShotReferenceMentions, videoPromptMaxLength } from './video-prompt.js?v=8';
 import { linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
 import {
   buildDramaVideoQuoteInput,
@@ -60,9 +60,6 @@ const MINIMAX_H3_15S_MODEL_ID = 'minimax-h3-15s';
 const ROUTED_VIDEO_MODEL_IDS = new Set(['wan-3.0','wan-3.0-value','happywan','happywan-value','kling-4.0','kling-4.5','kling-4.5-value','muse-2.0','muse-2.0-value','seedance-2.6','seedance-2.6-value','seedance-2.6-flash','seedance-2.6-flash-value','seedance-2.0','seedance-2.0-mini','seedance-2.0-mini-value','seedance-2.0-fast','seedance-2.0-fast-value','seedance-2.5','seedance-2.5-slow','seedance-2.5-flash','magi-2','seedance-2.5-flash-value','magi-2-value','seedance-2.0-value','seedance-2.5-value']);
 const canonicalVideoModelId = value => String(value || '').trim().toLowerCase() === LEGACY_GUGU_2_MODEL_ID ? MINIMAX_H3_15S_MODEL_ID : String(value || '').trim();
 const PREVIEW_PLAY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 7 8 5-8 5z"/></svg>';
-const stepOrder = ['script','resources','storyboard','video'];
-const stepNames = { script:'剧本设计', resources:'素材生成', storyboard:'分镜设计', video:'视频生成' };
-const typeNames = { character:'角色', location:'场景', prop:'物品' };
 const richEditorEmptyChar = '\u200B';
 
 export function createDramaStudio({ api: requestApi, promptPrecheck = { check:async ({ prompts }) => ({ action:'submit', prompts, fields:{} }) }, state, esc, toast, setCreditBalance, creditText, loadTasks, scheduleTaskPoll = () => {}, loadCredits, loadFiles, loadFilesByIds = async () => {}, uploadImage, uploadAsset, importCanvasAsset = null, registerCanvasFile, renameCanvasFile, importLocalMedia = async () => null, loadReferenceFiles, confirmDelete, taskFailure, isAssetSyncing = () => false, localDeliveryMarkup = () => '', localDeliverySignature = () => '', retryLocalDownload = () => {}, showAssetInFolder = null, removeCloudAssets = null, syncDesktopDeliveries = null, accountSnapshot = () => null, isAccountCurrent = () => true, getDesktopSyncInfo = () => ({}), renderProjectList = () => {}, onProjectViewChange = () => {}, loadCanvasStyles = async () => {} }) {
@@ -71,7 +68,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   // Only smart projects use the canvas engine, the largest part of this page's
   // code, so it is fetched when one opens and warmed up while the list is idle.
   let canvasModule = null, createDirectorWorkspace = null, canvasWarmup = 0;
-  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=244'), loadCanvasStyles()]).then(([module]) => {
+  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=245'), loadCanvasStyles()]).then(([module]) => {
     createDirectorWorkspace = module.createDirectorWorkspace;
     return module;
   }).catch(error => {
@@ -118,15 +115,9 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   let viewStep = null;
   let busy = false;
   let busyAccount = null;
-  let assetPickerShotId = '';
-  let videoAssetPickerShotId = '';
-  let scriptDraft = null;
   let taskRenderSignature = '';
   let fileRenderSignature = '';
-  let assetPickerQuery = '';
   let professionalShotId = '';
-  let professionalAssetKind = '';
-  let professionalFrameField = '';
   let professionalAssetSelection = [];
   let professionalAssetGeneration = null;
   let professionalPendingImageGenerations = [];
@@ -241,10 +232,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   if(styleButton)styleButton.onclick=()=>{if(project)void styleDialog.open({style:project.style,edit:true,request:projectRequest()});};
   const recordIndexes=createRecordIndexes({getFiles:()=>state.files,getTasks:()=>state.tasks});
   const task = id => recordIndexes.taskById(id);
-  const generationFailureMarkup = generation => {
-    const failure = taskFailure(generation);
-    return failure ? `<span class="generation-failure-reason"><b>${esc(failure.message)}</b><small>${esc(failure.suggestion)}</small></span>` : '<span>生成失败</span>';
-  };
   const generationFailureIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
   const generationFailurePromptMarkup = () => `<div class="wb-preview-empty wb-preview-failure-prompt"><span class="wb-preview-failure-prompt-icon" aria-hidden="true">${generationFailureIcon}</span><b>视频生成失败</b><small>点击下方叉号查看失败原因</small></div>`;
   const generationFailurePreviewMarkup = generation => {
@@ -611,10 +598,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   const sortFilesByRecency = files => [...files].sort(compareFilesByRecency);
   // Hide local copies already uploaded for reference, but keep an explicitly chosen id visible.
   const imageAssets = (keepId='') => { const listed=new Set(withoutSupersededLocalFiles(state.files).map(file=>file.id)); return sortFilesByRecency(state.files.filter(file=>(listed.has(file.id)||(keepId&&file.id===keepId))&&file.kind==='image'&&file.localStatus!=='missing'&&!assetSyncing(file))); };
-  const frameOptions = current => `<option value="">未指定</option>${imageAssets(current).map(file=>`<option value="${file.id}" ${file.id===current?'selected':''}>${esc(file.name)}</option>`).join('')}`;
   const generationModeName = value => ({TEXT:'文本生成','FIRST&LAST':'首尾帧','REFERENCE':'参考图片'}[value] || '文本生成');
-  const optionList = (values,current,suffix='') => values.map(value => `<option value="${value}" ${String(value)===String(current)?'selected':''}>${value}${suffix}</option>`).join('');
-  const selectedResourceAssetIds = shot => [...new Set([...(shot.resourceIds || []).map(id => project.resources.find(item => item.id === id)).map(item => taskAsset(item?.selectedTaskId)?.id).filter(id => id && !assetSyncing(asset(id))), ...(shot.referenceAssetIds || []).filter(id => !assetSyncing(asset(id)))])];
   const saveLabel = () => {};
   const professional = () => project?.mode !== 'smart';
   // The professional virtualizer owns only its inner shot scroller. Falling
@@ -624,7 +608,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     ? root.querySelector('.professional-shot-editor-scroll')
     : document.querySelector('#workspaceMain');
   const dropFocus = () => { const active=document.activeElement; if(root.contains(active)&&typeof active.blur==='function')active.blur(); };
-  const beatSeconds = beat => beat?.kind==='dialogue' ? Math.max(0.5,Math.round(Array.from(String(beat.text||'').replace(/\s+/g,'')).length/4.5*10)/10) : 2.5;
   const cloneProjectValue = value => typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value));
   const markProjectKeys = keys => keys.forEach(key=>projectKeyVersions.set(key,(projectKeyVersions.get(key)||0)+1));
   function queueSave(...keys){ markProjectKeys(keys);keys.forEach(key=>pendingKeys.add(key));clearTimeout(saveTimer);saveLabel('未保存…');saveTimer=setTimeout(()=>{void flushSave().catch(()=>{});},800); }
@@ -837,7 +820,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
       project=restoreLocalProjectOutputs(normalizeProjectData(value));
       projectTitleEditing=false;projectTitleDraft='';projectBaseSnapshot=cloneProjectValue(project);
       projectAssetIds=[...project.projectAssetIds];projectAssetCategories=new Map(Object.entries(project.projectAssetCategories||{}));
-      viewStep=project.step;scriptDraft=null;state.dramaProject=project;
+      viewStep=project.step;state.dramaProject=project;
       setStudioVisible(true);syncProjectHeader();modelState();render();
       onProjectViewChange(project.id,{created:openingCreatedProject});
     };
@@ -889,7 +872,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     }
     projectLoadToken+=1;projectEpoch+=1;
     document.querySelector('#professionalAssemblyDialog')?.close();document.querySelector('#professionalAssemblyLibraryDialog')?.close();
-    resetWorkbenchVideoObserver();resetVirtualShotWindow();virtualShotHeights.clear();virtualShotProjectId='';professionalPreviewTaskIds.clear();professionalGenerationPending.clear();deferredProfessionalRender=false;pendingKeys.clear();projectKeyVersions.clear();projectAcknowledgedVersions.clear();projectTitleEditing=false;projectTitleDraft='';document.querySelector('#dramaProjectTitle')?.classList.add('hidden');document.querySelector('#dramaProjectTitleDisplay')?.classList.remove('hidden');directorWorkspaceView?.dispose();project=null;projectBaseSnapshot=null;viewStep=null;scriptDraft=null;assetPickerShotId='';state.dramaProject=null;syncProjectHeader();renderProjects();onProjectViewChange('');
+    resetWorkbenchVideoObserver();resetVirtualShotWindow();virtualShotHeights.clear();virtualShotProjectId='';professionalPreviewTaskIds.clear();professionalGenerationPending.clear();deferredProfessionalRender=false;pendingKeys.clear();projectKeyVersions.clear();projectAcknowledgedVersions.clear();projectTitleEditing=false;projectTitleDraft='';document.querySelector('#dramaProjectTitle')?.classList.add('hidden');document.querySelector('#dramaProjectTitleDisplay')?.classList.remove('hidden');directorWorkspaceView?.dispose();project=null;projectBaseSnapshot=null;viewStep=null;state.dramaProject=null;syncProjectHeader();renderProjects();onProjectViewChange('');
   }
   async function patch(changes,{quiet=false,keysAlreadyMarked=false}={}) {
     if(!project)return null;
@@ -998,27 +981,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     projectBaseSnapshot=cloneProjectValue(remote);
     projects=mergeDramaProjectList(projects,project);state.dramaProject=project;cacheProject(project);
     return project;
-  }
-  async function navigateStep(step,request=projectRequest()){
-    try {
-      await flushSave();
-      assertProjectRequest(request);
-      const frontier=professional()?stepOrder.length-1:stepOrder.indexOf(project.maxStep||project.step);
-      if(stepOrder.indexOf(step)>frontier)return false;
-      viewStep=step; assetPickerShotId=''; dropFocus(); render(true); const host=scroller(); if(host)host.scrollTop=0;
-      return true;
-    } catch(error) { if(error.stale)return false; throw error; }
-  }
-  async function advanceStep(step,request=projectRequest()){
-    try {
-      await flushSave();
-      assertProjectRequest(request);
-      const result=await patch({step},{quiet:true});
-      assertProjectRequest(request);
-      if(!result)return false;
-      project=result; viewStep=step; assetPickerShotId=''; dropFocus(); render(true); const host=scroller(); if(host)host.scrollTop=0;
-      return true;
-    } catch(error) { if(error.stale)return false; throw error; }
   }
 
   function render(force=false,{focus=true}={}){
@@ -2015,7 +1977,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     return `<section class="wb-final-cut" aria-label="最终成片"><header><div><b>最终成片</b><span>已按当前选中版本完成合成</span></div><span class="wb-lock-mark">已锁定</span></header><button type="button" class="wb-final-media" data-wb-preview-file="${esc(file.id)}" aria-label="点击查看最终成片">${workbenchVideoMarkup(file)}<span class="wb-preview-expand">点击查看最终成片</span></button></section>`;
   }
 
-
   const workbenchStatusFrames=new WeakSet();
   function scheduleWorkbenchShotStatus(card,id){
     if(!card||workbenchStatusFrames.has(card))return;
@@ -2460,19 +2421,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     if(restoreSearchFocus)requestAnimationFrame(()=>{if(!dialog.open)return;const search=dialog.querySelector('#projectAssetSearch');search?.focus({preventScroll:true});search?.setSelectionRange(projectAssetQuery.length,projectAssetQuery.length);});
   }
 
-  function professionalPendingCards(shot,{kind='',frameField=''}={}){
-    const persisted=(shot.pendingImageGenerations||[]).filter(item=>kind?item.targetType==='category'&&item.kind===kind:item.targetType==='frame'&&item.frameField===frameField);
-    const transient=professionalPendingImageGenerations.filter(item=>item.shotId===shot.id&&(kind?item.targetType==='category'&&item.kind===kind:item.targetType==='frame'&&item.frameField===frameField));
-    return [...transient,...persisted].filter(item=>!assetMissing(task(item.taskId)?.assetId)).map(item=>{const generation=item.taskId?task(item.taskId):null;const failed=generation?.status==='failed';const missing=Boolean(item.taskId&&!generation);const syncing=Boolean(item.taskId&&taskSyncing(item.taskId));const unavailable=Boolean(generation?.status==='completed'&&!generation.assetId);const terminal=failed||missing||unavailable;const status=failed?generationFailureMarkup(generation):missing?'图片暂不可用':unavailable?'图片暂不可用':syncing?'正在保存到本地…':'生成中…';const visual=terminal?`<span class="professional-pending-failure" aria-hidden="true">${generationFailureIcon}</span>`:'<span class="loader-ring"></span>';return `<article class="professional-pending-image ${failed?'failed':''} ${missing||unavailable?'missing':''}"><div class="professional-pending-visual">${visual}</div><div><b>${esc(item.label||'图片')}</b><span>${status}</span></div>${terminal?`<button type="button" data-professional-dismiss-pending="${item.id}" data-professional-pending-shot="${shot.id}" aria-label="关闭${failed?'失败':missing?'不可用':'不可用'}提示">×</button>`:''}</article>`;}).join('');
-  }
-
-
-  function professionalDurationWarning(shot){
-    const parameters=professionalVideoParameters(shot);
-    const duration=Number(shot?.duration);
-    if(!parameters||!Number.isFinite(duration)||parameters.durations.includes(duration))return '';
-    return `所选视频模型不支持 ${duration} 秒，请选择 ${parameters.durations.join('、')} 秒后再生成。`;
-  }
   function professionalCapabilityState(shot){
     if(!shot?.generation)return {ok:false,message:'当前分镜生成参数不完整。'};
     if(!String(shot.script||'').trim())return {ok:false,message:'请先填写分镜内容。'};
@@ -2517,27 +2465,8 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     ensureProfessionalVideoSettings(shot);
     return professionalCapabilityState(shot).message;
   }
-  function refreshProfessionalProductionValidation(shot){
-    if(!shot)return;
-    const settings=root.querySelector('.professional-video-settings');
-    const warningText=professionalProductionWarning(shot);
-    let warning=settings?.querySelector('.professional-mode-warning');
-    if(warningText){
-      if(!warning){warning=document.createElement('p');warning.className='professional-mode-warning';settings?.append(warning);}
-      if(warning)warning.textContent=warningText;
-    }else warning?.remove();
-    const button=root.querySelector('[data-professional-generate]');
-    if(button){const cost=professionalVideoCostState(shot);button.disabled=Boolean(warningText)||!shotGenerationReady(shot)||!cost.ready;button.title=warningText||cost.message||'';}
-  }
   const ratioCss = value => { const [width,height]=String(value||'').split(':').map(Number); return width>0&&height>0?`${width} / ${height}`:'9 / 16'; };
   const ratioIconStyle = value => { const [width,height]=String(value||'').split(':').map(Number); const safeWidth=width>0?width:9; const safeHeight=height>0?height:16; const scale=Math.min(24/safeWidth,16/safeHeight); return `--ratio:${safeWidth} / ${safeHeight};width:${(safeWidth*scale).toFixed(2)}px;height:${(safeHeight*scale).toFixed(2)}px`; };
-  function bindProfessionalVideoRatios(){
-    root.querySelectorAll('.professional-video-preview video,.professional-version-preview video').forEach(video=>{
-      const host=video.closest('.professional-video-preview,.professional-version-preview');
-      const sync=()=>{if(host&&video.videoWidth&&video.videoHeight)host.style.setProperty('--video-ratio',`${video.videoWidth} / ${video.videoHeight}`);};
-      if(video.readyState>=1)sync();else video.addEventListener('loadedmetadata',sync,{once:true});
-    });
-  }
   function bindWorkbenchVideoRatios(scope=root){
     scope.querySelectorAll('.wb-preview-stage video').forEach(video=>{
       const stage=video.closest('.wb-preview-stage');
@@ -2548,28 +2477,8 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   const professionalModelIconUrls=modelLogoUrls;
   const professionalModelIsAvailable=model=>Boolean(model&&model.enabled!==false&&model.availability!=='coming-soon'&&model.availability!=='unavailable'&&model.modes?.some(mode=>mode.qualityOptions?.length&&mode.durations?.length&&mode.aspectRatios?.length));
   function professionalModelIcon(modelId){const src=professionalModelIconUrls[modelId];return src?modelLogoMarkup(src,{className:'select-model-icon'}):'<span class="select-clock" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7v5l3.5 2"></path></svg></span>';}
-  function professionalSelectIcon(kind,value){
-    if(kind==='model')return professionalModelIcon(value);
-    if(kind==='ratio'){
-      const [width,height]=String(value).split(':').map(Number); const scale=Math.min(23/Math.max(width,1),20/Math.max(height,1));
-      return `<span class="select-ratio-icon" aria-hidden="true"><i style="width:${Math.round(width*scale)}px;height:${Math.round(height*scale)}px"></i></span>`;
-    }
-    return '<span class="select-clock" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7v5l3.5 2"></path></svg></span>';
-  }
-  function professionalSelectMarkup(key,kind,options,selected,{disabled=false}={}){
-    const current=String(selected??'');
-    const choices=options.filter(option=>kind!=='model'||(professionalModelIsAvailable(option)&&!option.disabled)).map(option=>{
-      const choice=typeof option==='object'?{...option,value:String(option.value),label:String(option.label)}:{value:String(option),label:kind==='duration'?`${option} 秒`:String(option)};
-      return {...choice,disabled:Boolean(choice.disabled)||(kind==='model'&&(choice.enabled===false||choice.availability==='coming-soon'))};
-    });
-    if(kind!=='model'&&current&&!choices.some(option=>option.value===current))choices.unshift({value:current,label:kind==='duration'?`${current} 秒（这个模型不支持）`:`${current}（这个模型不支持）`,disabled:true});
-    const chosen=choices.find(option=>option.value===current)||choices.find(option=>!option.disabled)||choices[0]; const selectedValue=chosen?.value||'';
-    const label=kind==='model'?'视频模型':kind==='ratio'?'画幅':kind==='quality'?'分辨率':'时长';
-    return `<div class="product-select professional-video-select ${disabled?'is-disabled':''}" data-for="professional-${key}" data-dynamic-options="true" data-professional-select="${key}"><button class="product-select-trigger" data-professional-select-trigger type="button" aria-label="选择${label}" aria-haspopup="listbox" aria-expanded="false" ${disabled?'disabled':''}>${chosen?professionalSelectIcon(kind,chosen.value):''}<span><b>${chosen?esc(chosen.label):'暂无可用选项'}</b>${kind==='model'&&chosen?.description?`<small class="select-model-description">${esc(chosen.description)}</small>`:''}</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5-5 5"></path></svg></button><div class="product-select-menu hidden" role="listbox" aria-label="${label}">${choices.map(option=>`<button type="button" role="option" aria-selected="${option.value===selectedValue}" data-professional-select-option="${key}" data-value="${esc(option.value)}" ${option.disabled?'disabled':''} ${option.availability?`data-availability="${esc(option.availability)}"`:''}>${professionalSelectIcon(kind,option.value)}<span class="${kind==='model'?'select-option-label':''}"><b>${esc(option.label)}${kind==='model'&&option.isNew?'<em class="model-new-badge">New</em>':''}</b>${kind==='model'&&option.description?`<small class="select-model-description">${esc(option.description)}</small>`:''}</span><i>✓</i></button>`).join('')}</div></div>`;
-  }
   function closeProfessionalVideoSelects(except=null){root.querySelectorAll('.professional-video-select').forEach(select=>{if(select===except)return;select.querySelector('.product-select-menu')?.classList.add('hidden');select.querySelector('.product-select-trigger')?.setAttribute('aria-expanded','false');});}
   document.addEventListener('click',event=>{if(!event.target.closest('.professional-video-select'))closeProfessionalVideoSelects();});
-
 
   function currentProfessionalShot(){return project.shots.find(shot=>shot.id===professionalShotId)||null;}
   function queueProfessionalSave(){queueSave('shots');}
@@ -2598,7 +2507,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     }catch(error){if(error.stale)return;throw error;}
   }
   function invalidateProfessionalShot(shot,reason){shot.lifecycle={...shot.lifecycle,status:'draft',revision:(shot.lifecycle?.revision||1)+1,staleReasons:[...new Set([...(shot.lifecycle?.staleReasons||[]),reason])]};}
-  function setProfessionalMode(mode){const shot=currentProfessionalShot();if(!shot)return;const ids=shotReferenceIds(shot);if((mode==='TEXT'||mode==='FIRST&LAST')&&ids.length)return toast(mode==='TEXT'?'当前分镜已有参考素材，不能切换为文本生成':'当前分镜已有参考素材，请先移除后再使用首尾帧');const model=state.config?.videoCapabilities?.models?.find(item=>item.id===shot.generation.modelId);if(!model?.modes?.some(item=>item.generationType===mode))return toast('这个模型暂不支持该生成方式，请更换模型');shot.generation.type=mode;if(mode==='TEXT'||mode==='FIRST&LAST'){shot.generation.referenceAssetIds=[];}if(mode==='FIRST&LAST'){shot.generation.firstFrameAssetId='';shot.generation.lastFrameAssetId='';}if(mode==='REFERENCE')shot.generation.referenceAssetIds=[...ids];ensureProfessionalVideoSettings(shot);invalidateProfessionalShot(shot,'生成模式已修改');queueProfessionalSave();render(true);}
   function professionalAssetIds(shot){return [...new Set([...(shot.professionalAssets?.characters||[]),...(shot.professionalAssets?.locations||[])])];}
   function syncProfessionalReferences(shot){const ids=[...new Set([...professionalAssetIds(shot),...(shot.referenceAssetIds||[]),...(shot.assetMentions||[]).map(item=>item.id)])].filter(Boolean);shot.referenceAssetIds=ids;if(shot.generation.type==='REFERENCE')shot.generation.referenceAssetIds=[...new Set([...(shot.generation.referenceAssetIds||[]),...ids])];}
   function removeWorkbenchReference(shotId,assetId){
@@ -2615,10 +2523,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     if(mention)mention.remove();
     if(mention){updateShotScriptFromEditor(shotId,editor);if(restoreCaret){if(after?.isConnected&&after.nodeType===Node.TEXT_NODE)setRichEditorCaret(editor,after,0);else if(before?.isConnected&&before.nodeType===Node.TEXT_NODE)setRichEditorCaret(editor,before,before.nodeValue.length);else setRichEditorCaret(editor);}}else{syncProfessionalReferences(shot);invalidateProfessionalShot(shot,'参考素材已移除');queueProfessionalSave();render(true,{focus:false});}
   }
-  function removeProfessionalAsset(kind,id){const shot=currentProfessionalShot();if(!shot)return;shot.professionalAssets[kind]=shot.professionalAssets[kind].filter(value=>value!==id);shot.referenceAssetIds=(shot.referenceAssetIds||[]).filter(value=>value!==id);shot.generation.referenceAssetIds=(shot.generation.referenceAssetIds||[]).filter(value=>value!==id);syncProfessionalReferences(shot);invalidateProfessionalShot(shot,'参考图片已修改');queueProfessionalSave();render(true);}
-  function reorderProfessionalAssets(kind,sourceId,targetId){const shot=currentProfessionalShot();if(!shot||sourceId===targetId)return;const ids=[...(shot.professionalAssets?.[kind]||[])];const from=ids.indexOf(sourceId);const to=ids.indexOf(targetId);if(from<0||to<0)return;const [moved]=ids.splice(from,1);ids.splice(to,0,moved);shot.professionalAssets[kind]=ids;syncProfessionalReferences(shot);invalidateProfessionalShot(shot,'参考图顺序已修改');queueProfessionalSave();render(true);}
-  function bindProfessionalAssetSorting(){let dragging=null;root.querySelectorAll('[data-professional-drag-asset]').forEach(card=>{card.ondragstart=event=>{dragging={id:card.dataset.professionalDragAsset,kind:card.dataset.professionalDragKind};card.classList.add('dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',dragging.id);};card.ondragover=event=>{if(dragging?.kind!==card.dataset.professionalDragKind)return;event.preventDefault();card.classList.add('drag-over');};card.ondragleave=()=>card.classList.remove('drag-over');card.ondrop=event=>{event.preventDefault();card.classList.remove('drag-over');if(dragging)reorderProfessionalAssets(dragging.kind,dragging.id,card.dataset.professionalDragAsset);};card.ondragend=()=>{dragging=null;root.querySelectorAll('.professional-asset-strip figure').forEach(item=>item.classList.remove('dragging','drag-over'));};});}
-  function dismissProfessionalPending(shotId,id){const shot=project.shots.find(item=>item.id===shotId);if(!shot)return;shot.pendingImageGenerations=(shot.pendingImageGenerations||[]).filter(item=>item.id!==id);professionalPendingImageGenerations=professionalPendingImageGenerations.filter(item=>item.id!==id);queueProfessionalSave();render(true);}
   function openProfessionalMediaPreview(id){const file=asset(id);if(!file)return;if(window.guguDesktop&&!file.localOnly&&file.localStatus!=='saved'&&!String(file.url||'').startsWith('gugu-media://'))return toast('文件还在保存，请稍后再预览');let dialog=document.querySelector('#professionalMediaPreviewDialog');if(!dialog){dialog=document.createElement('dialog');dialog.id='professionalMediaPreviewDialog';dialog.className='professional-media-preview-dialog';dialog.addEventListener('close',()=>{releaseWorkbenchVideos(dialog);dialog.innerHTML='';professionalMediaPreview=null;scheduleFlushDeferredProfessionalRender();});document.body.append(dialog);}professionalMediaPreview=id;releaseWorkbenchVideos(dialog);const media=file.kind==='video'?`<video src="${file.url}" controls autoplay playsinline></video>`:`<img src="${file.url}" alt="${esc(file.name)}">`;dialog.innerHTML=`<button type="button" class="professional-media-close" aria-label="关闭">×</button><div class="professional-media-preview-stage">${media}</div><footer><b>${esc(file.name)}</b><span>${file.kind==='video'?'视频播放':'图片预览'}</span></footer>`;dialog.querySelector('.professional-media-close').onclick=()=>dialog.close();dialog.showModal();}
   function rememberProfessionalAsset(id){if(!id)return;professionalRecentAssetIds=[id,...professionalRecentAssetIds.filter(value=>value!==id)].slice(0,24);}
   function professionalRecentAssets(){
@@ -2628,11 +2532,8 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     return [...new Set(ids)].map(id=>asset(id)).filter(file=>file?.kind==='image'&&!assetSyncing(file)).slice(0,12);
   }
   function professionalPickerLabel(){if(professionalMediaPicker.frameField)return professionalMediaPicker.frameField==='firstFrameAssetId'?'首帧':'尾帧';return professionalMediaPicker.kind==='characters'?'角色':'场景';}
-  function openProfessionalAssetPicker(kind){const shot=currentProfessionalShot();professionalAssetKind=kind;professionalFrameField='';professionalAssetSelection=[...(shot?.professionalAssets?.[kind]||[])];professionalMediaPicker={...professionalMediaPicker,tab:'library',kind,frameField:'',prompt:'',referenceAssetIds:[],query:''};paintProfessionalAssetDialog();}
-  function openProfessionalFramePicker(field){const shot=currentProfessionalShot();professionalFrameField=field;professionalAssetKind='';professionalAssetSelection=shot?.generation?.[field]?[shot.generation[field]]:[];professionalMediaPicker={...professionalMediaPicker,tab:'library',kind:'',frameField:field,prompt:'',referenceAssetIds:[],query:''};paintProfessionalAssetDialog();}
   function setProfessionalFrameValue(shot,field,id){if(!shot)return;shot.generation[field]=id;if(field==='firstFrameAssetId'&&shot.generation.lastFrameAssetId===id)shot.generation.lastFrameAssetId='';if(field==='lastFrameAssetId'&&shot.generation.firstFrameAssetId===id)shot.generation.firstFrameAssetId='';}
   function setProfessionalFrame(field,id){const shot=currentProfessionalShot();if(!shot||!asset(id)||asset(id).kind!=='image')return toast('请选择有效的文件库图片');setProfessionalFrameValue(shot,field,id);rememberProfessionalAsset(id);invalidateProfessionalShot(shot,'首尾帧图片已修改');queueProfessionalSave();render(true);}
-  async function clearProfessionalFrame(field){const shot=currentProfessionalShot();const request=projectRequest();if(!shot||!shot.generation[field]||!await confirmDelete({title:'确认删除图片',message:'图片一旦删除，无法恢复。'}))return;try{assertProjectRequest(request);shot.generation[field]='';invalidateProfessionalShot(shot,'首尾帧图片已修改');queueProfessionalSave();render(true);}catch(error){if(!error.stale)throw error;}}
 
   function professionalPickerCard(file,{recent=false}={}){
     const selected=professionalAssetSelection.includes(file.id);
@@ -2804,15 +2705,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
       render(true);toast(`已开始生成 ${results.length} 个分镜视频`);
     }catch(error){clearPending();if(error.stale)return;render(true,{focus:false});toast(error.message);await loadCredits();}
   }
-  async function selectProfessionalVideo(taskId){
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      const shot=currentProfessionalShot();if(!shot||!taskLocallyReady(taskId))return taskSyncing(taskId)?toast('视频还在保存，请稍后选择'):undefined;
-      shot.selectedVideoTaskId=taskId;await patch({shots:project.shots});assertProjectRequest(request);
-    }catch(error){if(error.stale)return;throw error;}
-  }
-  async function extractProfessionalTail(){const shot=currentProfessionalShot();if(!shot)return;const request=projectRequest();try{const result=await extractDramaTailLocally(shot);assertProjectRequest(request);shot.tailFrameAssetId=result.id;await patch({shots:project.shots},{quiet:true});assertProjectRequest(request);render(true);toast('尾帧已保存到素材库');}catch(error){if(error.stale)return;toast(error.message);}}
   function professionalAssemblyItems(){
     return project.shots.flatMap((shot,index)=>taskLocallyReady(shot.selectedVideoTaskId)?[{shot,index,...taskLocalAsset(shot.selectedVideoTaskId),taskId:shot.selectedVideoTaskId}]:[]);
   }
@@ -2913,214 +2805,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   }
   async function assembleProfessionalProject(){const request=projectRequest();const completed=project.shots.filter(item=>taskLocallyReady(item.selectedVideoTaskId)).length;if(completed<2)return toast('至少需要 2 个已完成的视频才能合成');deferredProfessionalRender=false;await flushSave();if(!isProjectRequestCurrent(request))return;deferredProfessionalRender=false;openProfessionalAssemblyDialog();}
 
-  const beatsToText = scene => (scene.beats||[]).map(beat=>beat.kind==='dialogue'?`${beat.speaker||'角色'}：${beat.text}`:beat.text).join('\n');
-  const beatKey = beat => `${beat.kind}|${beat.speaker||''}|${beat.text}`;
-  function textToBeats(text,previous=[]){
-    const pool=(previous||[]).filter(beat=>beat.id).map(beat=>({id:beat.id,key:beatKey(beat),used:false}));
-    return String(text||'').split('\n').map(line=>line.trim()).filter(Boolean).map(line=>{
-      const match=line.match(/^([^：:，。！？、\s]{1,10})[：:]\s*(\S.*)$/);
-      return match?{kind:'dialogue',speaker:match[1],text:match[2],delivery:''}:{kind:'action',text:line,speaker:'',delivery:''};
-    }).map(beat=>{
-      const hit=pool.find(item=>!item.used&&item.key===beatKey(beat));
-      if(hit){hit.used=true;return {...beat,id:hit.id};}
-      return {...beat,id:`B${crypto.randomUUID().slice(0,8)}`};
-    });
-  }
-  function sceneSummary(scene){ const beats=scene.beats||[]; const seconds=beats.reduce((sum,beat)=>sum+(Number(beat.estimatedSeconds)||beatSeconds(beat)),0); const lines=beats.filter(beat=>beat.kind==='dialogue').length; return `${beats.length} 拍 · ${lines} 句台词 · 约 ${Math.round(seconds*10)/10} 秒`; }
-  function sceneBoard(){
-    const total=project.scenes.reduce((sum,scene)=>sum+(scene.beats||[]).reduce((n,beat)=>n+(Number(beat.estimatedSeconds)||beatSeconds(beat)),0),0);
-    return `<section class="scene-board"><header><div><b>场次与节拍</b><p>节拍每行一条：写成「角色名：台词」记为台词，其余记为动作。秒数按语速自动折算，作为分镜时长的参考。</p></div><div class="scene-board-meta"><span>${project.scenes.length} 场 · 约 ${Math.round(total)} 秒</span><button id="addScene" class="secondary-button" type="button">＋ 添加场次</button></div></header><div class="scene-board-list">${project.scenes.map((scene,index)=>`<article class="scene-card" data-scene-id="${scene.id}"><header><b>S${String(index+1).padStart(2,'0')}</b><input data-scene-field="heading" value="${esc(scene.heading||'')}" placeholder="场次标题，例如：出租屋 · 夜 · 内景"><span data-scene-summary>${sceneSummary(scene)}</span><button data-delete-scene="${scene.id}" type="button" title="删除场次" aria-label="删除场次">×</button></header><div class="scene-card-grid"><label>地点<input data-scene-field="location" value="${esc(scene.location||'')}" placeholder="出租屋客厅"></label><label>时间<input data-scene-field="timeOfDay" value="${esc(scene.timeOfDay||'')}" placeholder="深夜"></label><label>光线氛围<input data-scene-field="lighting" value="${esc(scene.lighting||'')}" placeholder="只有电视机的冷光"></label></div><label>本场戏剧任务<textarea data-scene-field="dramaticFunction" rows="2" placeholder="这场戏要推进什么？观众看完知道了什么？">${esc(scene.dramaticFunction||'')}</textarea></label><label>节拍（每行一条）<textarea data-scene-beats rows="6" placeholder="林晚推开门，屋里一片漆黑。&#10;林晚：你还在等我？&#10;男人没有回答，只把遥控器放下。">${esc(beatsToText(scene))}</textarea></label></article>`).join('')||'<div class="scene-board-empty"><b>还没有场次</b><p>添加第一场，第三步的每个分镜就能挂到具体场次上。</p></div>'}</div></section>`;
-  }
-  function bindSceneBoard(){
-    document.querySelector('#addScene')?.addEventListener('click',addScene);
-    document.querySelectorAll('[data-delete-scene]').forEach(button=>button.onclick=()=>deleteScene(button.dataset.deleteScene));
-    document.querySelectorAll('[data-scene-id]').forEach(card=>card.addEventListener('input',()=>{
-      const scene=collectSceneCard(card.dataset.sceneId);
-      const summary=card.querySelector('[data-scene-summary]'); if(summary&&scene)summary.textContent=sceneSummary(scene);
-      queueSave('scenes');
-    }));
-  }
-  function collectSceneCard(id){ const card=document.querySelector(`[data-scene-id="${id}"]`); const scene=project.scenes.find(item=>item.id===id); if(!card||!scene)return scene; card.querySelectorAll('[data-scene-field]').forEach(field=>scene[field.dataset.sceneField]=field.value); const beats=card.querySelector('[data-scene-beats]'); if(beats)scene.beats=textToBeats(beats.value,scene.beats); return scene; }
-  async function addScene(){
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      const index=project.scenes.length+1;
-      project.scenes.push({id:crypto.randomUUID(),sceneNumber:index,heading:`第 ${index} 场`,location:'',timeOfDay:'',lighting:'',dramaticFunction:'',beats:[]});
-      await patch({scenes:project.scenes});
-      assertProjectRequest(request);
-      const cards=document.querySelectorAll('[data-scene-id]');cards[cards.length-1]?.querySelector('[data-scene-field="heading"]')?.focus();
-    }catch(error){if(error.stale)return;throw error;}
-  }
-  async function deleteScene(id){
-    const request=projectRequest();
-    const scene=project.scenes.find(item=>item.id===id);
-    if(!scene||!await confirmDelete({title:'确认删除场次',message:'场次一旦删除，无法恢复。'}))return;
-    try{
-      assertProjectRequest(request);
-      project.scenes=project.scenes.filter(item=>item.id!==id);project.shots.forEach(shot=>{if(shot.sceneId===id)shot.sceneId='';});
-      await patch({scenes:project.scenes,shots:project.shots});
-      assertProjectRequest(request);
-    }catch(error){if(error.stale)return;throw error;}
-  }
-  function inputSettings(){ return {shotCount:Number(document.querySelector('#settingShotCount').value),totalDuration:Number(document.querySelector('#settingTotalDuration').value),shotDuration:Number(document.querySelector('#settingShotDuration').value),aspectRatio:document.querySelector('#settingAspectRatio').value}; }
-  async function runDirector(){ const button=document.querySelector('#runSmartDirector'); const status=document.querySelector('#scriptActionStatus'); const value=document.querySelector('#projectInput').value.trim(); if(!value){status.textContent='先输入一句话创意或剧本。';document.querySelector('#projectInput').focus();return;} const settings=inputSettings(); const request=projectRequest(); button.disabled=true;button.innerHTML='<span class="button-spinner"></span> 正在生成并校验导演方案';status.textContent='导演正在整理故事和分镜，请稍候。完成后会自动补全缺失内容。请不要关闭页面。';try{await patch({input:value,settings},{quiet:true});assertProjectRequest(request);const result=await api(`/api/drama/projects/${project.id}/direct`,{method:'POST',body:JSON.stringify({input:value,settings})});assertProjectRequest(request);project=normalizeProjectData(result.project);projectBaseSnapshot=cloneProjectValue(project);projects=mergeDramaProjectList(projects,project);scriptDraft=null;state.dramaProject=project;setCreditBalance(result.balance);document.querySelector('#dramaProjectTitle').value=project.title;const completed=Number(result.usage.completionCount)||0;const repairs=Number(result.usage.recoveryAttempts)||0;const corrected=Number(result.usage.correctedProblemCount)||0;const outcome=result.usage.autoRegenerated?`导演方案已生成，已自动整理 ${repairs} 轮`:result.usage.autoCorrected?`导演方案已生成，已自动校正 ${repairs} 轮${corrected?`修复 ${corrected} 项问题`:''}`:completed?`导演方案已生成，自动补全 ${completed} 个分镜`:'导演方案已生成';toast(`${outcome}，本次消耗 ${creditText(result.usage.chargedCredits)} 积分`);render();}catch(error){if(error.stale)return;if(error.balance!==undefined)setCreditBalance(error.balance);else await loadCredits();const charged=Number(error.usage?.chargedCredits)||0;const billed=charged?` 本次已消耗 ${creditText(charged)} 积分。`:'';const rounds=Number(error.directorRecovery?.round)||0;const recovery=error.directorRecovery?.attempted&&rounds?(error.directorRecovery?.history?.includes('regenerate')?`自动整理了 ${rounds} 轮，但仍未形成可用方案。`:error.directorRecovery?.history?.includes('replace')||error.directorRecovery?.mode==='replace'?`自动校正了 ${rounds} 轮，但仍未形成可用方案。`:`自动补全了 ${rounds} 轮，但仍未形成可用方案。`):'';const message=recovery||error.message;status.textContent=`生成失败：${message}${billed}你可以重新生成完整导演方案。`;button.disabled=false;button.innerHTML='重新生成完整导演方案 <span>→</span>';} }
-  async function continueProfessionalScript(){
-    const button=document.querySelector('#saveProfessionalScript');
-    const status=document.querySelector('#scriptActionStatus');
-    const value=document.querySelector('#projectInput').value.trim();
-    if(!value){status.textContent='先填写剧本正文。';document.querySelector('#projectInput').focus();return;}
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      project.scenes.forEach(scene=>collectSceneCard(scene.id));
-      if(!project.scenes.length)project.scenes.push({id:crypto.randomUUID(),sceneNumber:1,heading:'第 1 场',location:'',timeOfDay:'',lighting:'',dramaticFunction:'',beats:[]});
-      pendingKeys.delete('scenes');clearTimeout(saveTimer);button.disabled=true;button.innerHTML='<span class="button-spinner"></span> 正在保存';
-      const settings=inputSettings();
-      const result=await patch({script:value,settings,scenes:project.scenes,step:'resources'},{quiet:true});
-      assertProjectRequest(request);
-      if(!result)return;
-      project=result;viewStep='resources';scriptDraft=null;dropFocus();render(true);const host=scroller();if(host)host.scrollTop=0;
-    }catch(error){
-      if(error.stale)return;
-      status.textContent=`保存失败：${error.message}`;button.disabled=false;button.innerHTML='保存剧本，进入素材生成 <span>→</span>';
-    }
-  }
-  function collectDirectorReview(){
-    project.synopsis=document.querySelector('#reviewSynopsis')?.value.trim()||project.synopsis;
-    document.querySelectorAll('[data-review-scene]').forEach(card=>{const scene=project.scenes.find(item=>item.id===card.dataset.reviewScene);card.querySelectorAll('[data-review-scene-field]').forEach(field=>scene[field.dataset.reviewSceneField]=field.value);});
-    document.querySelectorAll('[data-review-resource]').forEach(card=>{const resource=project.resources.find(item=>item.id===card.dataset.reviewResource);card.querySelectorAll('[data-review-resource-field]').forEach(field=>resource[field.dataset.reviewResourceField]=field.value);});
-    document.querySelectorAll('[data-review-shot]').forEach(card=>{const shot=project.shots.find(item=>item.id===card.dataset.reviewShot);card.querySelectorAll('[data-review-shot-field]').forEach(field=>shot[field.dataset.reviewShotField]=field.value);});
-  }
-  async function confirmScriptReview(){
-    const button=document.querySelector('#confirmScriptReview');
-    const status=document.querySelector('#scriptActionStatus');
-    const value=document.querySelector('#reviewScript').value.trim();
-    if(!value){status.textContent='剧本正文不能为空。';document.querySelector('#reviewScript').focus();return;}
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      collectDirectorReview();button.disabled=true;button.innerHTML='<span class="button-spinner"></span> 正在保存并进入下一步';
-      const result=await patch({script:value,synopsis:project.synopsis,scenes:project.scenes,resources:project.resources,shots:project.shots,step:'resources'},{quiet:true});
-      assertProjectRequest(request);
-      if(!result)return;
-      project=result;viewStep='resources';scriptDraft=null;render();
-    }catch(error){
-      if(error.stale)return;
-      status.textContent=`保存失败：${error.message}`;button.disabled=false;button.innerHTML='确认方案，进入素材生成 <span>→</span>';
-    }
-  }
-
-  function resourceVersionCard(resource,taskId){ const generation=task(taskId); const file=taskAsset(taskId); const selected=resource.selectedTaskId===taskId; const syncing=taskSyncing(taskId); const ready=taskLocallyReady(taskId); const missing=generation?.status==='completed'&&Boolean(generation.assetId)&&!file; const status=generation?.status==='failed'?generationFailureMarkup(generation):syncing?'生成中…':missing?'成品文件未找到':generation?({queued:'生成中…',running:'生成中…'}[generation.status]||generation.status):'记录缺失'; return `<button class="resource-version ${selected?'selected':''}" data-select-resource="${resource.id}" data-task-id="${taskId}" ${ready?'':'disabled'}>${ready?`<img src="${file.url}" alt="${esc(resource.name)}">`:`<span class="version-state">${status}</span>`}<i>${selected&&ready?'✓ 已选':ready?'选择此版':syncing?'生成中…':missing?'文件尚未准备好':'等待完成'}</i></button>`; }
-  async function addResource(type='character'){
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      const label={character:'新角色',location:'新场景',prop:'新物品'}[type]||'新素材';const id=crypto.randomUUID();
-      project.resources.push({id,type,name:label,description:'',prompt:`${project.style?'角色参考图':'真人短剧角色定妆照'}，9:16，正面、侧面与全身标准视图，保持身份特征一致`,bible:{identity:'',dramaticGoal:'',appearance:'',costume:'',canonicalViews:'正面、左右侧面、全身标准视图',stateNotes:''},lifecycle:{status:'draft',revision:1,approvedAt:''},versions:[],selectedTaskId:''});
-      await patch({resources:project.resources});
-      assertProjectRequest(request);
-      const field=document.querySelector(`[data-resource-id="${id}"] [data-resource-field="name"]`);if(field){field.focus();field.select();}
-    }catch(error){if(error.stale)return;throw error;}
-  }
-  function collectResourceCard(id){const card=document.querySelector(`[data-resource-id="${id}"]`);const item=project.resources.find(x=>x.id===id);if(!card||!item)return item;card.querySelectorAll('[data-resource-field]').forEach(field=>item[field.dataset.resourceField]=field.value);card.querySelectorAll('[data-bible-field]').forEach(field=>item.bible[field.dataset.bibleField]=field.value);return item;}
-  function refreshCompiledResourcePrompt(id){const card=document.querySelector(`[data-resource-id="${id}"]`);const item=collectResourceCard(id);const output=card?.querySelector('[data-compiled-resource-prompt]');if(output&&item)output.value=buildResourceImagePrompt(item,{aspectRatio:project.settings.aspectRatio,styled:Boolean(project.style)});}
-  async function saveResource(id,{quiet=false,notify=true}={},request=projectRequest()){
-    try{
-      assertProjectRequest(request);
-      const item=collectResourceCard(id);if(!item)return false;
-      item.lifecycle={...item.lifecycle,status:item.selectedTaskId?'approved':'draft',revision:(item.lifecycle?.revision||1)+1};project.shots.filter(shot=>shot.resourceIds.includes(id)).forEach(shot=>{shot.lifecycle.staleReasons=[...new Set([...(shot.lifecycle.staleReasons||[]),`${item.name} 定义已更新`])];});
-      await patch({resources:project.resources,shots:project.shots},{quiet});
-      assertProjectRequest(request);
-      if(notify)toast('素材说明已保存，相关分镜需要重新检查');
-      return true;
-    }catch(error){if(error.stale)return false;throw error;}
-  }
-  async function deleteResource(id){
-    const request=projectRequest();
-    const resource=project.resources.find(item=>item.id===id);
-    if(!resource||!await confirmDelete({title:'确认删除素材',message:'素材一旦删除，无法恢复。'}))return;
-    try{
-      assertProjectRequest(request);
-      project.resources=project.resources.filter(item=>item.id!==id);project.shots.forEach(shot=>shot.resourceIds=shot.resourceIds.filter(resourceId=>resourceId!==id));
-      await patch({resources:project.resources,shots:project.shots});
-      assertProjectRequest(request);
-    }catch(error){if(error.stale)return;throw error;}
-  }
-  async function generateResource(id,button){
-    if(!project.resources.find(x=>x.id===id))return;
-    const request=projectRequest();
-    if(!await saveResource(id,{quiet:true,notify:false},request))return;
-    if(!isProjectRequestCurrent(request))return;
-    const resource=project.resources.find(x=>x.id===id);const checked=await promptPrecheck.check({prompts:[buildResourceImagePrompt(resource,{aspectRatio:project.settings.aspectRatio,styled:Boolean(project.style)})],source:'drama',scopeNote:true});if(checked.action==='cancel'||!isProjectRequestCurrent(request))return;const finalPrompt=checked.prompts[0];button=document.querySelector(`[data-generate-resource="${id}"]`)||button;button.disabled=true;button.textContent='生成中…';
-    try{
-      const generation=await api('/api/generations',{method:'POST',body:JSON.stringify({type:'image',prompt:finalPrompt,size:project.settings.aspectRatio,quality:'medium',referenceAssetIds:[],...checked.fields})});
-      assertProjectRequest(request);setCreditBalance(generation.balance);state.tasks=[generation,...state.tasks.filter(x=>x.id!==generation.id)];scheduleTaskPoll();
-      const result=await api(`/api/drama/projects/${project.id}/resources/${id}/versions`,{method:'POST',body:JSON.stringify({taskId:generation.id})});
-      assertProjectRequest(request);project=result.project;state.dramaProject=project;render();toast(`素材图已开始生成，预计消耗 ${generation.creditCost} 积分`);
-    }catch(error){if(error.stale)return;toast(error.message);await loadCredits();button.disabled=false;button.textContent='重新生成';}
-  }
-  async function generateAllResources(){ const targets=project.resources.filter(item=>!item.selectedTaskId); if(!targets.length)return toast('所有素材都已有选中版本'); const button=document.querySelector('#generateAllResources');button.disabled=true;for(const item of targets){const card=document.querySelector(`[data-resource-id="${item.id}"]`);if(card)await generateResource(item.id,card.querySelector('[data-generate-resource]'));}toast('素材已全部开始生成'); }
-  async function selectResourceVersion(resourceId,taskId){ const request=projectRequest(); const result=await api(`/api/drama/projects/${project.id}/resources/${resourceId}/select`,{method:'PATCH',body:JSON.stringify({taskId})});assertProjectRequest(request);project=result.project;state.dramaProject=project;render(); }
-
-  function shotReferences(shot){ return selectedResourceAssetIds(shot).map(id=>asset(id)).filter(Boolean); }
   function shotReadiness(shot){const reasons=[];if(!shot.narrativeFunction)reasons.push('缺少叙事功能');if(!shot.startState||!shot.endState)reasons.push('起止状态未定义');if(project.workflowVersion>=2&&!(shot.sourceBeatIds||[]).length)reasons.push('没有认领剧本节拍');if(project.workflowVersion>=3&&!(shot.motionPlan||[]).length)reasons.push('缺少逐秒运动时间轴');if((shot.resourceIds||[]).some(id=>!project.resources.find(item=>item.id===id)?.selectedTaskId))reasons.push('引用素材未定稿');return [...new Set([...(shot.lifecycle?.staleReasons||[]),...reasons])];}
-  function motionTimelineEditor(shot){if(!(shot.motionPlan||[]).length)return '<div class="motion-timeline-empty">旧版分镜：生成视频时会根据起止状态自动安排动作。</div>';return `<div class="motion-timeline-editor"><h4>逐秒运动时间轴</h4>${shot.motionPlan.map((item,index)=>`<div class="motion-timeline-row" data-motion-index="${index}"><span>${item.startSecond}–${item.endSecond}s</span><input data-motion-field="subjectMotion" value="${esc(item.subjectMotion)}" aria-label="主体动作"><select data-motion-field="amplitude">${['静止','微小','小','中','大'].map(value=>`<option ${value===item.amplitude?'selected':''}>${value}</option>`).join('')}</select><select data-motion-field="speed">${['静止','极慢','慢','中','快'].map(value=>`<option ${value===item.speed?'selected':''}>${value}</option>`).join('')}</select><input data-motion-field="cameraMotion" value="${esc(item.cameraMotion)}" aria-label="摄影机动作"></div>`).join('')}</div>`;}
-  function beatClaimList(shot){
-    const scene=project.scenes.find(item=>item.id===shot.sceneId);
-    if(!scene)return '<div class="beat-claim empty">在「镜头设置」里选择场次后，可在此勾选本镜要拍的剧本节拍。</div>';
-    const beats=scene.beats||[];
-    if(!beats.length)return '<div class="beat-claim empty">这一场还没有节拍，回到第一步「剧本设计」补写。</div>';
-    const claimed=new Set(shot.sourceBeatIds||[]);
-    const seconds=beats.filter(beat=>claimed.has(beat.id)).reduce((sum,beat)=>sum+(Number(beat.estimatedSeconds)||beatSeconds(beat)),0);
-    return `<div class="beat-claim"><header><b>本镜认领的剧本节拍</b><span data-beat-total class="${seconds>shot.duration?'over':''}">${Math.round(seconds*10)/10} / ${shot.duration} 秒</span></header><div>${beats.map(beat=>`<label><input type="checkbox" data-shot-beat="${beat.id}" ${claimed.has(beat.id)?'checked':''}><span><i>${beat.kind==='dialogue'?'台词':'动作'}</i>${esc(beat.kind==='dialogue'?`${beat.speaker||'角色'}：${beat.text}`:beat.text)}</span></label>`).join('')}</div></div>`;
-  }
-  function paintBeatClaim(id){ const card=document.querySelector(`[data-shot-id="${id}"]`); const shot=project.shots.find(item=>item.id===id); const host=card?.querySelector('[data-beat-claim]'); if(host&&shot)host.innerHTML=beatClaimList(shot); }
-  function refreshBeatTotal(id){ const card=document.querySelector(`[data-shot-id="${id}"]`); const shot=project.shots.find(item=>item.id===id); const node=card?.querySelector('[data-beat-total]'); if(!node||!shot)return; const scene=project.scenes.find(item=>item.id===shot.sceneId); const claimed=new Set(shot.sourceBeatIds||[]); const seconds=(scene?.beats||[]).filter(beat=>claimed.has(beat.id)).reduce((sum,beat)=>sum+(Number(beat.estimatedSeconds)||beatSeconds(beat)),0); node.textContent=`${Math.round(seconds*10)/10} / ${shot.duration} 秒`; node.classList.toggle('over',seconds>shot.duration); }
-  function refreshCompiledShotPrompt(id){ const card=document.querySelector(`[data-shot-id="${id}"]`); const shot=project.shots.find(item=>item.id===id); const output=card?.querySelector('[data-compiled-shot-prompt]'); if(output&&shot)output.value=shotVideoPrompt(shot); }
-  function assetPickerItems(shot){ const query=assetPickerQuery.trim().toLowerCase(); const images=sortFilesByRecency(state.files.filter(file=>file.localStatus!=='missing'&&file.kind==='image'&&(!query||String(file.name).toLowerCase().includes(query)))); const chosen=new Set(shot.referenceAssetIds||[]); return images.length?images.map(file=>`<button type="button" class="${chosen.has(file.id)?'chosen':''}" data-add-asset="${file.id}" data-shot-id="${shot.id}"><img src="${file.url}" alt="${esc(file.name)}" loading="lazy"><span>${esc(file.name)}</span></button>`).join(''):`<p>${query?'没有匹配的图片':'素材库还没有图片'}</p>`; }
-  function assetPicker(shot){ return `<div class="shot-asset-picker"><header><b>素材库图片</b><input data-asset-search type="search" placeholder="搜索文件名" value="${esc(assetPickerQuery)}"><button data-close-asset-picker type="button" aria-label="关闭">×</button></header><div class="shot-asset-picker-grid">${assetPickerItems(shot)}</div></div>`; }
-  function paintAssetPicker(shotId,focus=false){
-    const card=document.querySelector(`[data-shot-id="${shotId}"]`); if(!card)return;
-    card.querySelector('.shot-asset-picker')?.remove();
-    if(assetPickerShotId!==shotId)return;
-    const shot=project.shots.find(item=>item.id===shotId); const anchor=card.querySelector('.shot-reference-grid'); if(!shot||!anchor)return;
-    anchor.insertAdjacentHTML('afterend',assetPicker(shot));
-    const bind=()=>card.querySelectorAll('[data-add-asset]').forEach(button=>button.onclick=()=>toggleAssetOnShot(shotId,button.dataset.addAsset));
-    const search=card.querySelector('[data-asset-search]');
-    search?.addEventListener('input',()=>{assetPickerQuery=search.value;const grid=card.querySelector('.shot-asset-picker-grid');if(grid)grid.innerHTML=assetPickerItems(project.shots.find(item=>item.id===shotId));bind();});
-    card.querySelector('[data-close-asset-picker]')?.addEventListener('click',()=>{assetPickerShotId='';paintAssetPicker(shotId);});
-    bind(); if(focus)search?.focus();
-  }
-  function readShotCard(id){ const card=document.querySelector(`[data-shot-id="${id}"]`);const shot=project.shots.find(x=>x.id===id);if(!card||!shot)return;card.querySelectorAll('[data-shot-field]').forEach(field=>shot[field.dataset.shotField]=field.dataset.shotField==='duration'?Number(field.value):field.value);card.querySelectorAll('[data-motion-index]').forEach(row=>row.querySelectorAll('[data-motion-field]').forEach(field=>shot.motionPlan[Number(row.dataset.motionIndex)][field.dataset.motionField]=field.value));shot.sceneNumber=Math.max(1,project.scenes.findIndex(scene=>scene.id===shot.sceneId)+1);shot.resourceIds=[...card.querySelectorAll('[data-shot-resource]:checked')].map(input=>input.dataset.shotResource);if(card.querySelector('[data-shot-beat]'))shot.sourceBeatIds=[...card.querySelectorAll('[data-shot-beat]:checked')].map(input=>input.dataset.shotBeat);return shot; }
-  function collectShot(id){ const shot=readShotCard(id); if(shot)shot.lifecycle={...shot.lifecycle,status:'reviewed',revision:(shot.lifecycle?.revision||1)+1,staleReasons:[]}; return shot; }
-  async function saveShot(id){
-    const request=projectRequest();
-    try{
-      assertProjectRequest(request);
-      collectShot(id);
-      await patch({shots:project.shots});
-      assertProjectRequest(request);
-      toast('分镜已保存');
-    }catch(error){
-      if(error.stale)return;
-      throw error;
-    }
-  }
-  async function saveAllShots(quiet=false,request=projectRequest()){
-    try{
-      assertProjectRequest(request);
-      project.shots.forEach(shot=>collectShot(shot.id));
-      await patch({shots:project.shots},{quiet:true});
-      assertProjectRequest(request);
-      if(!quiet){render(true);toast('全部分镜已保存');}
-      return true;
-    }catch(error){
-      if(error.stale)return false;
-      throw error;
-    }
-  }
-  async function addShot(){const id=crypto.randomUUID();const last=project.shots[project.shots.length-1];project.shots.push({id,shotNumber:project.shots.length+1,sceneNumber:1,sceneId:last?.sceneId||project.scenes[0]?.id||'',title:`分镜 ${project.shots.length+1}`,sourceBeatIds:[],script:'',prompt:'',visualDirection:'',narrativeFunction:'',shotSize:'中景',cameraMovement:'固定',framing:'',startStateId:'',startState:last?.endState||'',action:'',endStateId:'',endState:'',continuityNotes:'',sound:'',negativePrompt:'禁止人物变脸、服装变化、道具消失、空间轴线跳变',duration:project.settings.shotDuration,aspectRatio:project.settings.aspectRatio,resourceIds:last?[...(last.resourceIds||[])]:[],referenceAssetIds:[],generation:{type:'TEXT',firstFrameAssetId:'',lastFrameAssetId:'',referenceAssetIds:[],quality:'720p'},lifecycle:{status:'draft',revision:1,staleReasons:[]},videoVersions:[],selectedVideoTaskId:'',tailFrameAssetId:''});await patch({shots:project.shots});const card=document.querySelector(`[data-shot-id="${id}"]`);card?.scrollIntoView({block:'center'});card?.querySelector('[data-shot-field="title"]')?.focus();}
   async function deleteShot(id){
     const request=projectRequest();
     const shot=project.shots.find(item=>item.id===id);
@@ -3172,20 +2857,8 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
       toast('分镜及关联内容已删除');
     }catch(error){if(error.stale)return;toast(error.message);}
   }
-  async function toggleAssetOnShot(shotId,assetId){const request=projectRequest();try{assertProjectRequest(request);const shot=project.shots.find(x=>x.id===shotId);if(!shot)return;if(shot.referenceAssetIds.includes(assetId))shot.referenceAssetIds=shot.referenceAssetIds.filter(id=>id!==assetId);else shot.referenceAssetIds.push(assetId);await patch({shots:project.shots});assertProjectRequest(request);}catch(error){if(error.stale)return;throw error;}}
-  async function removeAssetFromShot(shotId,assetId){const request=projectRequest();try{assertProjectRequest(request);const shot=project.shots.find(x=>x.id===shotId);if(!shot)return;shot.referenceAssetIds=shot.referenceAssetIds.filter(id=>id!==assetId);for(const resource of project.resources){if(taskAsset(resource.selectedTaskId)?.id===assetId)shot.resourceIds=shot.resourceIds.filter(id=>id!==resource.id);}await patch({shots:project.shots});assertProjectRequest(request);}catch(error){if(error.stale)return;throw error;}}
 
-  function videoVersion(shot,id){const generation=task(id);const file=taskAsset(id);const selected=shot.selectedVideoTaskId===id;const syncing=taskSyncing(id);const ready=taskLocallyReady(id);const versionState=videoPreviewVersionState(generation,{ready,syncing});const pending=versionState==='pending'||versionState==='syncing';const missing=versionState==='missing';const status=generation?.status==='failed'?generationFailureMarkup(generation):pending?'生成中…':missing?'暂不可用':generation?({queued:'生成中…',running:'生成中…'}[generation.status]||generation.status):'记录缺失';return `<div class="video-version-wrap ${pending?'is-pending':''}"><button class="video-version ${selected?'selected':''}" data-select-video="${id}" data-shot-id="${shot.id}" ${ready?'':'disabled'}>${ready?workbenchVideoMarkup(file):`<span>${status}</span>`}<i>${selected&&ready?'✓ 当前版本':ready?'选择此版':pending?'生成中…':missing?'暂不可用':'等待完成'}</i></button>${pending?'':`<button type="button" class="video-version-delete" data-wb-delete-preview-video="${esc(id)}" data-wb-delete-preview-shot="${esc(shot.id)}" aria-label="删除${esc(shot.title)}视频版本" title="删除视频版本">×</button>`}</div>`;}
-  function videoRoute(shot){
-    const routing=state.config?.videoCapabilities?.routing||[];
-    const firstLast=shot.generation.type==='FIRST&LAST'&&shot.duration===8;
-    const route=routing.find(item=>firstLast
-      ? item.mode==='FIRST&LAST'&&item.duration===shot.duration
-      : item.mode==='TEXT|REFERENCE'&&(item.duration===shot.duration||item.durations?.includes(shot.duration)));
-    return {engine:route?.label||(firstLast?'Veo 3.1 Fast':'Grok 1.5'),note:firstLast?'首尾帧连续性':'标准视频生成'};
-  }
   function shotVideoPrompt(shot){const scene=project.scenes.find(item=>item.id===shot.sceneId);const resources=(shot.resourceIds||[]).map(id=>project.resources.find(item=>item.id===id)).filter(Boolean);return buildShotVideoPrompt({project,shot,scene,resources});}
-  function compiledShotVideoPrompt(shot){return shotVideoPrompt({...shot,promptOverride:''});}
   function videoRequestShot(shot,referenceAssetIds){if(!referenceAssetIds?.length)return shot;const references=referenceAssetIds.map(id=>asset(id)).filter(Boolean);return {...shot,assetMentions:orderedShotReferenceMentions(shot,references),generation:{...shot.generation,type:shot.generation.type==='TEXT'?'REFERENCE':shot.generation.type}};}
   function shotReferenceIds(shot){return [...new Set([...professionalAssetIds(shot),...(shot.referenceAssetIds||[]),...(shot.generation?.referenceAssetIds||[]),...(shot.assetMentions||[]).map(item=>item.id)])].filter(Boolean);}
   function availableShotReferenceIds(shot){return shotReferenceIds(shot).filter(id=>asset(id));}
@@ -3226,32 +2899,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     if(parameters&&(resetDuration||modelId!==current))shot.duration=defaultVideoDuration(modelId,parameters.durations);
     return {models,parameters,modelId};
   }
-  function videoReferencePicker(shot){const selected=new Set(shot.generation.referenceAssetIds||[]);const images=imageAssets().filter(file=>!selected.has(file.id));return `<div class="video-reference-picker"><header><b>添加参考图片</b><button type="button" data-close-video-assets="${shot.id}" aria-label="关闭素材选择">×</button></header>${images.length?`<div>${images.map(file=>`<button type="button" data-add-video-asset="${file.id}" data-shot-id="${shot.id}"><img src="${file.url}" alt="${esc(file.name)}"><span>${esc(file.name)}</span></button>`).join('')}</div>`:'<p>没有其他可添加的图片</p>'}</div>`;}
-  function enhanceVideoReferenceEditor(card,shot){if(shot.generation.type!=='REFERENCE')return;const strip=card.querySelector('.video-ref-strip');if(!strip)return;const ids=shotGenerationAssetIds(shot);const refs=ids.map(id=>asset(id)).filter(Boolean);strip.classList.add('editable');strip.dataset.videoReferenceList=shot.id;strip.innerHTML=`${refs.map((file,index)=>`<figure draggable="true" tabindex="0" data-video-reference-id="${file.id}"><img src="${file.url}" alt="${esc(file.name)}"><figcaption>参考 ${index+1}</figcaption><button type="button" data-remove-video-asset="${file.id}" data-shot-id="${shot.id}" aria-label="删除参考 ${index+1}">×</button><i aria-hidden="true">⋮⋮</i></figure>`).join('')}${refs.length<professionalMaxImages(shot)?`<button type="button" class="add-video-reference" data-pick-video-assets="${shot.id}">＋<span>添加</span></button>`:''}`;if(videoAssetPickerShotId===shot.id)strip.insertAdjacentHTML('afterend',videoReferencePicker(shot));}
-  async function updateVideoReferenceIds(shotId,ids){const shot=project.shots.find(item=>item.id===shotId);if(!shot)return;shot.generation.referenceAssetIds=[...new Set(ids)].filter(id=>asset(id)?.kind==='image').slice(0,professionalMaxImages(shot));await patch({shots:project.shots});}
-  async function addVideoReference(shotId,assetId){const shot=project.shots.find(item=>item.id===shotId);if(!shot||shot.generation.referenceAssetIds.includes(assetId))return;const maxImages=professionalMaxImages(shot);if(shot.generation.referenceAssetIds.length>=maxImages)return toast(`参考图片最多使用 ${maxImages} 张图片`);shot.generation.referenceAssetIds.push(assetId);await patch({shots:project.shots});}
-  async function removeVideoReference(shotId,assetId){const shot=project.shots.find(item=>item.id===shotId);if(!shot)return;shot.generation.referenceAssetIds=shot.generation.referenceAssetIds.filter(id=>id!==assetId);await patch({shots:project.shots});}
-  function bindVideoReferenceEditors(){document.querySelectorAll('[data-video-shot]').forEach(card=>enhanceVideoReferenceEditor(card,project.shots.find(item=>item.id===card.dataset.videoShot)));document.querySelectorAll('[data-pick-video-assets]').forEach(button=>button.onclick=()=>{videoAssetPickerShotId=videoAssetPickerShotId===button.dataset.pickVideoAssets?'':button.dataset.pickVideoAssets;render();});document.querySelectorAll('[data-close-video-assets]').forEach(button=>button.onclick=()=>{videoAssetPickerShotId='';render();});document.querySelectorAll('[data-add-video-asset]').forEach(button=>button.onclick=()=>addVideoReference(button.dataset.shotId,button.dataset.addVideoAsset));document.querySelectorAll('[data-remove-video-asset]').forEach(button=>button.onclick=()=>removeVideoReference(button.dataset.shotId,button.dataset.removeVideoAsset));document.querySelectorAll('[data-video-reference-list]').forEach(list=>{let dragged=null;list.querySelectorAll('[data-video-reference-id]').forEach(item=>{item.ondragstart=event=>{dragged=item;item.classList.add('dragging');event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',item.dataset.videoReferenceId);};item.ondragend=()=>{item.classList.remove('dragging');dragged=null;};item.ondragover=event=>{event.preventDefault();if(!dragged||dragged===item)return;const before=event.clientX<item.getBoundingClientRect().left+item.offsetWidth/2;list.insertBefore(dragged,before?item:item.nextSibling);};item.ondrop=event=>{event.preventDefault();updateVideoReferenceIds(list.dataset.videoReferenceList,[...list.querySelectorAll('[data-video-reference-id]')].map(node=>node.dataset.videoReferenceId));};item.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const ordered=[...list.querySelectorAll('[data-video-reference-id]')];const index=ordered.indexOf(item);const next=event.key==='ArrowLeft'?index-1:index+1;if(next<0||next>=ordered.length)return;const ids=ordered.map(node=>node.dataset.videoReferenceId);[ids[index],ids[next]]=[ids[next],ids[index]];updateVideoReferenceIds(list.dataset.videoReferenceList,ids);};});});}
-  async function setGenerationMode(id,mode){const request=projectRequest();try{assertProjectRequest(request);const shot=project.shots.find(x=>x.id===id);if(!shot)return;shot.generation.type=mode;videoAssetPickerShotId='';if(mode==='FIRST&LAST')shot.duration=8;if(mode==='FIRST&LAST'&&!shot.generation.firstFrameAssetId)shot.generation.firstFrameAssetId=selectedResourceAssetIds(shot)[0]||'';if(mode==='REFERENCE'&&!shot.generation.referenceAssetIds.length)shot.generation.referenceAssetIds=selectedResourceAssetIds(shot).slice(0,professionalMaxImages(shot));await patch({shots:project.shots});assertProjectRequest(request);}catch(error){if(error.stale)return;throw error;}}
-  async function saveGenerationConfig(id){const request=projectRequest();try{assertProjectRequest(request);const card=document.querySelector(`[data-video-shot="${id}"]`);const shot=project.shots.find(x=>x.id===id);if(!card||!shot)return null;card.querySelectorAll('[data-generation-field]').forEach(field=>shot.generation[field.dataset.generationField]=field.value);card.querySelectorAll('[data-video-field]').forEach(field=>shot[field.dataset.videoField]=field.dataset.videoField==='duration'?Number(field.value):field.value);const promptEditor=card.querySelector('[data-prompt-override]');if(promptEditor){const value=Array.from(promptEditor.value.trim()).slice(0,videoPromptMaxLength(shot.generation.modelId)).join('');shot.promptOverride=value&&value!==promptEditor.dataset.systemPrompt?value:'';}ensureProfessionalVideoSettings(shot);const updated=await patch({shots:project.shots});assertProjectRequest(request);toast('本镜设置已保存');return updated?.shots?.find(item=>item.id===id)||null;}catch(error){if(error.stale)return null;throw error;}}
-  async function generateShotVideo(id,button){let shot=project.shots.find(x=>x.id===id);if(!shot)return;const request=projectRequest();shot=await saveGenerationConfig(id)||project.shots.find(x=>x.id===id);if(!shot||!isProjectRequestCurrent(request))return;ensureProfessionalVideoSettings(shot);if(!shot.generation.modelId)return toast('当前没有可用的视频模型，请稍后再试。');const warning=professionalProductionWarning(shot);if(warning)return toast(warning);const referenceAssetIds=shotGenerationAssetIds(shot);const requestShot=videoRequestShot(shot,referenceAssetIds);const checked=await promptPrecheck.check({prompts:[shotVideoPrompt(requestShot)],modelId:shot.generation.modelId,source:'drama',scopeNote:true});if(checked.action==='cancel'||!isProjectRequestCurrent(request))return;const finalPrompt=checked.prompts[0];button=document.querySelector(`[data-generate-shot-video="${id}"]`)||button;button.disabled=true;button.textContent='生成中…';try{const cloudRefs=await ensureCloudReferenceIds(referenceAssetIds);assertProjectRequest(request);const generation=await api('/api/generations',{method:'POST',body:JSON.stringify({...checked.fields,type:'video',prompt:finalPrompt,dramaProjectId:project.id,dramaShotId:id,modelId:shot.generation.modelId,aspectRatio:shot.aspectRatio,duration:shot.duration,quality:shot.generation.quality,generationType:requestShot.generation.type,referenceAssetIds:cloudRefs})});assertProjectRequest(request);setCreditBalance(generation.balance);state.tasks=[generation,...state.tasks.filter(x=>x.id!==generation.id)];const result=await api(`/api/drama/projects/${project.id}/shots/${id}/videos`,{method:'POST',body:JSON.stringify({taskId:generation.id})});assertProjectRequest(request);project=result.project;state.dramaProject=project;render();toast(`分镜视频已开始生成，预计消耗 ${generation.creditCost} 积分`);}catch(error){if(error.stale)return;toast(error.message);button.disabled=false;button.textContent='重新生成';}}
-  async function generateAllVideos(){
-    const request=projectRequest();
-    const pending=project.shots.filter(shot=>task(shot.selectedVideoTaskId)?.status!=='completed');
-    const targets=pending.filter(shot=>{ensureProfessionalVideoSettings(shot);return !professionalProductionWarning(shot)&&shotGenerationReady(shot);});
-    if(!pending.length)return toast('所有分镜都已完成');
-    if(!targets.length)return toast('请先完成镜头的生成方式配置');
-    for(const shot of targets){
-      if(!isProjectRequestCurrent(request))return;
-      const button=document.querySelector(`[data-generate-shot-video="${shot.id}"]`);
-      if(button)await generateShotVideo(shot.id,button);
-    }
-    if(!isProjectRequestCurrent(request))return;
-    toast(targets.length===pending.length?'未完成镜头已全部开始生成':`已开始生成 ${targets.length} 个镜头，其余镜头需要补充参考图片`);
-  }
-  async function selectVideo(shotId,taskId){const request=projectRequest();try{assertProjectRequest(request);const shot=project.shots.find(x=>x.id===shotId);if(!shot||!taskLocallyReady(taskId))return taskSyncing(taskId)?toast('视频还在保存，请稍后选择'):undefined;shot.selectedVideoTaskId=taskId;await patch({shots:project.shots});assertProjectRequest(request);}catch(error){if(error.stale)return;throw error;}}
-  async function extractTail(shotId,button){button.disabled=true;button.textContent='正在提取…';const request=projectRequest();try{const shot=project.shots.find(item=>item.id===shotId);if(!shot)throw new Error('分镜不存在');const result=await extractDramaTailLocally(shot);assertProjectRequest(request);shot.tailFrameAssetId=result.id;const index=project.shots.findIndex(x=>x.id===shotId);if(index>=0&&index<project.shots.length-1){const next=project.shots[index+1];next.generation.type='FIRST&LAST';next.generation.firstFrameAssetId=result.id;next.duration=8;next.lifecycle.staleReasons=[...new Set([...(next.lifecycle.staleReasons||[]),'已接入上一镜尾帧，请确认结束状态'])];await patch({shots:project.shots},{quiet:true});assertProjectRequest(request);}render();toast(index<project.shots.length-1?'尾帧已保存，并设为下一镜首帧':'尾帧已保存到素材库');}catch(error){if(error.stale)return;toast(error.message);button.disabled=false;}}
-  async function assemble(){const button=document.querySelector('#assembleProject');button.disabled=true;button.textContent='正在拼接成片…';try{await assembleDramaLocally();render();toast('完整成片已生成并保存在素材库');}catch(error){if(error.stale)return;toast(error.message);button.disabled=false;button.textContent='重新一键成片';}}
 
   document.querySelector('#dramaTopBack').onclick=closeProject;
   function leaveProjectTitleEdit({focusDisplay=false}={}){
@@ -3336,9 +2983,6 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     viewStep=null;
     busy=false;
     busyAccount=null;
-    scriptDraft=null;
-    assetPickerShotId='';
-    videoAssetPickerShotId='';
     professionalAssetGeneration=null;
     professionalPendingImageGenerations=[];
     professionalRecentAssetIds=[];

@@ -319,10 +319,6 @@ export function completeLocalDeliveryTask(assetId) {
   return db().prepare('DELETE FROM delivery_tasks WHERE asset_id = :assetId').run({ assetId: String(assetId || '') }).changes > 0;
 }
 
-export function removeLocalDeliveryTask(assetId) {
-  return completeLocalDeliveryTask(assetId);
-}
-
 export function countLocalAssets() {
   return Number(db().prepare('SELECT COUNT(*) AS count FROM assets').get().count);
 }

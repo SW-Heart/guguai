@@ -347,8 +347,6 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(legacyUsage.cacheCreationTokens, null);
   assert.equal(legacyUsage.uncachedInputTokens, 100);
 
-  const invite = await admin.call('/api/admin/invite-codes', { method: 'POST', headers: { Origin: base, 'X-CSRF-Token': csrf }, body: { code: 'HTTP-TEST-01', maxUses: 1, signupBonus: '4.5' } });
-  assert.equal(invite.response.status, 201);
   const userResponse = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'http_user', password: 'user-password-123', inviteCode: 'ignored' }) });
   const userData = await userResponse.json();
   assert.equal(userResponse.status, 201);

@@ -25,34 +25,8 @@ function normalizeVisualDetail(value, aspectRatio) {
   return result;
 }
 
-function resourceLine(resource) {
-  const bible = resource?.bible || {};
-  return [
-    `${typeName(resource?.type)}「${clean(resource?.name)}」`,
-    clean(resource?.description),
-    clean(bible.identity),
-    clean(bible.appearance),
-    clean(bible.costume),
-    clean(bible.stateNotes),
-  ].filter(Boolean).join('；');
-}
 
-function productionResourceLine(resource, mode) {
-  const bible = resource?.bible || {};
-  const identity = clean(bible.identity || resource?.description);
-  const visible = [clean(bible.appearance), clean(bible.costume)].filter(Boolean).join('；');
-  const state = clean(bible.stateNotes);
-  if (mode === 'FIRST&LAST') return `${typeName(resource?.type)}「${clean(resource?.name)}」：身份与状态保持一致${state ? `；${state}` : ''}`;
-  return [`${typeName(resource?.type)}「${clean(resource?.name)}」`, identity, visible, state].filter(Boolean).join('；');
-}
 
-function sourceBeatLines(scene, shot) {
-  const wanted = new Set(Array.isArray(shot?.sourceBeatIds) ? shot.sourceBeatIds : []);
-  return (scene?.beats || []).filter(beat => wanted.has(beat.id)).map(beat => {
-    if (beat.kind === 'dialogue') return `[${beat.id}] ${clean(beat.speaker) || '角色'}${beat.delivery ? `（${clean(beat.delivery)}）` : ''}：「${clean(beat.text)}」`;
-    return `[${beat.id}] 动作：${clean(beat.text)}`;
-  });
-}
 
 function safeVisualDirection(shot, workflowVersion) {
   if (Number(workflowVersion) < 2) return '';
@@ -60,11 +34,6 @@ function safeVisualDirection(shot, workflowVersion) {
   return source.split(/[。；;\n]+/).map(clean).filter(part => part && !/(?:切到|切回|再切|转场|画面切|镜头切|cut\s+to|montage)/i.test(part)).join('；');
 }
 
-function scopedSceneDetail(value, project, resources) {
-  const selected = new Set(resources.map(resource => clean(resource?.name)).filter(Boolean));
-  const excludedNames = (project?.resources || []).map(resource => clean(resource?.name)).filter(name => name && !selected.has(name));
-  return clean(value).split(/[；;\n]+/).map(clean).filter(part => part && !excludedNames.some(name => part.includes(name))).join('；');
-}
 
 const second = value => Number(value).toFixed(Number(value) % 1 ? 1 : 0);
 

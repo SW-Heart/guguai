@@ -26,13 +26,10 @@ export function createDramaRouteHandler({
   isLlmConfigured,
   llmConfig,
   runSmartDirector,
-  planDirectorActions,
   removeGenerationOutput,
   activeGenerations,
   now,
   charLength,
-  analyzeScript,
-  createStoryboard,
   optimizeShotPrompt,
   getVideoModels = () => [],
   findAsset,
@@ -192,18 +189,6 @@ export function createDramaRouteHandler({
       sendJson(res, 200, { deleted:true, id:dramaProjectMatch[1] });
       return true;
     }
-    const agentMatch = url.pathname.match(/^\/api\/drama\/projects\/([\w-]+)\/agent-plan$/);
-    if (agentMatch && req.method === 'POST') {
-      const user = await requireUser(req, res); if (!user) return true;
-      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
-      if (!isLlmConfigured(llmConfig)) { sendJson(res,503,{error:'导演服务尚未配置'}); return true; }
-      const project = await loadDramaProject(user.id,agentMatch[1],scope);
-      if (!project) { sendJson(res,404,{error:'短剧项目不存在'}); return true; }
-      const input = await bodyJson(req);
-      if (!String(input.message||'').trim()) { sendJson(res,400,{error:'请输入创作目标'}); return true; }
-      sendJson(res,200,await planDirectorActions({userId:user.id,project,message:String(input.message).slice(0,10000)}));
-      return true;
-    }
     const directorMatch = url.pathname.match(/^\/api\/drama\/projects\/([\w-]+)\/direct$/);
     if (directorMatch && req.method === 'POST') {
       const user = await requireUser(req, res);
@@ -304,47 +289,6 @@ export function createDramaRouteHandler({
       }
       const latest = await loadDramaProject(user.id, project.id, scope);
       sendJson(res, 200, { project:publicDramaProject(latest || project), deletedTaskIds:tasks.map(task => task.id), deletedAssetIds });
-      return true;
-    }
-    if (url.pathname === '/api/drama/analyze-script' && req.method === 'POST') {
-      const user = await requireUser(req, res); if (!user) return true;
-      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
-      if (!isLlmConfigured(llmConfig)) { sendJson(res, 503, { error:'LLM 服务尚未配置' }); return true; }
-      const input = await bodyJson(req);
-      const script = String(input.script || '').trim();
-      if (!script) { sendJson(res, 400, { error:'请输入剧本内容' }); return true; }
-      if (charLength(script) > 80_000) { sendJson(res, 400, { error:'单次剧本分析不能超过 80,000 个字符' }); return true; }
-      sendJson(res, 200, await analyzeScript({ userId:user.id, script, scope, saveProject:saveDramaProject }));
-      return true;
-    }
-    const storyboardMatch = url.pathname.match(/^\/api\/drama\/projects\/([\w-]+)\/storyboard$/);
-    if (storyboardMatch && req.method === 'POST') {
-      const user = await requireUser(req, res); if (!user) return true;
-      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
-      if (!isLlmConfigured(llmConfig)) { sendJson(res, 503, { error:'导演服务尚未配置' }); return true; }
-      const project = findDramaProject(user.id, storyboardMatch[1], scope);
-      if (!project) { sendJson(res, 404, { error:'短剧项目不存在' }); return true; }
-      sendJson(res, 200, await createStoryboard({ userId:user.id, project, saveProject:saveDramaProject }));
-      return true;
-    }
-    const shotBindingMatch = url.pathname.match(/^\/api\/drama\/projects\/([\w-]+)\/shots\/([\w-]+)$/);
-    if (shotBindingMatch && req.method === 'PATCH') {
-      const user = await requireUser(req, res); if (!user) return true;
-      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
-      const project = findDramaProject(user.id, shotBindingMatch[1], scope);
-      if (!project?.storyboard?.shots) { sendJson(res, 404, { error:'短剧项目或分镜不存在' }); return true; }
-      const shot = project.storyboard.shots.find(item => item.id === shotBindingMatch[2]);
-      if (!shot) { sendJson(res, 404, { error:'镜头不存在' }); return true; }
-      const input = await bodyJson(req);
-      const field = input.kind === 'video' ? 'videoTaskId' : input.kind === 'keyframe' ? 'keyframeTaskId' : '';
-      if (!field) { sendJson(res, 400, { error:'只支持绑定关键帧或视频任务' }); return true; }
-      const taskId = safeId(input.taskId);
-      const task = findGeneration(user.id, taskId, scope);
-      const expectedType = field === 'keyframeTaskId' ? 'image' : 'video';
-      if (!task || task.type !== expectedType) { sendJson(res, 400, { error:'生成任务不存在或类型不匹配' }); return true; }
-      shot[field] = taskId;
-      await saveDramaProject(user.id, project);
-      sendJson(res, 200, { project:publicDramaProject(project) });
       return true;
     }
     return false;

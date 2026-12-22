@@ -62,7 +62,7 @@ test('short-drama workbench model changes replace compatible old durations with 
       professionalModelIsAvailable: () => true,
       invalidateProfessionalShot() {}, queueProfessionalSave() {}, toast: message => assert.fail(message),
     });
-    vm.runInContext(extract(source, '  function ensureProfessionalVideoSettings(', '  function videoReferencePicker('), context);
+    vm.runInContext(extract(source, '  function ensureProfessionalVideoSettings(', '\n  document.querySelector(\'#dramaTopBack\')'), context);
     vm.runInContext(extract(source, '  const updateWorkbenchShot=', '  function bindWorkbenchShotSettings('), context);
     for (const [modelId, duration] of [...defaults, ...defaults.slice().reverse().slice(1)]) {
       shot.duration = 5;
@@ -105,12 +105,12 @@ test('defaults respect quality-specific duration limits and fixed-duration model
 
 test('video defaults refresh every versioned entry and shared import', () => {
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=694']],
-    ['app.js', ['./features/generation/video-defaults.js?v=12', './drama-studio.js?v=355', './features/agent/workspace.js?v=220']],
-    ['drama-studio.js', ['./features/generation/video-defaults.js?v=12', './features/drama/director-workspace.js?v=244']],
+    ['index.html', ['/app.js?v=695']],
+    ['app.js', ['./features/generation/video-defaults.js?v=12', './drama-studio.js?v=356', './features/agent/workspace.js?v=221']],
+    ['drama-studio.js', ['./features/generation/video-defaults.js?v=12', './features/drama/director-workspace.js?v=245']],
     ['features/drama/canvas-generation.js', ['../generation/video-defaults.js?v=12']],
-    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=44', '../agent/model-preference-picker.js?v=44']],
-    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=44']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=244', './model-preference-picker.js?v=44']],
+    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=45', '../agent/model-preference-picker.js?v=45']],
+    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=45']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=245', './model-preference-picker.js?v=45']],
   ]) for (const url of urls) assert.ok(read(file).includes(url), `${file}: ${url}`);
 });

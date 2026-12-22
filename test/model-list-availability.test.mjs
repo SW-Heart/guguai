@@ -74,15 +74,6 @@ test('video menus preserve backend ordering across catalog refreshes without mut
   assert.deepEqual(catalog, snapshot);
 });
 
-test('storyboard menu does not reinsert an unavailable saved model', () => {
-  const context = vm.createContext({ esc:String, professionalSelectIcon:() => '' });
-  vm.runInContext(extract(drama, 'const professionalModelIsAvailable=', 'function professionalModelIcon('), context);
-  vm.runInContext(extract(drama, 'function professionalSelectMarkup(', 'function closeProfessionalVideoSelects('), context);
-  const markup = context.professionalSelectMarkup('modelId', 'model', models.map(model => ({ ...model, value:model.id })), 'veo');
-  assert.match(markup, /data-value="veo-31"/);
-  assert.doesNotMatch(markup, /即将上线|data-value="(?:veo|soon-enabled|disabled)"/);
-});
-
 test('canvas catalogs and restored selections contain only available models', () => {
   assert.deepEqual(canvasGenerationModels('image', {}), []);
   assert.deepEqual(canvasGenerationModels('video', {}), []);
@@ -97,12 +88,12 @@ test('canvas catalogs and restored selections contain only available models', ()
 
 test('model list changes have refreshed cache keys through every importing entry', () => {
   const entries = [
-    ['index.html', ['/app.js?v=694']],
-    ['app.js', ['./drama-studio.js?v=355', './features/agent/workspace.js?v=220']],
-    ['drama-studio.js', ['./features/drama/director-workspace.js?v=244']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=244', './model-preference-picker.js?v=44']],
-    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=44', '../agent/model-preference-picker.js?v=44']],
-    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=44']],
+    ['index.html', ['/app.js?v=695']],
+    ['app.js', ['./drama-studio.js?v=356', './features/agent/workspace.js?v=221']],
+    ['drama-studio.js', ['./features/drama/director-workspace.js?v=245']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=245', './model-preference-picker.js?v=45']],
+    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=45', '../agent/model-preference-picker.js?v=45']],
+    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=45']],
   ];
   for (const [file, urls] of entries) {
     const source = read(file);

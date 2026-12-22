@@ -23,7 +23,7 @@ test('generation paints its pending preview before the save resolves and never r
   let release;const save=new Promise(resolve=>release=resolve);let renders=0;let submissions=0;
   const shot={id:'s',script:'内容',duration:15,generation:{modelId:'seedance-2.0',count:1}};
   const context={projectBaseSnapshot:null,promptPrecheck:{check:async({prompts})=>({action:'submit',prompts,fields:{}})},project:{id:'p',shots:[shot]},currentProfessionalShot:()=>shot,professionalGenerationPending:new Map(),professionalGenerationChecking:new Set(),refreshProfessionalPrices:()=>Promise.resolve(),projectRequest:()=>({}),ensureProfessionalVideoSettings(){},professionalProductionWarning:()=>'',shotGenerationReady:()=>true,render:()=>renders++,flushSave:()=>save,isProjectRequestCurrent:()=>true,cloneProjectValue:structuredClone,shotGenerationAssetIds:()=>[],videoRequestShot:s=>s,shotVideoPrompt:s=>s.script,ensureCloudReferenceIds:async()=>[],api:async url=>{assert.equal(url,'/api/generations');submissions++;return {id:'task'};},state:{tasks:[]},setCreditBalance(){},scheduleTaskPoll(){},loadTasks:async()=>{},loadCredits:async()=>{},toast(){}};
-  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('  async function generateProfessionalVideo(){'),source.indexOf('  async function selectProfessionalVideo(')),context);
+  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('  async function generateProfessionalVideo(){'),source.indexOf('  function professionalAssemblyItems(')),context);
   const pending=context.generateProfessionalVideo();
   assert.equal(renders,1);assert.equal(context.professionalGenerationPending.has('s'),true);
   await context.generateProfessionalVideo();assert.equal(submissions,0);

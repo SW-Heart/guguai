@@ -43,7 +43,7 @@ test('initialization cannot save a provisional canvas and session navigation pre
   const writes=[];
   const context={agentReady:false,switchingConversation:false,bridge:{agentMode:true,patch:async value=>{writes.push(value);return value;}},workspace:()=>({canvasNodes:[{id:'saved-image'}]})};
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('  const save=async'),source.indexOf('  const message='))+'\nglobalThis.save=save;',context);
+  vm.runInContext(source.slice(source.indexOf('  const save=async'),source.indexOf('  const hiddenIds='))+'\nglobalThis.save=save;',context);
   await context.save();assert.equal(writes.length,0);
   context.agentReady=true;context.switchingConversation=true;
   await context.save();assert.equal(writes.length,1);

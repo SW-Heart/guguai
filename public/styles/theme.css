@@ -130,8 +130,6 @@ html[data-theme="dark"] :is(.payment-choice select, .payment-custom-amount input
   background: var(--panel);
 }
 html[data-theme="dark"] :is(.wechat-payment-qr p, .payment-custom-amount small) { color: var(--muted); }
-html[data-theme="dark"] .wechat-web-amounts button[aria-pressed="true"] { color: var(--brand); background: var(--brand-soft); }
-html[data-theme="dark"] .wechat-payment-qr img { background: #fff; }
 html[data-theme="dark"] .agent-code-block { color: var(--ink-soft); background: var(--canvas); border-color: var(--line); }
 html[data-theme="dark"] .agent-code-header { color: var(--muted); background: var(--panel-raised); border-color: var(--line); }
 html[data-theme="dark"] .agent-code-header button { color: var(--muted); background: transparent; }

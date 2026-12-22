@@ -68,19 +68,19 @@ test('frontend entrypoints use the current immutable cache keys', async () => {
   assert.ok(admin.includes('/guguadmin.css?v=43'));
   assert.ok(admin.includes('/guguadmin-routes.css?v=10'));
   assert.doesNotMatch(admin, /guguadmin(?:\.js\?v=30|\.css\?v=19|-routes\.css\?v=7)\b/);
-  assert.match(index, /\/app\.js\?v=694\b/);
+  assert.match(index, /\/app\.js\?v=695\b/);
   assert.doesNotMatch(index, /\/app\.js\?v=260\b/);
-  assert.match(index, /\/styles\.css\?v=461/);
+  assert.match(index, /\/styles\.css\?v=462/);
   assert.doesNotMatch(index, /reference-canvas\.css/, 'canvas styles load with the canvas workspaces');
   assert.match(app, /'\/vendor\/director\/reference-canvas\.css\?v=6'/);
-  assert.match(index, /\/styles\/base\.css\?v=6\b/);
+  assert.match(index, /\/styles\/base\.css\?v=7\b/);
   assert.match(app, /\.\/desktop-media-sync\.js\?v=16/);
-  assert.match(app, /\.\/drama-studio\.js\?v=355/);
+  assert.match(app, /\.\/drama-studio\.js\?v=356/);
   assert.match(app, /\.\/features\/generation\/polling\.js\?v=5/);
   assert.match(app, /\.\/state\/account-scope\.js\?v=2/);
   assert.match(app, /\.\/features\/media\/controller\.js\?v=15/);
   assert.match(dramaStudio, /\.\/features\/drama\/pure\.js\?v=4/);
-  assert.match(dramaStudio, /director-workspace\.js\?v=244\b/);
+  assert.match(dramaStudio, /director-workspace\.js\?v=245\b/);
   assert.match(await readFile(new URL('../public/features/drama/director-workspace.js', import.meta.url), 'utf8'), /agent\/client\.js\?v=15\b/);
   assert.match(app, /\.\/state\/account-state\.js\?v=3/);
   assert.match(app, /\.\/state\/account-lifecycle\.js\?v=1/);
@@ -126,11 +126,6 @@ test('account-scoped loaders ignore responses from an older session', () => {
 
 test('short-drama event chains stop after a project becomes stale', () => {
   assert.match(dramaStudio, /async function closeProject\(\)[\s\S]*?const request=projectRequest\(\)[\s\S]*?assertProjectRequest\(request\)/);
-  assert.match(dramaStudio, /async function navigateStep\(step,request=projectRequest\(\)\)/);
-  assert.match(dramaStudio, /async function advanceStep\(step,request=projectRequest\(\)\)/);
-  assert.match(dramaStudio, /async function saveAllShots\(quiet=false,request=projectRequest\(\)\)/);
-  assert.match(dramaStudio, /async function continueProfessionalScript\(\)[\s\S]*?assertProjectRequest\(request\)[\s\S]*?if\(!result\)return/);
-  assert.match(dramaStudio, /async function confirmScriptReview\(\)[\s\S]*?assertProjectRequest\(request\)[\s\S]*?if\(!result\)return/);
   assert.match(dramaStudio, /await patch\(\{ assemblyVideos:project\.assemblyVideos \}, \{ quiet:true \}\);\s*assertProjectRequest\(request\)/);
   assert.match(dramaStudio, /const request=projectRequest\(\);\s*const shot=project\.shots\.find\(item=>item\.id===id\);[\s\S]*?assertProjectRequest\(request\);[\s\S]*?const targetProjectId=request\.projectId/);
 });
@@ -370,8 +365,6 @@ test('short-drama completed tasks wait for local assets before becoming selectab
   assert.match(dramaStudio, /generationNeedsLocalAssetSync\(task\(id\), taskAsset\(id\), assetSyncing\)/);
   assert.match(dramaStudio, /file\.localStatus === 'saved'/);
   assert.match(dramaStudio, /!generated\.assetId\|\|!taskLocallyReady\(item\.taskId\)/);
-  assert.match(dramaStudio, /function resourceVersionCard[\s\S]*?const syncing=taskSyncing\(taskId\); const ready=taskLocallyReady\(taskId\)/);
-  assert.match(dramaStudio, /function videoVersion[\s\S]*?const syncing=taskSyncing\(id\);const ready=taskLocallyReady\(id\)/);
 });
 
 test('short-drama task refresh deferred during editing is replayed after blur', () => {

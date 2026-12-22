@@ -8,7 +8,7 @@ import { createConfigSync } from './state/config-sync.js?v=2';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
-import { replaceAssetMentions } from './video-prompt.js?v=7';
+import { replaceAssetMentions } from './video-prompt.js?v=8';
 import { canRemoveImportedLocalAsset, cloudAssetFromDesktopSync, isRemoteReferenceReady, needsReferenceUpload, withoutSupersededLocalFiles } from './desktop-media-sync.js?v=16';
 import { createApiClient } from './api-client.js?v=4';
 import { createRecordIndexes } from './state/records.js?v=2';
@@ -75,7 +75,6 @@ const activePollDelay = 2000;
 const notificationPollDelay = 60000;
 let desktopUpdateUnsubscribe = null;
 let desktopWindowStateUnsubscribe = null;
-let desktopWorkspacePath = '';
 let desktopAccountEpoch = 0;
 let desktopUpdateReminderSnoozed = false;
 let desktopUpdateDialogDismissed = false;
@@ -173,7 +172,6 @@ const mediaController = createMediaController({
   refreshDramaProject:options => dramaController?.refreshProject?.(options),
 });
 const desktopLocalClientAsset = mediaController.desktopLocalClientAsset;
-const mergeStateFiles = mediaController.mergeStateFiles;
 const syncDesktopDeliveries = mediaController.syncDesktopDeliveries;
 const loadFiles = mediaController.loadFiles;
 const loadReferenceFiles = mediaController.loadReferenceFiles;
@@ -702,7 +700,6 @@ function insertImagePromptMentions(assetIds, request = imagePromptMentionRequest
   return { editor, range:range.cloneRange() };
 }
 const formatBytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} KB` : `${(bytes/1048576).toFixed(1)} MB`;
-const dateText = value => new Date(value).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
 const fullDateText = value => value ? new Date(value).toLocaleString('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit' }) : '—';
 const creditPresentation = createCreditPresentation({ getState:() => state, escapeHtml:esc, formatFullDate:fullDateText });
 const { creditText, compactCreditText, creditEntryAmount, creditDateText, creditModelName, creditGenerationType, creditSpendType, creditEarnType, creditEntryStatus, signedCreditAmount, renderCreditRows } = creditPresentation;
@@ -1744,7 +1741,6 @@ function clearDesktopAccountState() {
   rechargePromotion?.reset();
   creditShortage.cancel();
   desktopSyncInfo = { deviceId:'', workspaceId:'', cursor:'', accountId:'' };
-  desktopWorkspacePath = '';
   cancelRouteContentRender();
   recordIndexes.invalidateAll();
   lastTaskRender = { route:'', tab:'', ready:null, tasks:null, preparations:null, files:null };
@@ -1760,7 +1756,6 @@ async function activateDesktopAccount(user) {
   if (!bridge?.workspace?.activateAccount || !user?.id) throw new Error('客户端账号工作区尚未就绪');
   const info = await accountLifecycle.activate(user, account => bridge.workspace.activateAccount(String(account.id)));
   if (!info) throw Object.assign(new Error('账号切换已取消'), { stale:true });
-  desktopWorkspacePath = String(info.path || '');
   // Keep the workspace path out of the native `title` tooltip. The button sits
   // in the page chrome, and a long native tooltip can appear to belong to the
   // adjacent works area while the pointer is resting there.
@@ -1790,7 +1785,6 @@ async function initDesktopBridge() {
       cursor: String(info.assetSyncCursor || ''),
       accountId: String(info.workspaceAccountId || ''),
     };
-    desktopWorkspacePath = String(info.workspacePath || '');
     if (!desktopSyncInfo.deviceId && bridge.sync?.getState) desktopSyncInfo = { ...desktopSyncInfo, ...(await bridge.sync.getState()) };
     desktopClientInfo = info;
     const desktopVersion = $('#desktopVersion');
@@ -2330,8 +2324,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=220');
-const importDramaStudio = () => import('./drama-studio.js?v=355');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=221');
+const importDramaStudio = () => import('./drama-studio.js?v=356');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4527,7 +4521,6 @@ const fallbackVideoModels = Object.freeze([
     { generationType:'FIRST&LAST', aspectRatios:['16:9','9:16'], durations:[8], qualityOptions:['720p'], minImages:1, maxImages:2 },
   ] },
 ]);
-const modeLabels = Object.freeze({ TEXT:'文生视频', REFERENCE:'参考图模式', 'FIRST&LAST':'首尾帧' });
 function videoModelModes(modelId=$('#videoModel')?.value) { return videoModelOptions().find(model => model.id === modelId)?.modes || []; }
 function supportsVideoMode(type, modelId=$('#videoModel')?.value) { return videoModelModes(modelId).some(mode => mode.generationType === type); }
 function supportsVideoFirstLast(modelId=$('#videoModel')?.value) { return supportsVideoMode('FIRST&LAST', modelId); }

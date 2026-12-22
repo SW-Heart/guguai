@@ -37,9 +37,9 @@ import { closeDatabase, openDatabase, resolveDbFile, sql, tx } from './lib/db.mj
 import { chargeGenerationBatchMicro, chargeGenerationMicro, configureLedger, markLlmBillingReconcile, recentCreditEntries, refundGenerationMicro, releaseLlmCredits, reserveLlmCredits, settleLlmCredits, walletOf } from './lib/ledger.mjs';
 import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listLyricsGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
 import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
-import { normalizeMotionPlan, normalizeProductionScenes, productionQualitySummary, STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
+import { STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
 import { callLlm, isLlmConfigured, llmConfigFromEnv } from './lib/llm-client.mjs';
-import { buildVideoPayload, publicVideoCapabilities, billsReferenceVideoSeconds, VIDEO_MODEL_IDS, LEGACY_VIDEO_MODEL_IDS, MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY } from './lib/video-capabilities.mjs';
+import { buildVideoPayload, billsReferenceVideoSeconds, VIDEO_MODEL_IDS, LEGACY_VIDEO_MODEL_IDS, MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY } from './lib/video-capabilities.mjs';
 import { createProviderAdapterRegistry } from './lib/provider-adapters.mjs';
 import { generationRequestFingerprint } from './lib/generation-service.mjs';
 import { createProjectService } from './services/projects.mjs';
@@ -992,7 +992,7 @@ const oaiProvider = createOaiProvider({
   maxPolls: oaiMaxPolls,
   errorMessage,
 });
-const { fetchJson, trackProviderSubmission, waitForProviderSubmissions, upstreamRequestErrorDetail, isDefinitiveSubmitRejection, notifyVideoProgress } = providerTransport;
+const { trackProviderSubmission, waitForProviderSubmissions } = providerTransport;
 const pollDuomiImage = (...args) => duomiProvider.pollImage(...args);
 const createImage = (...args) => duomiProvider.createImage(...args);
 const routedVideoPayload = routedProvider.payload;
@@ -1023,16 +1023,7 @@ function imageProviderFor(task) {
   return provider;
 }
 
-const oaiVideoUrl = oaiProvider.videoUrl;
-const oaiTaskId = oaiProvider.taskId;
-const oaiStatus = oaiProvider.status;
-const isLegacyOaiGrokTask = oaiProvider.isLegacyGrokTask;
-const oaiKeyForTask = oaiProvider.keyForTask;
 const buildOaiVideoPayload = oaiProvider.payload;
-const autodlStatus = autodlProvider.status;
-const autodlTaskId = autodlProvider.taskId;
-const autodlResults = autodlProvider.results;
-const autodlVideoUrl = autodlProvider.videoUrl;
 const autodlRetryableResponseError = autodlProvider.retryableResponseError;
 const buildAutodlPayload = autodlProvider.payload;
 const pollAutodlVideo = (...args) => autodlProvider.pollVideo(...args);
@@ -1062,7 +1053,7 @@ const directorService = createDirectorService({
   publicDramaProject,
   normalizeDramaProject,
 });
-const { runSmartDirector, analyzeScript, createStoryboard, planDirectorActions, optimizeShotPrompt } = directorService;
+const { runSmartDirector, optimizeShotPrompt } = directorService;
 async function createVideo(task, refs, hooks = {}) {
   const adapter = videoProviderAdapters.forTask(task);
   if (!adapter) throw new Error(`不支持的视频供应商：${task.provider || '未指定'}`);
@@ -2804,7 +2795,6 @@ function processGenerationTask(userId, task, kind = 'generation') {
   return failUnsupportedGenerationRecovery(userId, task);
 }
 
-const generationPollInterval = generationJobPolicy.pollInterval;
 const generationJobNextRunAt = generationJobPolicy.nextRunAt;
 const generationRecoveryKind = generationJobPolicy.recoveryKind;
 
@@ -3139,13 +3129,10 @@ const dramaRoute = createDramaRouteHandler({
   isLlmConfigured,
   llmConfig,
   runSmartDirector,
-  planDirectorActions,
   removeGenerationOutput,
   activeGenerations,
   now,
   charLength,
-  analyzeScript,
-  createStoryboard,
   optimizeShotPrompt,
 });
 const filesRoute = createFilesRouteHandler({

@@ -49,7 +49,7 @@ function conflictHarness() {
     },
   };
   vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf('  async function patch('), source.indexOf('  async function navigateStep(')), context);
+  vm.runInContext(source.slice(source.indexOf('  async function patch('), source.indexOf('  function render(')), context);
   return { context, calls, labels, finish:() => finishSave(), fail:error => failSave(error) };
 }
 
@@ -282,7 +282,7 @@ test('the generation action retains edits made while the generation API is pendi
     setCreditBalance(){},scheduleTaskPoll(){},loadCredits:async()=>{},
   });
   context.state.tasks=[];
-  vm.runInContext(source.slice(source.indexOf('  async function generateProfessionalVideo(){'),source.indexOf('  async function selectProfessionalVideo(')),context);
+  vm.runInContext(source.slice(source.indexOf('  async function generateProfessionalVideo(){'),source.indexOf('  function professionalAssemblyItems(')),context);
   const generating=context.generateProfessionalVideo();
   await tick();editMention(context);finish();await generating;
   assert.equal(context.project.shots[0].assetMentions[0].label,'小美.png');
@@ -351,8 +351,8 @@ test('unloaded material previews keep mention identities through rendering and t
 test('storyboard save changes refresh the complete frontend cache chain',async()=>{
   const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
   const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
-  assert.ok(html.includes('/app.js?v=694'));
-  assert.ok(app.includes('./drama-studio.js?v=355'));
+  assert.ok(html.includes('/app.js?v=695'));
+  assert.ok(app.includes('./drama-studio.js?v=356'));
   assert.ok(source.includes('./features/drama/pure.js?v=4'));
   assert.doesNotMatch(html,/projectConflictDialog|applyProjectConflict|cancelProjectConflict/);
   assert.doesNotMatch(source,/chooseProjectConflict|settleProjectConflict|存在冲突|已合并保存/);
@@ -389,7 +389,7 @@ test('project save does not retry a conflict after the project becomes stale', a
   };
   vm.createContext(context);
   const start = source.indexOf('  async function patch(');
-  const end = source.indexOf('  async function navigateStep(', start);
+  const end = source.indexOf('  function render(', start);
   vm.runInContext(source.slice(start, end), context);
 
   const request = context.patch({ title:'旧账号草稿' });
@@ -421,72 +421,4 @@ test('persistent background changes bound retries and keep the draft for the nex
   await context.flushSave();
   assert.equal(context.projectBaseSnapshot.shots[0].assetMentions[0].label,'小美.png');
   assert.equal(context.pendingKeys.size,0);
-});
-
-test('stale step advancement does not clear the replacement project', async () => {
-  let finishPatch;
-  const context = {
-    project:{ id:'project-a', maxStep:'script' },
-    projectEpoch:1,
-    accountSnapshot:() => 'account-a',
-    isAccountCurrent:() => context.project?.id === 'project-a',
-    projectRequest:() => ({ account:'account-a', epoch:1, projectId:'project-a' }),
-    assertProjectRequest:request => {
-      if (!context.isAccountCurrent(request)) throw Object.assign(new Error('stale'), { stale:true });
-    },
-    flushSave:async() => {},
-    patch:() => new Promise(resolve => { finishPatch = resolve; }),
-    professional:() => false,
-    stepOrder:['script','resources','storyboard','video'],
-    viewStep:null,
-    assetPickerShotId:'',
-    dropFocus:() => {},
-    render:() => {},
-    scroller:() => null,
-  };
-  vm.createContext(context);
-  const start = source.indexOf('  async function advanceStep(');
-  const end = source.indexOf('\n  function render(', start);
-  vm.runInContext(source.slice(start, end), context);
-
-  const request = context.advanceStep('resources');
-  await tick();
-  context.project = { id:'project-b', maxStep:'script' };
-  finishPatch(null);
-
-  assert.equal(await request, false);
-  assert.deepEqual(context.project, { id:'project-b', maxStep:'script' });
-  assert.equal(context.viewStep, null);
-});
-
-test('stale bulk storyboard save does not render or report success', async () => {
-  let finishPatch;
-  let renders = 0;
-  const context = {
-    project:{ id:'project-a', shots:[{ id:'shot-a' }] },
-    projectEpoch:1,
-    accountSnapshot:() => 'account-a',
-    projectRequest:() => ({ account:'account-a', epoch:1, projectId:context.project?.id || '' }),
-    isProjectRequestCurrent:request => request?.epoch === context.projectEpoch && request?.projectId === context.project?.id,
-    assertProjectRequest:request => {
-      if (!context.isProjectRequestCurrent(request)) throw Object.assign(new Error('stale'), { stale:true });
-    },
-    collectShot:() => {},
-    patch:() => new Promise(resolve => { finishPatch = resolve; }),
-    render:() => { renders += 1; },
-    toast:() => {},
-  };
-  vm.createContext(context);
-  const start = source.indexOf('  async function saveAllShots(');
-  const end = source.indexOf('\n  async function addShot', start);
-  vm.runInContext(source.slice(start, end), context);
-
-  const request = context.saveAllShots(true);
-  await tick();
-  context.project = { id:'project-b', shots:[{ id:'shot-b' }] };
-  finishPatch({ id:'project-a', shots:[] });
-
-  assert.equal(await request, false);
-  assert.equal(renders, 0);
-  assert.deepEqual(context.project, { id:'project-b', shots:[{ id:'shot-b' }] });
 });

@@ -24,7 +24,7 @@ function fixture(){
   });
   const helpers=source.slice(source.indexOf('  function canvasView('),source.indexOf('  function canvasItemSize('));
   vm.runInContext(helpers,context);
-  vm.runInContext(source.slice(source.indexOf('  function syncCanvas('),source.indexOf('  function syncEdges(')),context);
+  vm.runInContext(source.slice(source.indexOf('  function syncCanvas('),source.indexOf('  function clearEmptyEntry(')),context);
   return {context,canvas,saved,get nodes(){return nodes;},get views(){return views;},get saves(){return saves;},items:value=>{items=value;},flush(){while(frames.length)frames.shift()();}};
 }
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-const generateSource = source.slice(source.indexOf('  async function generateProfessionalVideo(){'), source.indexOf('  async function selectProfessionalVideo('));
+const generateSource = source.slice(source.indexOf('  async function generateProfessionalVideo(){'), source.indexOf('  function professionalAssemblyItems('));
 
 for (const modelId of ['seedance-2.0', 'minimax-h3-15s']) {
   test(`${modelId}: save selection changes and quote edits cannot mix shot inputs`, async () => {

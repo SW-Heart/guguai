@@ -20,7 +20,7 @@ import { mountGenerationApproval } from '../agent/generation-approval.js?v=2';
 import { bindDirectorMentions } from './director-mentions.js?v=5';
 import { importedImageBounds } from '../agent/image-bounds.js?v=1';
 import { renderMarkdown, renderStreamingMarkdownBlocks } from '../agent/markdown.js?v=4';
-import { copyButtonMarkup, mountContentCopy, patchCodeBlock } from '../agent/code-block.js?v=2';
+import { mountContentCopy, patchCodeBlock } from '../agent/code-block.js?v=2';
 import { createStreamPacer } from '../agent/stream-pacer.js?v=1';
 import { createReasoningText, reasoningPhrases } from '../agent/reasoning-text.js?v=4';
 import { createMessageScroller } from '../agent/message-scroller.js?v=7';
@@ -30,19 +30,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=15';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit, fitDirectorViewport } from './director-actions.js?v=30';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=44';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=30';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=45';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=36';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=37';
 import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=6';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=32';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=36';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=33';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=37';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=44';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=45';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -253,7 +253,7 @@ function renderConversationMessages(container, items, draft='', status='complete
 }
 
 export function createDirectorWorkspace(host, bridge) {
-  let canvas, canvasMount, projectId='', syncing=false, saveTimer, viewportPersistTimer, selected='', busy=false, stopped=false, epoch=0, draft='', layoutHistory=[], inspectorOpen=false;
+  let canvas, canvasMount, projectId='', syncing=false, saveTimer, viewportPersistTimer, selected='', busy=false, stopped=false, epoch=0, draft='', inspectorOpen=false;
   let chatMode=bridge.initialCanvasOpen?.()?'side':'full',initialMessageSent=false;
   let emptyEntry=null,emptyEntrySession='',disposeEmptyEntry=null;
   let mainLayer, nativeTransformer, lastNodeGeometry='', edgeRenderFrame=0, resizingChat=false, resizeCanvasSnapshot=null, resizeFinishFrame=0;
@@ -305,7 +305,6 @@ export function createDirectorWorkspace(host, bridge) {
     if(bridge.agentMode&&!agentReady)return;
     const result=await bridge.patch({directorWorkspace:workspace()});if(!result)throw new Error('工作台状态未保存，请重试');
   };
-  const message=text=>workspace().messages.push({id:crypto.randomUUID(),role:'assistant',text});
   const hiddenIds=()=>new Set(workspace().hiddenIds||[]);
   // Audio results can be folded; picture and video results stay on the canvas.
   const foldedIds=()=>{
@@ -898,13 +897,6 @@ export function createDirectorWorkspace(host, bridge) {
   // Panning and zooming move cards without changing their content; skip media
   // and document binding, which only matter when a card's HTML is replaced.
   function alignCardGeometry(){if(!canvas)return;nodes().forEach(n=>alignCard(n.id,undefined,true));mediaNameEditor?.update();}
-  function fitCanvas(ids){
-    if(!canvas)return;
-    const surface=canvas.getContainer();
-    const list=canvas.getState().nodes.filter(n=>!String(n.id).startsWith('edge-')&&(!ids||ids.includes(n.id)));
-    const viewport=fitDirectorViewport(list,visibleCanvasWidth(surface),surface.clientHeight);
-    if(viewport){canvas.updateViewport(viewport);queueWorkspaceFrame(alignCards);}
-  }
   function canvasView(){
     const surface=canvas.getContainer();
     return {viewport:canvas.getState().viewport,width:visibleCanvasWidth(surface),height:surface.clientHeight};
@@ -1201,9 +1193,6 @@ export function createDirectorWorkspace(host, bridge) {
     mediaNameEditor?.update();
     cancelledNodeCleanup?.update();
   }
-  function syncEdges(snapshotNodes=canvas?.getState().nodes||[]) {
-    renderEdges(snapshotNodes,true);
-  }
   function clearEmptyEntry(){
     disposeEmptyEntry?.();disposeEmptyEntry=null;
     emptyEntry?.remove();emptyEntry=null;emptyEntrySession='';
@@ -1479,7 +1468,6 @@ export function createDirectorWorkspace(host, bridge) {
     if(!n){el.innerHTML='';return;}
     if(isDocumentCard(n)){el.hidden=true;el.innerHTML='';return;}
     const locked=workspace().lockedIds.includes(n.id);
-    const ask=()=>{host.querySelector('.director-workspace').classList.remove('agent-collapsed');host.querySelector('[data-show-agent]').hidden=true;const input=host.querySelector('#directorMessage');input.value=`${n.kind==='asset'?'使用':'修改'}「${n.title}」：`;resizeAgentComposer(input);input.focus();};
     if(!inspectorOpen||['asset','generation'].includes(n.kind)){el.hidden=true;el.innerHTML='';return;}
     el.classList.remove('compact');
     el.innerHTML=`<button data-close-edit class="dw-close-edit" aria-label="收起编辑">×</button><h3>${escape(n.title)}</h3><button data-lock>${locked?'解除锁定':'锁定内容'}</button><label>${n.kind==='story'?'剧本':'画面描述'}<textarea data-edit ${locked?'disabled':''}>${escape(n.kind==='story'?get().script:n.item.prompt)}</textarea></label>${n.kind==='shot'?`<label>镜头时长（秒）<input data-duration type="number" min="1" max="60" value="${n.item.duration}" ${locked?'disabled':''}></label>`:''}<button data-save-edit ${locked?'disabled':''}>保存修改</button><button data-ask-node>让 GuGu 修改</button>`;

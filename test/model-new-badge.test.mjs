@@ -54,7 +54,6 @@ test('canvas, short drama, model preference and admin lists read the same settin
   assert.ok(canvas.includes(`\${model.isNew?'${badge}':''}`));
   assert.ok(drama.includes(`\${option.isNew?'data-new="true"':''}`));
   assert.ok(drama.includes(`\${kind==='model'&&option.dataset.new?'${badge}':''}`));
-  assert.ok(drama.includes(`\${kind==='model'&&option.isNew?'${badge}':''}`));
   assert.ok(picker.includes(`\${model.isNew ? '${badge}' : ''}`));
   assert.match(admin, /name: 'isNew', type: 'checkbox', label: '显示 New 标签'/);
   assert.match(admin, /isNew: Boolean\(values\.isNew\)/);

@@ -65,7 +65,7 @@ test('untrusted caption commands cannot act on the window', () => {
 
 test('Windows caption styles ship through the updated stylesheet entry', async () => {
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('/styles/base.css?v=6'));
+  assert.ok(html.includes('/styles/base.css?v=7'));
   assert.ok(!html.includes('/styles/base.css?v=5'));
 });
 
