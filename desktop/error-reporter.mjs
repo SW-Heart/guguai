@@ -2,18 +2,19 @@
 // 和网页端错误一起汇总到后台异常中心。
 //
 // 只做旁路记录：连不上服务时先排队，下次再发；超出上限直接丢弃，不影响客户端本身。
-import { format } from 'node:util';
+import { formatWithOptions } from 'node:util';
 
 const MAX_REPORTS_PER_SESSION = 30;
 const MAX_QUEUE = 30;
 const FLUSH_DELAY_MS = 5_000;
 // Node 每次启动都会提示 node:sqlite 仍属实验特性，与用户问题无关。
 // 增量更新缺少本地旧安装包时，electron-updater 会自动改为完整下载，属于正常回退。
-const IGNORED_MESSAGES = [/ExperimentalWarning: SQLite/, /Cannot download differentially, fallback to full download/, /net::ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|NAME_NOT_RESOLVED|CONNECTION_(?:RESET|CLOSED|REFUSED|TIMED_OUT)|ABORTED)/i, /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i];
+const IGNORED_MESSAGES = [/ExperimentalWarning: SQLite/, /Cannot download differentially, fallback to full download/, /\b(?:net::)?ERR_(?:INTERNET_DISCONNECTED|NETWORK_CHANGED|NAME_NOT_RESOLVED|CONNECTION_(?:RESET|CLOSED|REFUSED|TIMED_OUT)|ABORTED)/i, /fetch failed|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i];
 
 export function mainErrorReport(args, kind = 'main') {
   const error = args.find(arg => arg instanceof Error) || args.find(arg => arg?.error instanceof Error)?.error || null;
-  const message = format(...args).split('\n')[0].trim().slice(0, 1000);
+  // 对象参数单行展开：默认格式化超过 80 列会折行，只取首行时会只剩下“{”。
+  const message = formatWithOptions({ breakLength: Infinity }, ...args).split('\n')[0].trim().slice(0, 1000);
   // Errors shown to users keep the underlying cause in `detail`; keep it for diagnosis.
   const detail = error?.detail ? `\ndetail: ${String(error.detail).slice(0, 500)}` : '';
   return { kind, message, stack: `${String(error?.stack || '').slice(0, 4000 - detail.length)}${detail}`.trim() };

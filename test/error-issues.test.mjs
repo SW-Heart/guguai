@@ -218,6 +218,9 @@ test('客户端主进程错误排队上报，连上服务后补发，崩溃立�
   const uploadReport = mainErrorReport(["Error occurred in handler for 'media:sync-local':", uploadError]);
   assert.match(uploadReport.stack, /\ndetail: put: net::ERR_HTTP2_PROTOCOL_ERROR$/);
   assert.doesNotMatch(uploadReport.message, /ERR_HTTP2/);
+  const loadFailure = { errorCode: -106, errorDescription: 'ERR_INTERNET_DISCONNECTED', validatedURL: 'https://guguai.xyz/?desktop=1&session=abcdefghijklmnopqrstuvwxyz' };
+  assert.equal(mainErrorReport(['[desktop] 页面加载失败', loadFailure]).message, `[desktop] 页面加载失败 { errorCode: -106, errorDescription: 'ERR_INTERNET_DISCONNECTED', validatedURL: '${loadFailure.validatedURL}' }`);
+  assert.equal(reporter.report(mainErrorReport(['[desktop] 页面加载失败', loadFailure])), false);
   const [crash] = clientErrorEntries({ reports: [{ kind: 'crash', message: 'Error: main boom', stack: 'Error: main boom\n    at boot (file:///C:/app/resources/app.asar/desktop/main.mjs:1:1)' }] }, { source: 'desktop' });
   assert.deepEqual([crash.category, crash.level, crash.location], ['desktop.crash', 'critical', 'boot desktop/main.mjs']);
 });
