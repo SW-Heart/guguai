@@ -100,8 +100,8 @@ test('the 创作 home offers project creation, a quiet one-line start and a side
 
 test('changed frontend modules are reachable through current cache keys', () => {
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=700', '/styles.css?v=463']],
-    ['app.js', ['./features/projects/library.js?v=5', './features/agent/workspace.js?v=225', './drama-studio.js?v=360']],
+    ['index.html', ['/app.js?v=701', '/styles.css?v=464']],
+    ['app.js', ['./features/projects/library.js?v=5', './features/agent/workspace.js?v=226', './drama-studio.js?v=361']],
     ['features/agent/workspace.js', ['./skill-gallery.js?v=8', '../../vendor/ui/create-project.js?v=5']],
     ['features/projects/library.js', ['../../vendor/ui/create-project.js?v=5']],
   ]) {

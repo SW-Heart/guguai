@@ -63,3 +63,66 @@ test('words Tuzi removes from a prompt are logged, a re-hosted reference is not'
   } finally { console.warn = original; }
   assert.deepEqual(logged.map(([, detail]) => detail), [{ taskId:'j', removed:['thick'] }]);
 });
+
+const buttons = (...labels) => labels.map((label, index) => ({ label, customId:`MJ::${label}::${index}` }));
+const grid = [1, 2, 3, 4].map(index => ({ url:`https://cdn.example/${index}.png` }));
+
+test('a finished group says whether its pictures can be picked for 4K; a draft with 24 pictures cannot', async () => {
+  const poll = state => setup(async () => ({ status:'SUCCESS', imageUrl:'https://cdn.example/g.png', ...state })).pollImage('j', {}, Date.now(), once);
+  assert.equal((await poll({ imageUrls:grid, buttons:buttons('U1', 'U2', 'U3', 'U4', 'V1') })).upscalable, true);
+  assert.equal((await poll({ imageUrls:grid, buttons:buttons('V1') })).upscalable, undefined);
+  assert.equal((await poll({ imageUrls:Array(6).fill(grid).flat(), buttons:buttons('U1', 'U2', 'U3', 'U4') })).upscalable, undefined);
+});
+
+// A small stand-in for the channel: every action makes a new finished job.
+function channel({ gone = false } = {}) {
+  const jobs = { group:{ status:'SUCCESS', buttons:buttons('U1', 'U2', 'U3', 'U4') } };
+  const actions = [];
+  const provider = setup(async (url, options) => {
+    if (url.endsWith('/submit/action')) {
+      const body = JSON.parse(options.body);
+      actions.push(body);
+      const picked = /^MJ::U\d/.test(body.customId);
+      const id = picked ? 'picked' : `large${actions.length}`;
+      jobs[id] = { status:'SUCCESS', imageUrl:`https://cdn.example/${id}.png`, buttons:picked ? buttons('Upscale (Subtle)', 'Upscale (Creative)') : [] };
+      return { code:1, result:id };
+    }
+    const id = url.match(/task\/([^/]+)\/fetch/)[1];
+    if (gone || !jobs[id]) return { code:4, description:'task_no_found ' };
+    return jobs[id];
+  });
+  return { provider, jobs, actions };
+}
+const upscaleTask = image4k => ({ id:'t', image4k:{ sourceTaskId:'group', index:2, ...image4k } });
+
+test('4K picks the chosen picture first, then enlarges it, and survives a restart between the two', async () => {
+  const { provider, actions } = channel();
+  const task = upscaleTask();
+  const hooks = { deferPolling:true, onSubmitted:item => { task.providerTaskId = item.taskId; } };
+  assert.deepEqual(await provider.createImage(task, [], hooks), { pending:true, provider:'tuzi', taskId:'picked' });
+  assert.deepEqual(actions, [{ taskId:'group', customId:'MJ::U3::2' }]);
+  assert.equal(task.image4k.pickedTaskId, 'picked');
+  // The saved record is all a restarted server has.
+  const saved = JSON.parse(JSON.stringify(task));
+  const progress = [];
+  assert.equal((await provider.poll4k(saved, { onSubmitted:item => { saved.providerTaskId = item.taskId; } }, Date.now(), once)).pending, true);
+  assert.equal(saved.providerTaskId, 'large2');
+  assert.deepEqual(actions[1], { taskId:'picked', customId:'MJ::Upscale (Subtle)::0' });
+  assert.deepEqual(await provider.poll4k(saved, { onProgress:item => progress.push(item) }, Date.now(), once), { provider:'tuzi', taskId:'large2', url:'https://cdn.example/large2.png' });
+  assert.equal(actions.length, 2);
+});
+
+test('a retried 4K job keeps the picture already picked', async () => {
+  const { provider, jobs, actions } = channel();
+  jobs.picked = { status:'SUCCESS', imageUrl:'https://cdn.example/p.png', buttons:buttons('Upscale (Subtle)') };
+  assert.equal((await provider.createImage(upscaleTask({ pickedTaskId:'picked' }), [], { deferPolling:true })).taskId, 'large1');
+  assert.deepEqual(actions, [{ taskId:'picked', customId:'MJ::Upscale (Subtle)::0' }]);
+});
+
+test('4K tells a picture that is gone from a channel that is only busy', async () => {
+  await assert.rejects(channel({ gone:true }).provider.createImage(upscaleTask(), [], {}), error => error.upscaleGone && error.retryable === false && /已无法超分/.test(error.message));
+  const down = setup(async () => { throw Object.assign(new Error('HTTP 503'), { upstreamStatus:503 }); });
+  await assert.rejects(down.createImage(upscaleTask(), [], {}), error => !error.upscaleGone && !error.submissionUncertain);
+  const refused = setup(async url => url.endsWith('/fetch') ? { status:'SUCCESS', buttons:buttons('U3') } : { code:'4', description:'This action is not available for the task' });
+  await assert.rejects(refused.createImage(upscaleTask(), [], {}), error => error.upscaleGone === true);
+});

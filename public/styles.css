@@ -558,6 +558,11 @@
 .card-workflow-actions .task-action[data-tooltip]::after { content: attr(data-tooltip); position: absolute; z-index: 10; left: 50%; bottom: calc(100% + 8px); padding: 5px 7px; border: 1px solid rgba(255,255,255,.2); border-radius: 5px; color: #fff; background: rgba(24,24,30,.94); box-shadow: 0 5px 14px rgba(0,0,0,.22); opacity: 0; pointer-events: none; transform: translate(-50%, 4px); transition: opacity 150ms ease, transform 150ms ease; font-size: 10px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
 .card-workflow-actions .task-action[data-tooltip]:hover::after, .card-workflow-actions .task-action[data-tooltip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); }
 .card-workflow-actions .task-action:disabled { cursor: wait; opacity: .62; }
+/* First in the row: its hint opens to the right so the card edge does not cut it. */
+.card-workflow-actions .task-action[data-action="image-4k"]::after { left: 0; transform: translate(0, 4px); }
+.card-workflow-actions .task-action[data-action="image-4k"]:hover::after, .card-workflow-actions .task-action[data-action="image-4k"]:focus-visible::after { transform: translate(0, 0); }
+.icon-4k { min-width: 22px; padding: 2px 4px; border: 1.5px solid currentColor; border-radius: 5px; display: inline-block; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: 0; text-align: center; }
+.card-4k-badge { position: absolute; z-index: 3; top: 8px; left: 8px; padding: 4px 7px; border-radius: 6px; color: #fff; background: rgba(24,24,30,.72); font-size: 11px; font-weight: 800; line-height: 1; pointer-events: none; }
 .card-failure { min-height: 210px; padding: 34px 22px 62px; color: var(--muted); background: var(--theme-panel, #f5f5f6); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .card-failure > svg { width: 22px; height: 22px; margin-bottom: 10px; color: var(--danger); }
 .card-failure b { color: var(--ink-soft); font-size: 12px; }
@@ -1058,6 +1063,7 @@ dialog::backdrop { background: rgba(24,24,27,.48); backdrop-filter: blur(3px); }
 .detail-next-actions > div.single-action { grid-template-columns: 1fr; }
 .detail-next-actions > div.single-action .gradient-button { width: 100%; }
 .detail-next-actions .secondary-button { min-height: 44px; }
+#upscaleGeneration4k { grid-column: 1 / -1; }
 .detail-meta { margin: 0; padding: 8px 0; }
 .detail-meta > div { min-height: 40px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 12px; }
 .detail-meta dt { color: var(--muted); font-size: 10px; }
@@ -6594,6 +6600,7 @@ body.desktop-runtime.desktop-darwin:not(.desktop-fullscreen) #appView.drama-proj
 .dw-frame-badge{background:var(--theme-brand, #4f46e5);color:#fff;pointer-events:none}
 .dw-frame-action{border:1px solid rgba(255,255,255,.65);background:rgba(20,22,40,.58);color:#fff;cursor:pointer;pointer-events:auto;backdrop-filter:blur(6px)}
 .dw-frame-action:hover,.dw-frame-action:focus-visible{background:var(--theme-brand, #4f46e5);outline:0}
+.dw-frame-4k{right:8px;left:auto;font-weight:800}
 .dw-gen-reference.is-linked{border-color:rgba(99,102,241,.45)}
 .dw-gen-reference.is-pending{border-style:dashed}
 .director-workspace .dw-gen-reference .dw-gen-reference-role{flex:none;min-height:0;height:24px;margin:0;padding:0 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--theme-muted, #6f7390);font-size:11px;line-height:1;cursor:pointer}

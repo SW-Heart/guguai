@@ -8,6 +8,8 @@ const MODE = 'relax';
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
 const QUEUE_FULL_CODE = 23;
+// The original job, or the action on it, is no longer there.
+const GONE = /task_?no(?:t)?_?found|action is not available/i;
 
 // Tuzi drops words it does not like without saying so. Listing them in the log
 // explains a picture that ignores part of its description.
@@ -50,7 +52,8 @@ export function createTuziMidjourneyProvider({
   const authorization = `Bearer ${String(apiKey || '').trim()}`;
   const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider:'tuzi', upstreamTerminal:true, ...extra });
 
-  async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false } = {}) {
+  // Waits for one job and returns its final state, or { pending:true }.
+  async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false } = {}) {
     const remaining = () => videoPollRemainingMs(pollStartedAt, imageMaxPollDurationMs);
     let consecutiveErrors = 0;
     let firstRequest = true;
@@ -85,12 +88,8 @@ export function createTuziMidjourneyProvider({
       // The status stays empty while the job waits; only these two are final.
       const status = String(state?.status || '').trim().toUpperCase();
       if (status === 'SUCCESS') {
-        const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
-        if (removed.length) console.warn('[image] Tuzi Midjourney removed words from the prompt', { taskId, removed:removed.slice(0, 20) });
-        const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
-        // A draft job returns 24 single images and no grid; the first four are kept.
         if (!state.imageUrl) throw terminal('图片任务已完成，但没有返回结果地址', { providerTaskId:taskId });
-        return { provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls:urls.slice(0, 4) } : {}) };
+        return state;
       }
       if (status === 'FAILURE') {
         const failure = terminal(errorMessage(state.failReason || state.description, '图片生成失败'), { providerTaskId:taskId });
@@ -106,17 +105,32 @@ export function createTuziMidjourneyProvider({
     }
   }
 
-  async function createImage(task, refs = [], hooks = {}) {
-    if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
-    const body = JSON.stringify({ prompt:midjourneyPrompt(task, refs, { styleReferences:true }) });
-    const submission = await trackProviderSubmission((async () => {
+  async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), options = {}) {
+    const state = await pollJob(taskId, hooks, pollStartedAt, options);
+    if (state.pending) return state;
+    const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
+    if (removed.length) console.warn('[image] Tuzi Midjourney removed words from the prompt', { taskId, removed:removed.slice(0, 20) });
+    const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
+    // A draft job returns 24 single images and no grid; the first four are kept.
+    return {
+      provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls:urls.slice(0, 4) } : {}),
+      ...(urls.length === 4 && [1, 2, 3, 4].every(number => buttonOf(state, `U${number}`)) ? { upscalable:true } : {}),
+    };
+  }
+
+  const buttonOf = (state, label) => (Array.isArray(state?.buttons) ? state.buttons : []).find(item => item?.label === label && item.customId)?.customId || '';
+
+  // Sends one job and hands back its ID.
+  async function submitJob(task, action, payload, hooks) {
+    const body = JSON.stringify(payload);
+    return trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;
       let created;
       for (let attempt = 1; attempt <= maxSubmitAttempts; attempt++) {
         task.submissionAttemptCount = attempt;
         try {
-          created = await fetchJson(`${root}/submit/imagine`, {
+          created = await fetchJson(`${root}/submit/${action}`, {
             method:'POST',
             headers:{ Authorization:authorization, 'Content-Type':'application/json' },
             body,
@@ -132,7 +146,7 @@ export function createTuziMidjourneyProvider({
             generationAttempt:(Number(task.generationRetryCount) || 0) + 1,
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
-          console.error('[image] Tuzi Midjourney submission failure', { generationId:task.id, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          console.error('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;
@@ -151,12 +165,69 @@ export function createTuziMidjourneyProvider({
       const taskId = String(created?.result || '');
       if (!taskId) throw Object.assign(new Error('图片任务没有返回任务 ID，提交结果待核对'), { provider:'tuzi', submissionUncertain:true });
       await hooks.onSubmitted?.({ provider:'tuzi', taskId });
-      if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
       return taskId;
     })());
-    if (submission?.pending) return submission;
-    return pollImage(submission, hooks, videoPollStartedAt(task));
   }
 
-  return { createImage, pollImage };
+  async function createImage(task, refs = [], hooks = {}) {
+    if (task.image4k) return create4k(task, hooks);
+    if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
+    const taskId = await submitJob(task, 'imagine', { prompt:midjourneyPrompt(task, refs, { styleReferences:true }) }, hooks);
+    if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
+    return pollImage(taskId, hooks, videoPollStartedAt(task));
+  }
+
+  // ---- 4K: two jobs in a row. The first picks one picture of the group (same
+  // size as before); only its result offers the enlargement, which is the second.
+
+  const gone = () => terminal('这张图片已无法超分', { retryable:false, upscaleGone:true });
+
+  async function readJob(taskId) {
+    let state;
+    try {
+      state = await fetchJson(`${root}/task/${encodeURIComponent(taskId)}/fetch`, { headers:{ Authorization:authorization }, signal:AbortSignal.timeout(60_000) });
+    } catch (error) {
+      if (GONE.test(error.message)) throw gone();
+      throw Object.assign(error, { provider:'tuzi', upstreamTerminal:true });
+    }
+    if (GONE.test(state?.description || '')) throw gone();
+    return state;
+  }
+
+  async function press(task, taskId, state, label, hooks) {
+    const customId = buttonOf(state, label);
+    if (!customId) throw state?.status === 'SUCCESS' ? gone() : terminal('4K 超分暂时无法开始');
+    try { return await submitJob(task, 'action', { taskId, customId }, hooks); }
+    catch (error) { throw GONE.test(error.message) ? gone() : error; }
+  }
+
+  async function create4k(task, hooks) {
+    const { sourceTaskId, index, pickedTaskId } = task.image4k;
+    // A retry keeps the picture already picked and only enlarges it again.
+    const picked = pickedTaskId ? await readJob(pickedTaskId).catch(() => null) : null;
+    let taskId;
+    if (picked?.status === 'SUCCESS') taskId = await press(task, pickedTaskId, picked, 'Upscale (Subtle)', hooks);
+    else {
+      taskId = await press(task, sourceTaskId, await readJob(sourceTaskId), `U${index + 1}`, {
+        ...hooks,
+        onSubmitted:async item => { task.image4k = { ...task.image4k, pickedTaskId:item.taskId }; await hooks.onSubmitted?.(item); },
+      });
+    }
+    if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
+    return poll4k({ ...task, providerTaskId:taskId }, hooks, videoPollStartedAt(task));
+  }
+
+  async function poll4k(task, hooks = {}, pollStartedAt = Date.now(), options = {}) {
+    let taskId = task.providerTaskId;
+    if (taskId === task.image4k.pickedTaskId) {
+      const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:Math.round(item.progress * 0.2) }) }, pollStartedAt, options);
+      if (state.pending) return state;
+      taskId = await press(task, taskId, state, 'Upscale (Subtle)', hooks);
+      if (options.pollOnce) return { pending:true, provider:'tuzi', taskId };
+    }
+    const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:20 + Math.round(item.progress * 0.8) }) }, pollStartedAt, options);
+    return state.pending ? state : { provider:'tuzi', taskId, url:state.imageUrl };
+  }
+
+  return { createImage, pollImage, poll4k };
 }

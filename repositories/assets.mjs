@@ -38,7 +38,7 @@ export function createAssetRepository({ sql, tx, keysetPage, scopeWhere, decodeC
       .get({ id, userId, ...scoped.params }));
   }
 
-  function findAssetBySha256(userId, sha256, size, { requireRemote = false, deviceId = '', workspaceId = '' } = {}) {
+  function findAssetBySha256(userId, sha256, size, { requireRemote = false, generated = false, deviceId = '', workspaceId = '' } = {}) {
     const scoped = scopeWhere({ deviceId, workspaceId });
     return parseDoc(sql(`
       SELECT doc_json FROM assets
@@ -46,6 +46,7 @@ export function createAssetRepository({ sql, tx, keysetPage, scopeWhere, decodeC
         AND json_extract(doc_json, '$.sha256') = :sha256
         AND json_extract(doc_json, '$.size') = :size
         ${requireRemote ? "AND COALESCE(object_key, '') <> ''" : ''}
+        ${generated ? "AND COALESCE(json_extract(doc_json, '$.sourceGenerationId'), '') <> ''" : ''}
         ${scoped.where.length ? `AND ${scoped.where.join(' AND ')}` : ''}
       ORDER BY created_at DESC, id ASC LIMIT 1`).get({ userId, sha256, size, ...scoped.params }));
   }

@@ -61,6 +61,8 @@ import { createAutodlProvider } from './providers/autodl.mjs';
 import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
+import { createImage4kService, supports4k } from './services/image-4k.mjs';
+import { IMAGE_4K_CREDITS, IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from './public/features/generation/image-4k.js';
 import { createMediaRetentionService } from './services/media-retention.mjs';
 import { createOaiProvider } from './providers/oai.mjs';
 import { generationAttemptContext, generationRetryAllowed, isValueVideoTask, prepareGenerationRetry, refreshGenerationRetryRoute } from './services/generation-retry.mjs';
@@ -97,11 +99,11 @@ import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
-import { discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
+import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
-import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
+import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
@@ -521,6 +523,13 @@ function videoUpscaleFailure(task) {
     : { code:'UPSCALE_FAILED', message:'高清放大失败', suggestion:'请稍后重新放大；若持续失败，请联系支持。', action:'retry' };
   return task.creditStatus === 'refund_failed' ? { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING } : failure;
 }
+function image4kFailure(task) {
+  if (task.creditStatus === 'refund_failed') return { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING };
+  const raw = String(task.error || '');
+  return /已无法超分/.test(raw) ? { code:'UPSCALE_SOURCE_EXPIRED', message:'这张图片已无法超分', suggestion:'请用同样的描述重新生成一组，再选择满意的图片超分。', action:'none' }
+    : /超时|time(?:d )?\s?out/i.test(raw) ? { code:'TIMEOUT', message:'4K 超分超时', suggestion:'请稍后重试。', action:'retry' }
+    : { code:'UPSCALE_FAILED', message:'4K 超分失败', suggestion:'请稍后重试；若持续失败，请联系支持。', action:'retry' };
+}
 function generationFailure(task) {
   if(task.type==='lyrics'&&task.creditStatus!=='refund_failed')return {code:'LYRICS_FAILED',message:'写词失败',suggestion:'请调整写词要求后重试。',action:'edit_input'};
   if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',
@@ -528,6 +537,7 @@ function generationFailure(task) {
   if(task.musicMode&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:'音乐生成失败',suggestion:'请调整音乐描述或歌词后重试。',action:'edit_input'};
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
   if (task.modelId === VIDEO_UPSCALE_MODEL_ID) return videoUpscaleFailure(task);
+  if (isImage4kTask(task)) return image4kFailure(task);
   const code = generationFailureCode(task);
   const base = { code, ...(generationFailureCatalog[code] || generationFailureCatalog.UNKNOWN) };
   const raw = String(task.error || '');
@@ -637,6 +647,8 @@ function publicGeneration(task) {
   return {
     ...value,
     ...upscale,
+    ...(image4k.eligible(task) ? { canUpscale4k:true } : {}),
+    ...(task.image4k ? { image4k:{ sourceGenerationId:task.image4k.sourceGenerationId } } : {}),
     progressStage,
     error: failure ? `${failure.message}。${failure.suggestion}` : '',
     failure,
@@ -692,6 +704,7 @@ const publicCreditModelIds = new Set([
   imageModelIds.midjourney,
   imageModelIds.midjourneyV82,
   imageModelIds.midjourneyNiji8,
+  IMAGE_4K_MODEL_ID,
   imageModelIds.nanoBanana21,
   imageModelIds.nanoBanana3,
   imageModelIds.gptImage26,
@@ -782,6 +795,10 @@ function publicPlatformPrices(pricing, videoCapabilities) {
       items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(midjourneyModel(imageModel.id) ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
+  if (image4kAvailable()) {
+    const credits = modelPrice(pricing, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, IMAGE_4K_CREDITS);
+    items.push({ modelId:IMAGE_4K_MODEL_ID, label:`Midjourney ${IMAGE_4K_LABEL}`, quality:IMAGE_4K_PRICE_QUALITY, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request' });
+  }
   for (const model of musicModels) {
     const credits = musicSongPrice(pricing, model.id);
     const enabled = Boolean(process.env.DUOMI_API_KEY);
@@ -789,6 +806,13 @@ function publicPlatformPrices(pricing, videoCapabilities) {
   }
   for(const model of speechModels) {const credits=modelPrice(pricing,model.id,'标准',model.creditsPerTenThousand??model.creditsPerVoice);items.push({modelId:model.id,label:model.label,kind:'audio',quality:'标准',unit:model.creditsPerVoice===undefined?'ten_thousand_characters':'voice',credits,yuan:credits*.1,available:Boolean(process.env.MINIMAX_API_KEY),enabled:Boolean(process.env.MINIMAX_API_KEY)});}
   return items;
+}
+
+// 4K upscales run on the channel that drew the picture, so they are offered
+// only while its key is set and the switch in the admin console is on.
+function image4kAvailable() {
+  const control = modelControl(IMAGE_4K_MODEL_ID);
+  return Boolean(control?.enabled && control.userVisible && routeCredential('tuzi-image'));
 }
 
 function configState() {
@@ -1016,7 +1040,7 @@ function imageProviderFor(task) {
   if (!apiKey) throw Object.assign(new Error('当前调用线路的 API Key 尚未配置'), { provider:task.provider, upstreamTerminal:true });
   const baseUrl = String(task.imageRouteBaseUrl || '').replace(/\/+$/, '');
   // Tuzi serves Midjourney through an interface of its own.
-  const tuziMidjourney = task.imageRouteAdapter === 'tuzi-image' && Boolean(midjourneyModel(task.modelId));
+  const tuziMidjourney = task.imageRouteAdapter === 'tuzi-image' && Boolean(midjourneyModel(task.modelId) || isImage4kTask(task));
   const cacheKey = `${task.imageRouteAdapter}${tuziMidjourney ? ':midjourney' : ''}\n${baseUrl}\n${apiKey}`;
   let provider = routedImageProviders.get(cacheKey);
   if (provider) return provider;
@@ -1639,10 +1663,22 @@ const referenceImageFitter = createReferenceImageFitter();
 // Reference size caps of image channels that enforce them; other channels
 // receive the original file.
 const imageReferenceByteCaps = Object.freeze({ 'yk-image':Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 }) });
-async function stageImageReference(userId, task, asset, targetDir, { maxBytes = 0 } = {}) {
+// Pictures made here can be far larger than any upload (a 4K one is 27–40 MB).
+// They are never refused as a reference: the copy sent out is made smaller.
+// After its cloud copy expired, the same file comes back as a plain upload.
+function isGeneratedImage(userId, asset) {
+  return asset?.kind === 'image' && Boolean(asset.sourceGenerationId || (asset.sha256 && findAssetBySha256(userId, asset.sha256, asset.size, { generated:true })));
+}
+function generatedImageByteLimit(userId, asset, type) {
+  const limit = type === 'image' ? maxImageGenerationReferenceBytes - 1 : maxReferenceImageBytes;
+  return Number(asset.size) > limit && isGeneratedImage(userId, asset) ? limit : 0;
+}
+async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0 } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
+  const limits = [channelMaxBytes, generatedImageByteLimit(userId, asset, task.type)].filter(value => value > 0);
+  const maxBytes = limits.length ? Math.min(...limits) : 0;
   let sourceFile;
   try {
     sourceFile = await ensureLocalAsset(userId, asset, targetDir);
@@ -1762,8 +1798,9 @@ async function validateReferenceAssets(userId, value, limits = null, { requireRe
     assets.set(id, asset);
     counts[asset.kind]++;
     if (counts[asset.kind] > Number(referenceLimits[asset.kind] || 0)) throw Object.assign(new Error(`参考${asset.kind === 'image' ? '图片' : asset.kind === 'video' ? '视频' : '音频'}最多支持 ${referenceLimits[asset.kind]} 个`), { statusCode: 400 });
-    if (asset.kind === 'image' && Number(asset.size) > maxReferenceImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 20 MB`), { statusCode: 400 });
-    if (asset.kind === 'image' && Number(asset.size) >= maxImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 ${maxImageBytes / 1024 / 1024} MB，请选择小于 ${maxImageBytes / 1024 / 1024} MB 的图片`), { statusCode: 400 });
+    const generated = Number(asset.size) >= maxImageBytes && isGeneratedImage(userId, asset);
+    if (asset.kind === 'image' && !generated && Number(asset.size) > maxReferenceImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 20 MB`), { statusCode: 400 });
+    if (asset.kind === 'image' && !generated && Number(asset.size) >= maxImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 ${maxImageBytes / 1024 / 1024} MB，请选择小于 ${maxImageBytes / 1024 / 1024} MB 的图片`), { statusCode: 400 });
     if (asset.kind !== 'image' && Number(asset.size) > maxMediaBytes) throw Object.assign(new Error(`参考素材“${asset.name}”超过 ${maxMediaBytes / 1024 / 1024} MB`), { statusCode: 400 });
     if (requireReadable && !readable.has(id)) {
       if (!await referenceAssetHasReadableSource(userId, asset)) throw referenceNotReady(asset);
@@ -1881,7 +1918,7 @@ function generationSourceHeaders(task, resultUrl) {
 }
 function generationAssetExtension(task) { return task?.type === 'audio' ? '.wav' : task?.type === 'image' ? '.png' : '.mp4'; }
 function generationAssetName(task, extension = generationAssetExtension(task)) {
-  const kind = task?.type === 'image' ? '生成图片' : task?.modelId === VIDEO_UPSCALE_MODEL_ID ? `高清视频 ${task.quality || ''}`.trim() : '生成视频';
+  const kind = isImage4kTask(task) ? '4K 图片' : task?.type === 'image' ? '生成图片' : task?.modelId === VIDEO_UPSCALE_MODEL_ID ? `高清视频 ${task.quality || ''}`.trim() : '生成视频';
   return `${kind} ${new Date(task?.createdAt || Date.now()).toLocaleString('zh-CN')}${extension}`;
 }
 async function servePendingGenerationSource(res, asset) {
@@ -2181,6 +2218,8 @@ async function archiveGenerationWithRetry(userId, task) {
         if (!asset?.objectKey) throw new Error('Midjourney 切图未完成云端保存');
         outputTask.assetId = asset.id;
         if (current.styleReferenceSkipped !== undefined) outputTask.styleReferenceSkipped = current.styleReferenceSkipped;
+        // Later 4K upscales need the original job and the picture's place in it.
+        if (current.midjourney4kJob) outputTask.midjourney4kSource = { ...current.midjourney4kJob, index:Number(outputTask.midjourneyOutputIndex) || 0 };
         outputTask.archiveFailureCount = 0;
         outputTask.archivePending = false;
         outputTask.localDeliveryDeadlineAt = '';
@@ -2240,6 +2279,10 @@ async function completeGenerationResult(userId, task, result) {
   clearPollFailureState(task);
   if (isMidjourneyGridTask(task)) {
     task.midjourneyImageUrls = Array.isArray(result.urls) && result.urls.length === midjourneyOutputCount ? result.urls : [];
+    if (supports4k(task, result)) task.midjourney4kJob = {
+      taskId:task.providerTaskId,
+      route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId'].map(key => [key, task[key]])),
+    };
     task.archivePending = true;
     task.localReadyAt = '';
     task.localDeliveryDeadlineAt = now();
@@ -2368,6 +2411,7 @@ async function failGeneration(userId, task, error) {
     task.creditStatus = 'included';
     return;
   }
+  if (error.upscaleGone) image4k.markSourceGone(userId, task);
   await refundFailedOutput(userId,task);
 }
 async function refundFailedOutput(userId,task) {
@@ -2692,7 +2736,11 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     startPhase:`${task.provider}-image-recovery-running`,
     finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
-    poll:({ pollOnce }) => imageProviderFor(task).pollImage(task.providerTaskId, imagePersistenceHooks(userId, task), videoPollStartedAt(task), { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId }),
+    poll:({ pollOnce }) => {
+      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId };
+      const provider = imageProviderFor(task), hooks = imagePersistenceHooks(userId, task), startedAt = videoPollStartedAt(task);
+      return isImage4kTask(task) ? provider.poll4k(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
+    },
     missingUrlMessage:'图片任务完成，但没有返回结果地址',
     logScope:'image',
     logContext:() => ({ providerTaskId:task.providerTaskId }),
@@ -3255,6 +3303,25 @@ const videoUpscale = createVideoUpscaleService({
   safeId,
   now,
 });
+const image4k = createImage4kService({
+  findGeneration,
+  saveGeneration,
+  findAsset,
+  enqueueGenerationJob: job => { enqueueGenerationJob(job); drainGenerationJobs(); },
+  chargeGenerationMicro,
+  walletOf,
+  currentPricing,
+  pricingSnapshot,
+  creditsToMicro,
+  modelPrice,
+  discountedSnapshot,
+  discountEntryFields,
+  modelDiscountBp:userModelDiscountBp,
+  publicGeneration,
+  safeId,
+  available:image4kAvailable,
+  now,
+});
 // enforce (default) shows the check dialog and asks for confirmation on red
 // marks; shadow only records matches; off skips the check entirely.
 const promptPrecheckMode = ['off', 'shadow', 'enforce'].includes(process.env.PROMPT_PRECHECK_MODE) ? process.env.PROMPT_PRECHECK_MODE : 'enforce';
@@ -3330,6 +3397,7 @@ async function createLyricsTask({ user, scope, id, prompt, maxCostMicro = Infini
 const generationRoute = createGenerationRouteHandler({
   selectImageRoute,
   videoUpscale,
+  image4k,
   speech,
   bodyJson,
   sendJson,
@@ -3497,6 +3565,7 @@ const openAiRoute = createOpenAiCompatRoute({
   apiCatalog:apiModelCatalog,
   submitGeneration:generationRoute.submit,
   submitLyrics:createLyricsTask,
+  submitImage4k:image4k.create,
   findGeneration,
   publicGeneration,
   findAsset,
@@ -3674,7 +3743,7 @@ const agentRoute = createAgentRouteHandler({
   findGeneration,publicGeneration,findAsset,publicAsset,walletOf,
 });
 
-export const __test = { imageProviderFor, ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
+export const __test = { validateReferenceAssets, generatedImageByteLimit, imageProviderFor, ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
 const server = http.createServer(async (req, res) => {
   let finishRequest;
   const requestWork = runtimeLifecycle.track(new Promise(resolve => { finishRequest = resolve; }));

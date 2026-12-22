@@ -1,8 +1,8 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
-import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=9';
-import { mountSampleWidget, sampleWidgetHtml } from './docs.js?v=17';
-import { guidePages } from './docs-guides.js?v=3';
+import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=10';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=18';
+import { guidePages } from './docs-guides.js?v=4';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];
@@ -45,7 +45,7 @@ const FEATURES = [
   { id:'frames', label:'首尾帧', test:model => (model.modes || []).some(mode => mode.mode === 'first_last') },
   { id:'video', label:'参考视频', test:model => has(model, 'video') },
   { id:'audio', label:'参考音频', test:model => has(model, 'audio') || (model.type === 'music' && (model.modes || []).some(mode => mode.action)) },
-  { id:'4k', label:'4K', test:model => (model.pricing || []).some(row => /4k/i.test(row.quality)) || (model.modes || []).some(mode => (mode.resolutions || []).some(value => /4k/i.test(value))) },
+  { id:'4k', label:'4K', test:model => Boolean(model.upscale) || (model.pricing || []).some(row => /4k/i.test(row.quality)) || (model.modes || []).some(mode => (mode.resolutions || []).some(value => /4k/i.test(value))) },
   { id:'fixed', label:'按次计费', test:model => model.type === 'video' && (model.pricing || []).some(row => row.unit !== 'second') },
 ];
 const ALIASES = [[/^kling/, '可灵 快手'], [/^(wan|happywan)/, '万相 通义 阿里'], [/^seedance/, '即梦 豆包 字节 火山'], [/^seedream/, '即梦 豆包 字节 火山'], [/^midjourney/, 'mj'], [/^gpt-image/, 'openai'], [/^nano-banana/, 'gemini google 谷歌'], [/^minimax/, '海螺'], [/^grok/, 'xai']];
@@ -110,9 +110,42 @@ function paramHtml(param, model) {
   </div>`;
 }
 
+/** 4K upscaling belongs to the Midjourney versions that offer it, so it is documented on their own pages. */
+function upscaleSection(model) {
+  if (!model.upscale) return [];
+  const params = [
+    { name:'image_id', type:'string', required:true, description:'本模型已完成的图片任务 ID，以 img_ 开头。' },
+    { name:'index', type:'integer', default:0, description:'要超分第几张，对应查询结果 data 中的 index，从 0 开始。' },
+  ];
+  return [{ id:'upscale', title:'4K 超分', html:`
+    <p>图片生成后，可以选一张放大到 4K 并补充细节，每张 <b>${formatNumber(model.upscale.credits, 4)}</b> 积分（¥${formatNumber(model.upscale.yuan, 4)}）。结果是一张新图片，原图保留。</p>
+    <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.upscale.endpoint}`)}</li></ul>
+    <h3>哪些图片可以超分</h3>
+    <p>查询本模型的图片任务时，<code>data</code> 里每张图片都带有 <code>upscalable</code>，为 <code>true</code> 就可以超分。草稿模式的图片不支持，超分得到的图片也不能再次超分。</p>
+    ${codeBlock(`"data": [\n  { "index": 0, "upscalable": true, "url": "https://..." },\n  { "index": 1, "upscalable": true, "url": "https://..." }\n]`)}
+    <h3>请求参数</h3>
+    <div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>
+    <p>不需要传 <code>model</code> 和 <code>prompt</code>，画幅与原图一致。完整代码见调用示例中的“4K 超分”。</p>
+    <h3>返回与计费</h3>
+    <ul>
+      <li>提交后立即返回一个新的图片任务，用它的 <code>id</code> 调用 <code>GET /v1/images/{id}</code> 查询，通常 1–2 分钟完成。<code>source</code> 是被超分的那张图片。</li>
+      <li>输出尺寸：1:1 为 4096×4096，3:4 为 3712×4928，16:9 为 5824×3264，21:9 为 6720×2880。文件通常为 20–40 MB 的 PNG。</li>
+      <li>每次超分一张。要超分多张，用不同的 <code>index</code> 分别提交，可以同时进行。</li>
+      <li>同一张图片再次提交会返回已有的任务，不会重复扣费；上次失败或结果已删除时，会重新超分并计费。</li>
+      <li>请在图片生成后尽快超分，放置太久可能无法处理。超分失败会自动退回积分。</li>
+    </ul>
+    <h3>常见错误</h3>
+    <div class="table-wrap"><table class="data-table code-table"><thead><tr><th scope="col">错误码</th><th scope="col">说明</th></tr></thead><tbody>
+      <tr><td><code>upscale_not_supported</code></td><td>400，这张图片不能超分，请选择 <code>upscalable</code> 为 <code>true</code> 的图片</td></tr>
+      <tr><td><code>task_not_completed</code></td><td>409，图片还在生成中，完成后再提交</td></tr>
+      <tr><td><code>UPSCALE_SOURCE_EXPIRED</code></td><td>任务失败，图片已无法超分，请重新生成图片</td></tr>
+      <tr><td><code>UPSCALE_FAILED</code></td><td>任务失败，可以直接重新提交</td></tr>
+    </tbody></table></div>` }];
+}
+
 function modelPage(model) {
   const params = [{ name:'model', type:'string', required:true, description:`固定填写 ${model.id}。` }, ...model.parameters];
-  const sections = [{ id:'params', title:'参数', html:`<div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>` }, ...modelSpecSections(model)];
+  const sections = [{ id:'params', title:'参数', html:`<div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>` }, ...modelSpecSections(model), ...upscaleSection(model)];
   const siblings = modelFamilies(state.catalog.filter(item => item.type === model.type)).find(family => family.models.includes(model));
   const guide = { image:['/docs/images', '图片生成接口'], video:['/docs/videos', '视频生成接口'], music:['/docs/music', '音乐生成接口'] }[model.type];
   const seconds = model.type === 'video' && model.pricing?.some(row => row.unit === 'second') ? defaultSeconds(model) : 0;
@@ -277,6 +310,7 @@ let searchIndex = null;
 /** Models first, then guide pages, their headings, and every parameter, endpoint or code listed in a table. */
 export function buildSearchIndex(catalog, pages, parse = html => new DOMParser().parseFromString(html, 'text/html')) {
   const index = catalog.map(model => ({ group:'模型', title:model.name, note:model.id, path:modelPath(model), text:modelText(model), logo:model }));
+  for (const model of catalog) if (model.upscale) index.push({ group:'文档', title:'4K 超分', note:model.name, path:`${modelPath(model)}#upscale`, text:`4k 超分 放大 高清 upscale upscalable ${model.upscale.endpoint} image_id upscale_not_supported upscale_source_expired upscale_failed ${modelText(model)}` });
   for (const page of pages) {
     const path = `/docs/${page.id}`;
     let entry = { group:'文档', title:page.title, note:page.summary, path, text:`${page.title} ${page.summary}`.toLowerCase() };

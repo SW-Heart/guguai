@@ -1,4 +1,4 @@
-import { canvasGenerationOptions } from './canvas-generation.js?v=48';
+import { canvasGenerationOptions } from './canvas-generation.js?v=49';
 import { isMidjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=3';
 
 

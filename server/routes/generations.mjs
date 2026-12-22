@@ -13,6 +13,7 @@ import { applyDramaStyle, projectDramaStyleSnapshot } from '../../lib/drama-styl
 
 export function createGenerationRouteHandler({
   videoUpscale,
+  image4k = null,
   speech,
   bodyJson,
   sendJson,
@@ -244,6 +245,17 @@ export function createGenerationRouteHandler({
         saveGeneration(user.id, task);
       }
       return sendJson(res, 200, { tasks:tasks.map(publicGeneration), balance:walletOf(user.id).balance }), true;
+    }
+    if (url.pathname === '/api/generations/image-4k' && req.method === 'POST') {
+      const user = await requireUser(req, res); if (!user) return true;
+      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
+      const input = await bodyJson(req);
+      try { return sendJson(res, 202, await image4k.createForClient({ user, scope, input })), true; }
+      catch (error) {
+        if (error.statusCode) return sendJson(res, error.statusCode, { error:error.message, ...(error.code ? { code:error.code } : {}), ...(error.balance !== undefined ? { balance:error.balance } : {}) }), true;
+        console.error('[image-4k] request failed', { message:error.message });
+        return sendJson(res, 502, { error:'4K 超分暂时不可用，请稍后重试' }), true;
+      }
     }
     const upscaleAction = { '/api/generations/upscale/quote':'quote', '/api/generations/upscale':'create', '/api/generations/upscale/complete':'complete' }[url.pathname];
     if (upscaleAction && req.method === 'POST') {

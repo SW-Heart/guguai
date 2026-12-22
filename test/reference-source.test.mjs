@@ -112,6 +112,6 @@ test('the Assistant tools and submissions use the copy-keeping reader', async ()
   assert.match(block, /ensureLocalAsset:ensureAgentMediaFile/);
   assert.match(block, /generate:async args => \{ await prepareAgentReferences\(args\.user\.id, args\.scope, args\.input\?\.referenceAssetIds\); return generationRoute\.submit\(args\); \}/);
   // Paid reference staging stays strict.
-  const staging = source.slice(source.indexOf('async function stageImageReference('), source.indexOf('async function stageImageReference(') + 400);
+  const staging = source.slice(source.indexOf('async function stageImageReference('), source.indexOf('async function resolveImageRefs('));
   assert.match(staging, /ensureLocalAsset\(userId, asset, targetDir\)/);
 });

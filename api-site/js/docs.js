@@ -1,5 +1,5 @@
 // Code samples and sample responses, generated from the live model catalog.
-import { isMidjourney, $, $$, escapeHtml, state } from './core.js?v=9';
+import { isMidjourney, $, $$, escapeHtml, state } from './core.js?v=10';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
@@ -61,6 +61,7 @@ export function sampleScenarios(model) {
     { id:'text', label:'文生图' },
     ...(model.limits?.reference_images ? [{ id:'url', label:'参考图（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
     ...(isMidjourney(model) ? [{ id:'style', label:'风格参考' }] : []),
+    ...(model.upscale ? [{ id:'upscale', label:'4K 超分' }] : []),
   ];
 }
 
@@ -68,6 +69,7 @@ const SCENARIO_NOTES = {
   url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
   style:'style_reference 只决定画面风格，可以填风格图、风格编号，或两者一起放进数组；style_weight 调整强度，默认 100。要保留图中的人物或物品，请改用 image。',
+  upscale:'image_id 填已完成的图片任务 ID，index 是其中第几张（从 0 开始）；只能选查询结果中 upscalable 为 true 的图片。每次超分一张，要超分多张就分别提交。',
   first_last:'input_reference 按顺序传首帧和尾帧两张图片，也可以只传首帧；可以是链接、data URL 或上传的文件。',
   custom:'prompt 填歌词，用空行分隔段落，可以用 [主歌]、[副歌] 标记段落；style 描述曲风、乐器和情绪。',
   instrumental:'纯音乐不需要歌词，用 style 描述曲风、乐器和节奏。',
@@ -164,6 +166,7 @@ function sampleMode(model, scenario) {
 }
 
 function mediaFields(model, scenario) {
+  if (scenario === 'upscale') return [['image_id', 'img_xxx'], ['index', 0]];
   const video = model.type === 'video';
   const mode = sampleMode(model, scenario);
   const size = video
@@ -209,6 +212,15 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
   const completedAt = done ? EXAMPLE_CREATED + (model.type === 'image' ? 40 : 150) : null;
   const [prefix, path] = { image:['img', 'images'], video:['video', 'videos'], music:['music', 'music'] }[model.type];
   const id = `${prefix}_${EXAMPLE_TASK_ID}`;
+  if (scenario === 'upscale') {
+    const finished = done ? EXAMPLE_CREATED + 110 : null;
+    return {
+      id:'img_yyy', object:'image', model:'midjourney-4k', status, progress:done ? 100 : 0,
+      created_at:EXAMPLE_CREATED, completed_at:finished, expires_at:done ? finished + 24 * 3600 : null,
+      n:1, size:model.parameters?.find(param => param.name === 'size')?.default || '1:1', resolution:'4k', source:{ image_id:request.image_id, index:request.index },
+      credits:model.upscale.credits, data:done ? [{ index:0, url:`${base}/images/img_yyy/content?index=0&token=...` }] : [], error:null,
+    };
+  }
   const head = {
     id, object:model.type, model:model.id, status, progress:done ? 100 : 0,
     created_at:EXAMPLE_CREATED, completed_at:completedAt, expires_at:done ? completedAt + 24 * 3600 : null,
@@ -235,7 +247,7 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
   return {
     ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
     ...(done && request.style_reference ? { style_reference_applied:true } : {}),
-    credits:sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(), error:null,
+    credits:sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(isMidjourney(model) ? () => ({ upscalable:Boolean(model.upscale) }) : undefined), error:null,
   };
 }
 
@@ -249,6 +261,7 @@ export function responseText(value) {
 
 function responseNote(model, scenario) {
   const created = `创建成功时先返回同样结构的任务：status 为 queued，${model.type === 'video' ? 'url 为 null' : 'data 为空数组'}；完成后再查询，返回如上。`;
+  if (scenario === 'upscale') return `${created}结果是一张新的图片，原图保留；source 是被超分的那张图片。`;
   if (isMidjourney(model)) return `${created}四张图是四个独立的图片链接，不是一张四宫格拼图。n 为 8 时返回 index 0–7，按 2 组计费；其中一组失败时只返回另一组的 4 张，失败的一组退回积分。`;
   if (model.type === 'image') return `${created}n 大于 1 时，data 中每张图片一项。`;
   if (scenario === 'url' && model.id.startsWith('happywan')) return `${created}参考视频的时长也会计费，实际 credits 会高于示例。`;
@@ -265,17 +278,18 @@ export function modelSamples(model, scenario = 'text') {
   const base = state.baseUrl || `${location.origin}/v1`;
   const video = model.type === 'video';
   const withReference = !['text', 'style'].includes(scenario);
-  const path = video ? '/videos' : withReference ? '/images/edits' : '/images/generations';
+  const upscale = scenario === 'upscale';
+  const path = video ? '/videos' : upscale ? '/images/upscale' : withReference ? '/images/edits' : '/images/generations';
   const queryPath = video ? '/videos' : '/images';
-  const idExample = video ? 'video_xxx' : 'img_xxx';
-  const interval = video ? 10 : 5;
+  const idExample = video ? 'video_xxx' : upscale ? 'img_yyy' : 'img_xxx';
+  const interval = video || upscale ? 10 : 5;
   const fields = mediaFields(model, scenario);
   const imageField = video ? 'input_reference' : 'image';
   const resultText = video ? 'url 就是视频链接' : 'data[].url 就是图片链接';
   const resultPy = video ? 'print("视频链接:", task["url"])' : 'print("图片链接:", [item["url"] for item in task["data"]])';
   const resultJs = video ? "console.log('视频链接:', task.url);" : "console.log('图片链接:', task.data.map(item => item.url));";
   const upload = scenario === 'file';
-  const step1 = upload ? '1. 创建任务：用 multipart/form-data 上传本地图片，返回任务 ID' : '1. 创建任务，返回任务 ID';
+  const step1 = upload ? '1. 创建任务：用 multipart/form-data 上传本地图片，返回任务 ID' : upscale ? '1. 选一张已生成的图片提交 4K 超分，返回新的任务 ID' : '1. 创建任务，返回任务 ID';
 
   const pyCreate = upload
     ? `with open("reference.png", "rb") as image:
@@ -353,7 +367,7 @@ ${fields.map(([key, value]) => `  -F "${key}=${value}" \\`).join('\n')}
   -d '{
 ${fields.map(([key, value]) => `    "${key}": ${JSON.stringify(value).replace(/","/g, '", "')}`).join(',\n')}
   }'`;
-  const curl = `# ${step1.replace('返回任务 ID', '返回 JSON 中的 id 就是任务 ID')}（例如 ${idExample}）
+  const curl = `# ${step1.replace('返回任务 ID', '返回 JSON 中的 id 就是任务 ID').replace('返回新的任务 ID', '返回 JSON 中的 id 就是新的任务 ID')}（例如 ${idExample}）
 ${curlCreate}
 
 # 2. 用任务 ID 查询：未完成时返回 status 和 progress，

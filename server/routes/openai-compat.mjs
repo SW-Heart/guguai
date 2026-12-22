@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
+import { IMAGE_4K_MODEL_ID } from '../../public/features/generation/image-4k.js';
+import { normalizeImageRequest, normalizeImageUpscaleRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject } from '../../lib/api-catalog.mjs';
 import { assertPublicUrl, decodeDataUrl, fetchRemoteMedia, mediaKind, sniffMediaType } from '../../lib/remote-media.mjs';
 import { billsReferenceVideoSeconds } from '../../lib/video-capabilities.mjs';
 import { generationRequestFingerprint } from '../../lib/generation-service.mjs';
@@ -83,6 +84,7 @@ export function createOpenAiCompatRoute({
   apiCatalog,
   submitGeneration,
   submitLyrics,
+  submitImage4k,
   findGeneration,
   publicGeneration,
   findAsset,
@@ -394,9 +396,10 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
+      ...(task.params.image_id ? { source:{ image_id:task.params.image_id, index:task.params.index } } : {}),
       ...(styleSkipped === undefined ? {} : { style_reference_applied:!styleSkipped }),
       credits:state.credits,
-      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id), completedAt ? completedAt + RESULT_RETENTION_SECONDS : null) })),
+      data:state.completed.map(generation => ({ index:task.generationIds.indexOf(generation.id), url:contentUrl(req, userId, task, task.generationIds.indexOf(generation.id), completedAt ? completedAt + RESULT_RETENTION_SECONDS : null), ...(midjourneyModel(task.modelId) ? { upscalable:Boolean(publicGeneration(generation).canUpscale4k) } : {}) })),
       error:state.error,
     };
   }
@@ -493,6 +496,67 @@ export function createOpenAiCompatRoute({
       if (remaining <= 0) return { status:409, data:{ error:'已达到该 API 密钥的额度上限', code:'AGENT_BUDGET_EXCEEDED' } };
       return submit(remaining);
     });
+  }
+
+  // Enlarges one picture of a finished image task to 4K. The result is a new
+  // image task, so it is queried, downloaded and deleted like any other.
+  async function createImage4k(req, res, ctx) {
+    const { user, key } = ctx.auth;
+    limitRate(createLimiter, key.id);
+    const body = await readBody(req);
+    ctx.modelId = IMAGE_4K_MODEL_ID;
+    let input;
+    try { input = normalizeImageUpscaleRequest(body); }
+    catch (error) { throw new ApiError(error.statusCode || 400, error.message, { code:error.apiCode || 'invalid_parameter', param:error.apiParam || null }); }
+    const idempotencyKey = idempotencyKeyOf(req);
+    const requestHash = sha256(JSON.stringify({ kind:'image-4k', input }));
+    const replay = () => {
+      const existing = idempotencyKey ? repo.findTaskByIdempotencyKey(user.id, idempotencyKey) : null;
+      if (existing && existing.requestHash !== requestHash) throw new ApiError(409, '同一个 Idempotency-Key 不能用于不同请求', { code:'idempotency_key_reused' });
+      return existing;
+    };
+    const send = task => {
+      ctx.taskId = task.id;
+      return sendApiJson(res, 200, objectFor(req, user.id, task));
+    };
+    const repeated = replay();
+    if (repeated) return send(repeated);
+    const source = findOwnTask(user.id, input.imageId, 'image');
+    const generationId = source.generationIds[input.index];
+    if (!generationId) throw new ApiError(400, `index 需为 0–${source.generationIds.length - 1} 的整数`, { code:'invalid_parameter', param:'index' });
+    const sourceStatus = findGeneration(user.id, generationId, API_SCOPE)?.status;
+    if (['queued', 'running'].includes(sourceStatus)) throw new ApiError(409, '图片还在生成中，完成后才能超分', { code:'task_not_completed' });
+    const requestId = requestIdFor(user.id, idempotencyKey);
+    const taskId = `${KINDS.image.prefix}_${requestId.slice(3, 35)}`;
+    let created;
+    const result = await withinKeyLimit(key, async maxCostMicro => {
+      try {
+        created = await submitImage4k({ user, scope:API_SCOPE, sourceGenerationId:generationId, maxCostMicro, taskExtras:{ apiTaskId:taskId, apiKeyId:key.id } });
+        return { status:202, data:created.task };
+      } catch (error) {
+        if (!error.statusCode) throw error;
+        return { status:error.statusCode, data:{ error:error.message, code:error.code } };
+      }
+    });
+    if (result.status >= 400) {
+      if (result.data.code === 'UPSCALE_NOT_SUPPORTED') throw new ApiError(400, '这张图片不支持 4K 超分，请使用查询结果中 upscalable 为 true 的图片', { code:'upscale_not_supported', param:'image_id' });
+      throw submissionError(result);
+    }
+    // The same picture is enlarged only once; a repeat returns the first task.
+    const existing = created.existing && repo.findTask(user.id, created.task.apiTaskId);
+    if (existing) return send(existing);
+    const task = {
+      id:created.task.apiTaskId, userId:user.id, keyId:key.id, kind:'image', modelId:IMAGE_4K_MODEL_ID, requestId, idempotencyKey:idempotencyKey || null, requestHash,
+      generationIds:[created.task.id], params:{ size:source.params.size, resolution:'4k', image_id:source.id, index:input.index }, createdAt:now(),
+    };
+    try { repo.createTask(task); }
+    catch (error) {
+      const winner = replay() || repo.findTask(user.id, task.id);
+      if (!winner) throw error;
+      return send(winner);
+    }
+    if (!created.existing) ctx.costMicro = Number(created.task.creditCostMicro || 0);
+    return send(task);
   }
 
   async function createLyrics(req, res, ctx) {
@@ -706,6 +770,7 @@ export function createOpenAiCompatRoute({
       return sendApiJson(res, 200, model);
     }
     if (pathname === '/v1/images/generations' && req.method === 'POST') return createTask(req, res, 'image', ctx);
+    if (pathname === '/v1/images/upscale' && req.method === 'POST') return createImage4k(req, res, ctx);
     if (pathname === '/v1/images/edits' && req.method === 'POST') return createTask(req, res, 'image', ctx, { requireImage:true });
     if (pathname === '/v1/videos' && req.method === 'POST') return createTask(req, res, 'video', ctx);
     if (pathname === '/v1/images' && req.method === 'GET') return listTasks(req, res, url, 'image', userId);

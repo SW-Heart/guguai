@@ -1,0 +1,106 @@
+import { parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
+import { midjourneyModel } from '../lib/midjourney-models.mjs';
+import { visibleGenerationPrompt } from '../lib/drama-style.mjs';
+import { IMAGE_4K_CREDITS, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from '../public/features/generation/image-4k.js';
+
+const maxAttempts = 50;
+
+function httpError(statusCode, message, extra = {}) {
+  return Object.assign(new Error(message), { statusCode, ...extra });
+}
+
+/**
+ * Whether the pictures of a finished job can be upscaled to 4K. Only the job
+ * itself is asked here, once, when it completes. The channel lists the same
+ * buttons for every job, so its answer alone is not enough: drafts and Niji 8
+ * have them too but never reach 4K.
+ */
+export function supports4k(task, result) {
+  return Boolean(result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k
+    && !task.midjourneyOptions?.draft && !parseMidjourneyPrompt(task.prompt).switches.has('draft'));
+}
+
+export function createImage4kService({
+  findGeneration, saveGeneration, findAsset, enqueueGenerationJob, chargeGenerationMicro, walletOf,
+  currentPricing, pricingSnapshot, creditsToMicro, modelPrice, discountedSnapshot, discountEntryFields, modelDiscountBp,
+  publicGeneration, safeId, available, now = () => new Date().toISOString(),
+} = {}) {
+  /** Safe to call for every task in a list: reads only the task itself. */
+  function eligible(task) {
+    return Boolean(task?.midjourney4kSource && !task.midjourney4kGone && task.type === 'image' && task.status === 'completed'
+      && !task.userDeleted && available());
+  }
+
+  function price(userId) {
+    const pricing = currentPricing();
+    const credits = Number(modelPrice(pricing, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, IMAGE_4K_CREDITS));
+    return discountedSnapshot(pricingSnapshot({ ...pricing, imagePerRequestMicro:creditsToMicro(credits) }, 'image', 1), modelDiscountBp(userId, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY));
+  }
+
+  // A finished result whose file was never saved and has since expired is gone.
+  function stillUsable(userId, task) {
+    if (task.userDeleted || task.status === 'failed') return false;
+    if (task.status !== 'completed') return true;
+    const asset = task.assetId && findAsset(userId, task.assetId);
+    return Boolean(asset && asset.remoteStatus !== 'expired');
+  }
+
+  /**
+   * Starts the 4K upscale of one picture, or returns the one it already has.
+   * IDs follow from the source picture, so a double click or a repeated
+   * request finds the same record and can never charge twice.
+   */
+  async function create({ user, scope, sourceGenerationId, maxCostMicro = Infinity, taskExtras = {} }) {
+    const source = findGeneration(user.id, safeId(sourceGenerationId), scope);
+    if (!source || source.userDeleted) throw httpError(404, '图片不存在，请刷新后重试');
+    let id = '';
+    for (let attempt = 1; attempt <= maxAttempts && !id; attempt++) {
+      const candidate = `${source.id}-4k${attempt === 1 ? '' : `-${attempt}`}`;
+      const existing = findGeneration(user.id, candidate);
+      if (!existing) id = candidate;
+      else if (stillUsable(user.id, existing)) return { task:existing, existing:true, balance:walletOf(user.id).balance };
+    }
+    if (!available()) throw httpError(503, '4K 超分暂时不可用，请稍后重试');
+    if (!id || !eligible(source)) throw httpError(409, '这张图片不支持 4K 超分', { code:'UPSCALE_NOT_SUPPORTED' });
+    const snapshot = price(user.id);
+    if (snapshot.totalMicro > maxCostMicro) throw httpError(409, '费用超过本次预算', { code:'AGENT_BUDGET_EXCEEDED' });
+    const origin = source.midjourney4kSource;
+    const createdAt = now();
+    const task = {
+      ...taskExtras,
+      id, ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId,
+      ...(source.dramaProjectId ? { dramaProjectId:source.dramaProjectId } : {}),
+      type:'image', prompt:String(visibleGenerationPrompt(source) || ''), referenceAssetIds:[],
+      provider:'tuzi', model:'', modelId:IMAGE_4K_MODEL_ID, size:source.size || '', quality:'4k', aspectRatio:source.aspectRatio || '',
+      // Only the account that drew the picture can enlarge it.
+      ...origin.route,
+      image4k:{ sourceGenerationId:source.id, sourceTaskId:origin.taskId, index:origin.index },
+      creditCost:snapshot.total, creditCostMicro:snapshot.totalMicro, pricingVersion:snapshot.version, pricingSnapshot:snapshot,
+      creditStatus:'charged', status:'queued', providerTaskId:'', assetId:'', error:'', createdAt, updatedAt:createdAt, finishedAt:null,
+    };
+    const charged = await chargeGenerationMicro(user.id, id, task.creditCostMicro, {
+      modelId:IMAGE_4K_MODEL_ID, contentType:'image', provider:task.provider, pricingVersion:task.pricingVersion,
+      ...discountEntryFields(snapshot, task.creditCostMicro),
+      onCharged:() => saveGeneration(user.id, task),
+    });
+    if (charged.error) throw httpError(charged.status, charged.error, { balance:charged.balance });
+    const saved = findGeneration(user.id, id) || task;
+    if (saved.status === 'queued') enqueueGenerationJob({ userId:user.id, generationId:id });
+    return { task:saved, existing:false, balance:charged.balance };
+  }
+
+  /** The channel no longer has the original: stop offering the button. */
+  function markSourceGone(userId, task) {
+    const source = isImage4kTask(task) && findGeneration(userId, task.image4k?.sourceGenerationId);
+    if (!source || source.midjourney4kGone) return;
+    source.midjourney4kGone = true;
+    saveGeneration(userId, source);
+  }
+
+  async function createForClient({ user, scope, input }) {
+    const result = await create({ user, scope, sourceGenerationId:input.sourceGenerationId });
+    return { tasks:[publicGeneration(result.task)], existing:result.existing, balance:result.balance };
+  }
+
+  return Object.freeze({ eligible, create, createForClient, markSourceGone });
+}

@@ -94,7 +94,7 @@ export function applyPromptRepair(prompt, text) {
 export async function repairGenerationPrompt(task, error, { callLlm, config, save, guidance = loadPromptRepairGuidance, now = () => new Date().toISOString() }) {
   // Upscale tasks only carry the source work's description for display; it
   // never reaches the upscale service, so there is nothing to repair.
-  if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || !isPromptRejection(error)) return false;
+  if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || task.image4k || !isPromptRejection(error)) return false;
   const previous = task.promptRepair;
   const attempts = previous?.attempts || (previous ? [{ ...previous, generationRetryCount: previous.generationRetryCount ?? 1 }] : []);
   const attemptCount = Math.max(Number(previous?.attemptCount) || 0, attempts.length);

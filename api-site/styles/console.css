@@ -418,11 +418,11 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .docs-page :is(h2, h3, section)[id] { scroll-margin-top: calc(var(--top-bar) + 20px); }
 .docs-page p, .docs-page li { color: var(--ink-2); }
 .guide-body { min-width: 0; font-size: 14.5px; line-height: 1.8; }
-.guide-body > ul:not(.endpoint-list) { display: grid; gap: 6px; padding-left: 1.2em; }
+.guide-body > ul:not(.endpoint-list), .spec-section > ul:not(.endpoint-list) { display: grid; gap: 6px; padding-left: 1.2em; }
 .guide-body .table-wrap { margin: 14px 0; }
 .guide-body .data-table td { vertical-align: top; line-height: 1.75; }
 .guide-body .data-table td:first-child:not(:only-child) { min-width: 130px; }
-.guide-body :is(p, li, td) a, .start-steps p a, .param-values a, .endpoint-list a { color: var(--blue-deep); text-decoration: underline; text-decoration-color: rgb(70 69 191 / 35%); }
+.guide-body :is(p, li, td) a, .spec-section p a, .start-steps p a, .param-values a, .endpoint-list a { color: var(--blue-deep); text-decoration: underline; text-decoration-color: rgb(70 69 191 / 35%); }
 .docs-head { margin-bottom: 24px; }
 .docs-head p { max-width: 68ch; margin: 8px 0 0; color: var(--muted); font-size: 15px; }
 .docs-outline { position: sticky; top: calc(var(--top-bar) + 36px); display: flex; flex-direction: column; font-size: 13px; }
@@ -524,6 +524,7 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .spec-section h2 { margin: 28px 0 10px; }
 .spec-section .data-table { font-size: 12.5px; }
 .spec-section .data-table :is(th, td) { padding-inline: 12px; }
+.spec-section .code-table code { white-space: nowrap; }
 .param-list { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .param { padding: 16px 20px; }
 .param + .param { border-top: 1px solid var(--line); }

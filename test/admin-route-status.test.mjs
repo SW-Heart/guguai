@@ -109,7 +109,7 @@ test('image route jump only targets enabled unusable routes', () => {
 });
 
 test('admin entry loads the updated route status logic', () => {
-  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=116"/);
+  assert.match(readFileSync(new URL('../public/guguadmin.html', import.meta.url), 'utf8'), /\/guguadmin\.js\?v=117"/);
 });
 
 test('image routes show automatic switching and a temporary pause', () => {

@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
-import { escapeHtml, isMidjourney, state } from './core.js?v=9';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=17';
+import { escapeHtml, isMidjourney, state } from './core.js?v=10';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=18';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {
@@ -8,6 +8,7 @@ export function guidePages(catalog) {
   // Midjourney returns groups of four, so the general image example uses a per-image model.
   const image = catalog.find(model => model.id === 'gpt-image-2') || catalog.find(model => model.type === 'image' && !isMidjourney(model)) || catalog.find(model => model.type === 'image');
   const video = catalog.find(model => model.type === 'video');
+  const upscalable = catalog.find(model => model.upscale);
   const music = catalog.find(model => model.type === 'music');
   const pages = [];
   pages.push({ id:'auth', group:'入门', title:'认证与请求格式', summary:'接口地址、密钥、请求体格式和中文编码。', endpoints:[], samples:[], html:`
@@ -45,6 +46,7 @@ Invoke-RestMethod @request`)}
       <tr><td><code>GET /v1/models/{model}</code></td><td>查看单个模型的参数、生成方式和价格</td></tr>
       <tr><td><code>POST /v1/images/generations</code></td><td>创建图片任务</td></tr>
       <tr><td><code>POST /v1/images/edits</code></td><td>使用参考图创建图片任务</td></tr>
+      ${upscalable ? `<tr><td><code>POST /v1/images/upscale</code></td><td>Midjourney 图片 4K 超分，见 <a href="/docs/models/${upscalable.id}#upscale" data-route="/docs/models/${upscalable.id}#upscale">${escapeHtml(upscalable.name)}</a></td></tr>` : ''}
       <tr><td><code>GET /v1/images/{id}</code></td><td>查询图片任务</td></tr>
       <tr><td><code>GET /v1/images/{id}/content?index=0</code></td><td>下载第 index 张图片</td></tr>
       <tr><td><code>GET /v1/images</code></td><td>列出图片任务，支持 <code>limit</code>、<code>after</code>、<code>order</code></td></tr>
@@ -395,7 +397,7 @@ else:
     <ul>
       <li>价格与 GuGu AI 官网、客户端一致，1 积分 = ¥0.1。各模型价格见 <a href="#models">模型文档</a>，也可以在 <a href="/models" data-route="/models">模型广场</a> 查看。</li>
       <li>创建任务时按所选参数扣除积分，任务对象的 <code>credits</code> 为本次实际扣除的积分；生成失败会自动退回。</li>
-      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，2K 高清的单价更高。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
+      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，2K 高清的单价更高${upscalable ? `；4K 超分每张 ${upscalable.upscale.credits} 积分` : ''}。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
       <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
       <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>

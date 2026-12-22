@@ -19,6 +19,7 @@ import { openLyricsWriter } from '../public/features/music/lyrics.js';
 import { createCreditPresentation } from '../public/features/credits/presentation.js';
 import vm from 'node:vm';
 import { createGenerationPresentation } from '../public/features/generation/presentation.js';
+import * as image4k from '../public/features/generation/image-4k.js';
 import { createCanvasGenerationDraft, canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
 import { normalizeDirectorWorkspace } from '../public/features/drama/director-actions.js';
 import { isInlineGenerator, linkError, generationRequestDraft, resolveGenerationInputs } from '../public/features/drama/canvas-links.js';
@@ -284,9 +285,16 @@ test('music reuses the work grid and card actions, with safe, playable audio', (
     taskLocalSyncing:()=>false,taskDisplayStatus:task=>task.status,cloudCopyGone:()=>false,
     videoUpscale:{canUpscale:()=>false,preparationProgress:()=>null},isVideoUpscaleTask:()=>false,
     localFileAction:()=>'<button class="show-in-folder"></button>',generationModelName:()=> 'Suno v6.1',
+    ...image4k,image4kText:()=>'4K 超分 · 2 积分',state:{tasks:[]},assetImageMarkup:()=>'<img>',cardMediaAttributes:()=>'',
     modelIcon:()=>'<span class="model-logo"></span>',esc:value=>String(value).replaceAll('<','&lt;'),
   });
   vm.runInContext(app.slice(app.indexOf('function trackTime('),app.indexOf('function elementFromHtml(')),context);
+  const picture={id:'p',type:'image',status:'completed',modelId:'midjourney',assetId:'asset'};
+  assert.match(context.taskCard({...picture,canUpscale4k:true}),/data-action="image-4k"[^>]*aria-label="4K 超分 · 2 积分"[^>]*><span class="icon-4k"/);
+  assert.doesNotMatch(context.taskCard(picture),/image-4k|card-4k-badge/,'only pictures the server allows get the button');
+  const large=context.taskCard({...picture,modelId:'midjourney-4k'});
+  assert.match(large,/card-4k-badge/);
+  assert.doesNotMatch(large,/data-action="(?:image-4k|regenerate)"/);
   const song={...simple,id:'song',title:'<track>',status:'completed',duration:221.72,musicVersion:1,musicCoverUrl:'https://cdn2.suno.ai/image_test.jpeg'};
   const html=context.taskCard(song);
   assert.match(html,/class="task-card completed has-track"/);
@@ -448,11 +456,11 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=700'],
-    ['app.js', './drama-studio.js?v=360'],
-    ['app.js', './features/agent/workspace.js?v=225'],
-    ['drama-studio.js', './features/drama/director-workspace.js?v=249'],
-    ['features/agent/workspace.js', '../drama/director-workspace.js?v=249'],
+    ['index.html', '/app.js?v=701'],
+    ['app.js', './drama-studio.js?v=361'],
+    ['app.js', './features/agent/workspace.js?v=226'],
+    ['drama-studio.js', './features/drama/director-workspace.js?v=250'],
+    ['features/agent/workspace.js', '../drama/director-workspace.js?v=250'],
     ['features/drama/director-workspace.js', '../speech/composer.js?v=6'],
     ['features/speech/composer.js', './catalog.js?v=4'],
   ];
@@ -840,7 +848,7 @@ test('the music picker starts a continuation where the sound ends and warns insi
   assert.match(source,/if\(!extend \|\| \(draft\.continueAt!=null && placedFor\.get\(draft\)!==file\.id\)\) return;/);
   const css=readFileSync(new URL('../public/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.music-ref p\.is-warning\{color:var\(--warning\)\}/);
-  for(const [file,url] of [['index.html','/app.js?v=700'],['index.html','/styles.css?v=463'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=249'],['features/agent/workspace.js','../drama/director-workspace.js?v=249'],['app.js','./drama-studio.js?v=360'],['app.js','./features/agent/workspace.js?v=225']]){
+  for(const [file,url] of [['index.html','/app.js?v=701'],['index.html','/styles.css?v=464'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=250'],['features/agent/workspace.js','../drama/director-workspace.js?v=250'],['app.js','./drama-studio.js?v=361'],['app.js','./features/agent/workspace.js?v=226']]){
     assert.ok(readFileSync(new URL('../public/'+file,import.meta.url),'utf8').includes(url),file+': missing '+url);
   }
 });

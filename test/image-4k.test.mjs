@@ -1,0 +1,95 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+import { canUpscaleTo4k, image4kCredits, image4kResultOf } from '../public/features/generation/image-4k.js';
+import { createImage4kService } from '../services/image-4k.mjs';
+import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
+import { insertUser, saveAssetRecord } from '../lib/store.mjs';
+import { __test } from '../server.mjs';
+
+test('the 4K button follows the server and finds the 4K picture already made', () => {
+  const picture = { id:'a', type:'image', status:'completed', modelId:'midjourney' };
+  assert.equal(canUpscaleTo4k({ ...picture, canUpscale4k:true }), true);
+  assert.equal(canUpscaleTo4k(picture), false, 'a Midjourney picture alone is not enough');
+  assert.equal(canUpscaleTo4k({ ...picture, canUpscale4k:true, status:'running' }), false);
+  const copy = (id, status) => ({ id, status, modelId:'midjourney-4k', image4k:{ sourceGenerationId:'a' } });
+  assert.equal(image4kResultOf([copy('x', 'failed'), copy('y', 'completed')], 'a').id, 'y');
+  assert.equal(image4kResultOf([copy('x', 'failed')], 'a'), null);
+  assert.equal(image4kCredits([{ modelId:'midjourney-4k', credits:3 }]), 3);
+  assert.equal(image4kCredits([]), 2);
+});
+
+function service(overrides = {}) {
+  const tasks = new Map(), charges = [], queued = [];
+  const source = { id:'src', type:'image', status:'completed', modelId:'midjourney', prompt:'a cat', size:'1:1', midjourney4kSource:{ taskId:'job', index:1, route:{ imageRouteId:'r', imageRouteAdapter:'tuzi-image' } } };
+  tasks.set('src', source);
+  const api = createImage4kService({
+    findGeneration:(_user, id) => tasks.get(id) || null, saveGeneration:(_user, task) => tasks.set(task.id, task),
+    findAsset:(_user, id) => ({ id, remoteStatus:id === 'gone' ? 'expired' : 'ready' }), enqueueGenerationJob:job => queued.push(job.generationId),
+    chargeGenerationMicro:async (_user, id, micro, { onCharged }) => { if (!charges.some(item => item[0] === id)) { charges.push([id, micro]); onCharged(); } return { balance:8 }; },
+    walletOf:() => ({ balance:9 }), currentPricing:() => ({}), pricingSnapshot:pricing => ({ version:'v', total:pricing.imagePerRequestMicro / 1e6, totalMicro:pricing.imagePerRequestMicro }),
+    creditsToMicro:value => value * 1e6, modelPrice:(_pricing, _model, _quality, fallback) => fallback, discountedSnapshot:value => value, discountEntryFields:() => ({}), modelDiscountBp:() => 0,
+    publicGeneration:task => task, safeId:value => String(value), available:() => true, ...overrides,
+  });
+  const create = (extra = {}) => api.create({ user:{ id:'u' }, scope:{ deviceId:'d', workspaceId:'w' }, sourceGenerationId:'src', ...extra });
+  return { api, create, tasks, charges, queued, source };
+}
+
+test('one picture gets one 4K copy; a failed, deleted or lost one can be made again', async () => {
+  const { create, tasks, charges, queued } = service();
+  const first = await create();
+  assert.deepEqual([first.task.id, first.existing, first.task.creditCost, first.task.quality, first.task.imageRouteId], ['src-4k', false, 2, '4k', 'r']);
+  assert.deepEqual(first.task.image4k, { sourceGenerationId:'src', sourceTaskId:'job', index:1 });
+  assert.equal((await create()).existing, true);
+  Object.assign(tasks.get('src-4k'), { status:'completed', assetId:'saved' });
+  assert.equal((await create()).existing, true);
+  tasks.get('src-4k').assetId = 'gone';
+  assert.equal((await create()).task.id, 'src-4k-2');
+  tasks.get('src-4k-2').status = 'failed';
+  assert.equal((await create()).task.id, 'src-4k-3');
+  tasks.get('src-4k-3').userDeleted = true;
+  assert.equal((await create()).task.id, 'src-4k-4');
+  assert.deepEqual(charges.map(item => item[0]), ['src-4k', 'src-4k-2', 'src-4k-3', 'src-4k-4']);
+  assert.deepEqual(queued, charges.map(item => item[0]));
+});
+
+test('4K is refused before charging when it cannot work', async () => {
+  const off = service({ available:() => false });
+  assert.equal(off.api.eligible(off.source), false);
+  await assert.rejects(off.create(), error => error.statusCode === 503);
+  const { api, create, tasks, charges, source } = service();
+  await assert.rejects(create({ maxCostMicro:1 }), error => error.code === 'AGENT_BUDGET_EXCEEDED');
+  await assert.rejects(create({ sourceGenerationId:'nope' }), error => error.statusCode === 404);
+  api.markSourceGone('u', { modelId:'midjourney-4k', image4k:{ sourceGenerationId:'src' } });
+  assert.equal(api.eligible(tasks.get('src')), false);
+  await assert.rejects(create(), error => error.code === 'UPSCALE_NOT_SUPPORTED');
+  delete source.midjourney4kGone; delete source.midjourney4kSource;
+  await assert.rejects(create(), error => error.code === 'UPSCALE_NOT_SUPPORTED');
+  assert.deepEqual(charges, []);
+});
+
+test('large pictures made here are accepted as references and sent smaller; large uploads are still refused', async t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'image-4k-ref-'));
+  resetForTests();
+  openDatabase({ file:path.join(dir, 'studio.db') });
+  t.after(() => { closeDatabase(); rmSync(dir, { recursive:true, force:true }); });
+  const createdAt = new Date().toISOString();
+  insertUser({ id:'u', username:'ref_user', role:'user', status:'active', passwordHash:'x', credits:0, creditBalanceMicro:0, creditHeldMicro:0, createdAt, updatedAt:createdAt });
+  const MB = 1024 * 1024;
+  const asset = (id, extra) => ({ id, ownerId:'u', kind:'image', name:id, size:35 * MB, mimeType:'image/png', createdAt, updatedAt:createdAt, ...extra });
+  const made = asset('made', { sourceGenerationId:'g', sha256:'a'.repeat(64) });
+  const returned = asset('returned', { source:'upload', sha256:'a'.repeat(64) });
+  const upload = asset('upload', { source:'upload', sha256:'b'.repeat(64) });
+  for (const item of [made, returned, upload]) await saveAssetRecord('u', item);
+  const validate = (ids, options) => __test.validateReferenceAssets('u', ids, null, { requireReadable:false, ...options });
+  assert.deepEqual(await validate(['made', 'returned'], { maxImageBytes:10 * MB }), ['made', 'returned']);
+  assert.deepEqual(await validate(['made', 'returned']), ['made', 'returned']);
+  await assert.rejects(validate(['upload'], { maxImageBytes:10 * MB }), /超过 20 MB/);
+  assert.equal(__test.generatedImageByteLimit('u', made, 'image'), 10 * MB - 1);
+  assert.equal(__test.generatedImageByteLimit('u', returned, 'video'), 20 * MB);
+  assert.equal(__test.generatedImageByteLimit('u', { ...made, size:3 * MB }, 'image'), 0);
+  assert.equal(__test.generatedImageByteLimit('u', upload, 'image'), 0);
+});

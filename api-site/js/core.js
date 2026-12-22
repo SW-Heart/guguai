@@ -83,7 +83,7 @@ export async function loadCatalog({ force = false } = {}) {
 }
 
 // AI lyrics is billed as its own item but is not a model in the catalog.
-export const modelName = id => state.catalog?.find(model => model.id === id)?.name || (id === 'suno-lyrics' ? 'AI 写词' : id);
+export const modelName = id => state.catalog?.find(model => model.id === id)?.name || (id === 'suno-lyrics' ? 'AI 写词' : id === 'midjourney-4k' ? '4K 超分' : id);
 export const typeLabel = type => ({ image:'图片', video:'视频', music:'音乐', lyrics:'写词' })[type] || '视频';
 export const taskStatusText = { queued:'排队中', in_progress:'生成中', completed:'已完成', failed:'失败' };
 

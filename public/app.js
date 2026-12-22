@@ -1,7 +1,7 @@
 import { openLyricsWriter } from './features/music/lyrics.js?v=2';
 import { mountMusicReference, selectMusicReference } from './features/music/reference.js?v=4';
 import { changeMusicMode, musicModels, musicQuantityMax, musicPayload, musicPromptField, musicSettings, musicTags, newMusicDraft, toggleMusicTag } from './features/music/catalog.js?v=7';
-import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=25';
+import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=26';
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
@@ -17,7 +17,8 @@ import { createDesktopScope } from './platform/desktop-scope.js?v=4';
 import { createTaskPoller } from './features/generation/polling.js?v=5';
 import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
-import { createCreditPresentation } from './features/credits/presentation.js?v=11';
+import { IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, image4kIcon, image4kResultOf, isImage4kTask } from './features/generation/image-4k.js?v=2';
+import { createCreditPresentation } from './features/credits/presentation.js?v=12';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
 import { createCreditRedemptionController } from './features/credits/redemption.js?v=1';
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
@@ -234,6 +235,34 @@ const videoUpscale = createVideoUpscaleController({
     if (tasks.length) void loadTasks({ background:true });
   },
 });
+const image4kPending = new Set();
+const image4kText = () => `${IMAGE_4K_LABEL} · ${creditText(image4kCredits(state.config?.modelPrices))} 积分`;
+// One click makes a separate 4K copy. A picture that already has one opens it
+// instead; the server answers with the same record and charges nothing.
+async function upscaleImageTo4k(sourceId) {
+  if (!sourceId || image4kPending.has(sourceId)) return;
+  image4kPending.add(sourceId);
+  try {
+    const result = await api('/api/generations/image-4k', { method:'POST', body:JSON.stringify({ sourceGenerationId:sourceId }) });
+    const [task] = result.tasks;
+    state.tasks = [task, ...state.tasks.filter(item => item.id !== task.id)];
+    mergeTasksIntoLoadedHistory([task]);
+    if (result.balance !== undefined) setCreditBalance(result.balance);
+    renderTasks();
+    if (result.existing && task.status === 'completed') {
+      if (task.assetId && !fileById(task.assetId)) await loadFilesByIds([task.assetId]).catch(error => console.warn('[image-4k] 作品读取失败', error.message));
+      if (state.detailTaskId) closeGenerationDetail();
+      openGenerationDetail(task.id);
+      return;
+    }
+    if (state.detailTaskId) closeGenerationDetail();
+    toast(result.existing ? '这张图片的 4K 版本正在生成' : '已开始生成 4K 图片');
+    scheduleTaskPoll(0);
+  } catch (error) {
+    if (!isInsufficientCreditsError(error)) toast(error.message);
+    if (error.code === 'UPSCALE_NOT_SUPPORTED') void loadTasks({ background:true });
+  } finally { image4kPending.delete(sourceId); }
+}
 function assetImageMarkup(file, alt = '', attributes = ' loading="lazy" decoding="async"') {
   const preview = imageThumbnailUrl(assetPreviewUrl(file));
   const original = String(file?.url || file?.remoteUrl || '');
@@ -2326,8 +2355,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=225');
-const importDramaStudio = () => import('./drama-studio.js?v=360');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=226');
+const importDramaStudio = () => import('./drama-studio.js?v=361');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -2962,11 +2991,14 @@ function taskCard(task) {
   const upscaleAction = videoUpscale.canUpscale(task)
     ? `<button class="task-action" type="button" data-action="upscale" data-task-id="${task.id}" data-tooltip="高清放大" aria-label="高清放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m10 9 5 3-5 3z"/></svg></button>`
     : '';
-  const regenerateAction = isVideoUpscaleTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
+  const image4kLabel = canUpscaleTo4k(task) ? (image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText()) : '';
+  const image4kAction = image4kLabel ? `<button class="task-action" type="button" data-action="image-4k" data-task-id="${task.id}" data-tooltip="${image4kLabel}" aria-label="${image4kLabel}">${image4kIcon}</button>` : '';
+  const regenerateAction = isVideoUpscaleTask(task) || isImage4kTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
   const completedActions = localReady
     ? `<div class="card-workflow-actions" aria-label="作品操作">
         ${player ? `<button class="task-action music-remix" type="button" data-action="cover" data-task-id="${task.id}">翻唱</button>
         <button class="task-action music-remix" type="button" data-action="extend" data-task-id="${task.id}">续写</button>` : ''}
+        ${image4kAction}
         ${imageActions}
         ${upscaleAction}
         ${regenerateAction}
@@ -2977,7 +3009,7 @@ function taskCard(task) {
     : '';
   const failedActions = task.status === 'failed' ? `<div class="card-failure-actions" aria-label="失败作品操作"><button class="failure-retry task-action" type="button" data-action="retry" data-task-id="${task.id}" title="重试"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span>重试</span></button><button class="failure-delete task-action" type="button" data-action="delete" data-task-id="${task.id}" title="删除失败作品" aria-label="删除失败作品"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg><span>删除</span></button></div>` : '';
   const openButton = localReady || task.status === 'failed' ? `<button class="media-open open-task" type="button" data-task-id="${task.id}" aria-label="查看${task.musicMode ? '音乐' : task.type === 'image' ? '图片' : '视频'}详情"></button>` : '';
-  return `<article class="task-card ${displayStatus}${player?' has-track':''}${localSyncing ? ' local-syncing' : ''}" data-record-id="${task.id}"><div class="card-visual">${media}${openButton}${completedActions}${failedActions}</div>${player}</article>`;
+  return `<article class="task-card ${displayStatus}${player?' has-track':''}${localSyncing ? ' local-syncing' : ''}" data-record-id="${task.id}"><div class="card-visual">${media}${localReady && isImage4kTask(task) ? '<span class="card-4k-badge">4K</span>' : ''}${openButton}${completedActions}${failedActions}</div>${player}</article>`;
 }
 function elementFromHtml(html) { const template = document.createElement('template'); template.innerHTML = html.trim(); return template.content.firstElementChild; }
 let generationLayoutFrame = 0;
@@ -3288,6 +3320,7 @@ function generationModelName(task) {
   if (modelId === 'nano-banana-3') return 'Nano Banana 3';
   if (isMidjourneyModel(modelId)) return midjourneyModel(modelId).label;
   if (modelId === 'video-upscale') return '高清放大';
+  if (modelId === IMAGE_4K_MODEL_ID) return IMAGE_4K_LABEL;
   const configuredModels = Array.isArray(state.config?.videoCapabilities?.models) ? state.config.videoCapabilities.models : [];
   const model = [...configuredModels, ...fallbackVideoModels].find(item => item.id === modelId);
   if (model?.label) return model.label;
@@ -3344,7 +3377,7 @@ function generationParameterRows(task) {
       rows.push(detailRow('画面比例', selection.aspect === 'auto' ? '自动' : selection.aspect));
       rows.push(detailRow('输出尺寸', task.size === 'auto' ? '自动' : String(task.size || '—').replace('x', ' × ')));
       rows.push(detailRow('清晰度', String(task.quality || '1k').toUpperCase()));
-    } else if (['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(task.modelId)) {
+    } else if (isImage4kTask(task) || ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(task.modelId)) {
       rows.push(detailRow('画面比例', task.size || '—'));
       rows.push(detailRow('清晰度', String(task.quality || '1k').toUpperCase()));
     } else {
@@ -3468,6 +3501,12 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
   if (isVideoUpscaleTask(task)) {
     const source = taskById(task.upscale?.sourceGenerationId);
     if (!source) return toast('原视频已不在作品列表中');
+    task = source;
+  }
+  // A 4K copy keeps the settings of the picture it was made from.
+  if (isImage4kTask(task) && carryPrompt) {
+    const source = taskById(task.image4k?.sourceGenerationId);
+    if (!source) return toast('原图已不在作品列表中');
     task = source;
   }
   if ($('#generationDetailDialog').open) closeGenerationDetail();
@@ -3635,6 +3674,8 @@ function handleTaskAction(action, id, button = null) {
   if (action === 'regenerate') { void regenerateFromTask(task); return; }
   if (action === 'copy') { void copyTaskAsset(task, button); return; }
   if (action === 'upscale') { void videoUpscale.open(task); return; }
+  if (action === 'image-4k') { void upscaleImageTo4k(task.id); return; }
+  if (isImage4kTask(task) && (action === 'retry' || action === 'continue')) { void upscaleImageTo4k(task.image4k?.sourceGenerationId); return; }
   if (isVideoUpscaleTask(task) && (action === 'retry' || action === 'continue')) {
     const source = taskById(task.upscale?.sourceGenerationId);
     if (!source) return toast('原视频已不在作品列表中，无法重新放大');
@@ -3678,6 +3719,8 @@ function openGenerationDetail(id) {
   const error = $('#generationDetailError'); const failure = taskFailure(task); error.textContent = taskErrorText(task); error.classList.toggle('hidden', !failure);
   const fileAction = $('#downloadGeneration'); fileAction.classList.toggle('hidden', !localReady); configureLocalFileAction(fileAction, localReady ? asset : null);
   $('#useGenerationReference').classList.toggle('hidden', !localReady || task.type !== 'image');
+  const image4kButton = $('#upscaleGeneration4k'); image4kButton.classList.toggle('hidden', !localReady || !canUpscaleTo4k(task));
+  image4kButton.textContent = image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText();
   const deriveButton = $('#deriveGeneration'); const deriveSame = task.type !== 'image'; deriveButton.classList.toggle('hidden', !localReady); deriveButton.classList.toggle('gradient-button', deriveSame); deriveButton.classList.toggle('secondary-button', !deriveSame); deriveButton.innerHTML = deriveSame ? '<svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>生成同款' : '生成视频'; deriveButton.parentElement.classList.toggle('single-action', deriveSame);
   const deleteButton = $('#deleteGeneration'); const active = localSyncing || ['queued','running'].includes(task.status); deleteButton.disabled = active; deleteButton.title = active ? '作品生成中，完成后才能删除' : '';
   $('#generationDetailDialog').showModal();
@@ -3706,6 +3749,7 @@ deleteGenerationButton.className = 'danger-text-button';
 deleteGenerationButton.type = 'button';
 deleteGenerationButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>删除作品';
 $('#downloadGeneration').before(deleteGenerationButton);
+$('#upscaleGeneration4k').onclick = () => void upscaleImageTo4k(state.detailTaskId);
 $('#useGenerationReference').onclick = () => continueFromTask(taskById(state.detailTaskId), 'image', true, { forceOutput:true, carryPrompt:false });
 $('#deriveGeneration').onclick = () => { const task = taskById(state.detailTaskId); if (task?.musicMode) return regenerateFromTask(task); continueFromTask(task, 'video', true, { forceOutput:task?.type === 'image', carryPrompt:task?.type === 'video' }); };
 $('#deleteGeneration').onclick = async () => { if ($('#deleteGeneration').disabled) return; const task = taskById(state.detailTaskId); if (!task) return; await deleteGenerationTask(task, $('#deleteGeneration')); };
@@ -3891,7 +3935,8 @@ function videoReferenceParameters(modelId=$('#videoModel')?.value) { return vide
 function referenceLimits(modelId=$('#videoModel')?.value) { const parameters = videoReferenceParameters(modelId); const configured = parameters?.referenceLimits; if (configured) return configured; const maxImages = Number(parameters?.maxImages || 0); return { image: maxImages, video: 0, audio: 0, total: maxImages }; }
 function referenceFileKinds(modelId=$('#videoModel')?.value) { const limits = referenceLimits(modelId); return new Set(['image', 'video', 'audio'].filter(kind => Number(limits[kind] || 0) > 0)); }
 const IMAGE_REFERENCE_MAX_BYTES = 10 * 1024 * 1024;
-function imageReferenceTooLarge(file) { return file?.kind === 'image' && Number(file.size || 0) >= IMAGE_REFERENCE_MAX_BYTES; }
+// Pictures made here are made smaller on the way out, so their size never matters.
+function imageReferenceTooLarge(file) { return file?.kind === 'image' && !file.sourceGenerationId && Number(file.size || 0) >= IMAGE_REFERENCE_MAX_BYTES; }
 function imageReferenceTooLargeText(file) { return `${file?.name || '图片'} 超过 10 MB，请选择小于 10 MB 的图片`; }
 function imageReferenceLimits(target) { const image = target === 'style' ? midjourneyStyleImageLimit : 7; return { image, video:0, audio:0, total:image }; }
 function normalizeStyleReferenceIds(ids) { return normalizeImageReferenceIds(ids).slice(0, midjourneyStyleImageLimit); }

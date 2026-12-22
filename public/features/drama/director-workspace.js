@@ -11,7 +11,8 @@ import { mountMediaNameEditor } from './media-name-editor.js?v=1';
 import { mountProjectAssetsDrawer } from './project-assets.js?v=4';
 import { isDocumentCard, documentCardMarkup, mountDocumentCard, documentDownload } from './document-card.js?v=3';
 import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=3';
-import { modelLogoMarkup } from '../../components/model-logo.js?v=25';
+import { IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, isImage4kTask } from '../generation/image-4k.js?v=2';
+import { modelLogoMarkup } from '../../components/model-logo.js?v=26';
 import { ImageCache, mapImagesWithLimit } from '../media/image-cache.js?v=1';
 import { canvasImageUrl } from '../media/thumbnail-url.js?v=2';
 import { cullOffscreenImages, isOffscreen } from './canvas-culling.js?v=1';
@@ -32,18 +33,18 @@ import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
 import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=32';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=48';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=49';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=40';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=41';
 import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, orderStyleReferences, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=7';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=36';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=40';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=37';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=41';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=48';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=49';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -492,6 +493,14 @@ export function createDirectorWorkspace(host, bridge) {
     const meter=progress===null?'':`<progress class="dw-node-progress" max="100" value="${progress}" aria-label="制作进度"></progress>`;
     return `<div class="dw-generation-frame dw-entity-card" data-state="${escape(state)}" data-card-id="${escape(id)}" aria-label="${escape(`${label}：${name}`)}"><span class="dw-frame-caption">${escape(name)}</span>${pill?`<header class="dw-node-head">${pill}</header>`:''}${media}<p class="dw-entity-prompt${prompt?'':' is-empty'}">${escape(prompt||placeholder)}</p>${foot?`<footer class="dw-gen-node-foot">${foot}</footer>`:''}${meter}</div>`;
   }
+  // Shown on pictures that can be made 4K, and on the 4K pictures themselves.
+  function frame4k(nodeId,task,media){
+    if(!media)return '';
+    if(isImage4kTask(task))return '<span class="dw-frame-badge dw-frame-4k">4K</span>';
+    if(!canUpscaleTo4k(task))return '';
+    const label=`4K 超分 · ${image4kCredits(generationConfig()?.modelPrices)} 积分`;
+    return `<button type="button" class="dw-frame-action dw-frame-4k" data-upscale-4k="${escape(nodeId)}" data-task-id="${escape(task.id)}" title="${label}" aria-label="${label}">4K</button>`;
+  }
   // Every generated picture or clip uses the same frame, whoever asked for it.
   function resultFrame({state,kind,media,caption,progress,extra=''}){
     const body=media?.kind==='audio'?`<div class="dw-speech-result">${canvasIcon('music')}<audio controls preload="none" data-canvas-src="${escape(media.url)}" aria-label="${escape(caption)}"></audio></div>`:media?`<${media.kind==='video'?'video controls playsinline preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(caption)}"`:''}>${media.kind==='video'?'</video>':''}`:renderGenerationPlaceholder(state,{kind,progress});
@@ -525,7 +534,7 @@ export function createDirectorWorkspace(host, bridge) {
         // A picture from a character, location or prop card can become its main picture.
         const primary=parent?.entity&&task?.status==='completed'?primaryResult(liveDrafts(),parent,id=>bridge.task(id))?.id===draft.id:null;
         const badge=primary===true?'<span class="dw-frame-badge">主图</span>':primary===false?`<button type="button" class="dw-frame-action" data-set-primary="${escape(draft.id)}">设为主图</button>`:'';
-        return resultFrame({state,kind:draft.type,media,caption,progress:task?.progress,extra:badge});
+        return resultFrame({state,kind:draft.type,media,caption,progress:task?.progress,extra:badge+frame4k(n.id,task,media)});
       }
       if(isInlineGenerator(draft)){
         const output=displayedResult(liveDrafts(),draft);
@@ -560,7 +569,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(n.kind==='generation'){
       const task=bridge.task(n.taskId),media=bridge.media(n.taskId);
       const status=n.item.placeholder?n.item.status:generationTaskStatus(task)||'queued';
-      return resultFrame({state:generationFrameState(status,Boolean(media)),kind:n.item.type,media,caption:n.title,progress:task?.progress});
+      return resultFrame({state:generationFrameState(status,Boolean(media)),kind:n.item.type,media,caption:n.title,progress:task?.progress,extra:frame4k(n.id,task,media)});
     }
     // Characters, locations, props and shots from older projects.
     const t=bridge.task(n.taskId);const media=n.media||bridge.media(n.taskId);const action=workspace().plan?.actions?.find(a=>a.targetId===n.id&&['running','failed'].includes(a.status));
@@ -1834,6 +1843,32 @@ export function createDirectorWorkspace(host, bridge) {
     syncCanvas();scheduleCanvasSave(true);
     bridge.toast(`已将这张设为「${generatorLabel(parent)}」的主图`);
   }
+  // The 4K picture becomes its own card beside the original.
+  const upscaling4k=new Set();
+  async function upscaleTo4k(nodeId,taskId){
+    if(upscaling4k.has(taskId))return;
+    const token=epoch;upscaling4k.add(taskId);
+    try{
+      const result=await bridge.agentApi('/api/generations/image-4k',{method:'POST',body:JSON.stringify({sourceGenerationId:taskId})});
+      if(token!==epoch)return;
+      const [task]=result.tasks,drafts=workspace().generationDrafts||=[],hidden=hiddenIds();
+      const shown=drafts.find(item=>item.taskId===task.id&&!hidden.has(item.id));
+      if(shown){canvas?.selectNodes([shown.id]);focusNewCanvasContent([shown.id]);bridge.toast(task.status==='completed'?'这张图片已有 4K 版本':'这张图片的 4K 版本正在生成');return;}
+      const source=generationDraft(nodeId),node=liveCanvasNodes().find(item=>item.id===nodeId);
+      const from=node?nodeRect(node):workspace().positions[nodeId]||{x:0,y:0};
+      const aspect=source?.aspect||task.size||'1:1',size=canvasGenerationFrameSize('image',aspect);
+      const obstacles=[...liveCanvasNodes().filter(item=>item.id!==nodeId&&!String(item.id).startsWith('edge-')&&item.visible!==false).map(nodeRect),
+        ...drafts.filter(item=>item.taskId).map(item=>workspace().positions[item.id]).filter(Boolean)];
+      const item={id:`canvas-gen-${crypto.randomUUID()}`,type:'image',prompt:source?.prompt||task.prompt||'',promptSegments:[],modelId:IMAGE_4K_MODEL_ID,aspect,quality:'4k',mode:'',duration:0,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',...(source?.parentId?{parentId:source.parentId}:{})};
+      workspace().positions[item.id]=placeResults(from,[size],obstacles,24,32)[0];
+      drafts.push(item);
+      syncCanvas();
+      canvas?.selectNodes([item.id]);focusNewCanvasContent([item.id]);
+      scheduleCanvasSave(true);
+      bridge.toast(result.existing?(task.status==='completed'?'这张图片已有 4K 版本':'这张图片的 4K 版本正在生成'):'已开始生成 4K 图片');
+    }catch(error){if(token===epoch)bridge.toast(error.message);}
+    finally{upscaling4k.delete(taskId);}
+  }
   async function attachGenerationReference(draft,loadFile){
     if(generationUploading||draft.taskId)return;
     const token=epoch,id=draft.id;generationUploading=true;closeGenerationMenu();renderGenerationComposer();
@@ -2646,6 +2681,8 @@ export function createDirectorWorkspace(host, bridge) {
       canvas.getContainer().addEventListener('click',event=>{
         const button=event.target.closest?.('[data-set-primary]');
         if(button){event.stopPropagation();setPrimaryResult(button.dataset.setPrimary);return;}
+        const upscale=event.target.closest?.('[data-upscale-4k]');
+        if(upscale){event.stopPropagation();void upscaleTo4k(upscale.dataset.upscale4k,upscale.dataset.taskId);return;}
         const toggle=event.target.closest?.('[data-toggle-results]');
         if(toggle){event.stopPropagation();toggleResults(toggle.dataset.toggleResults);}
       });
