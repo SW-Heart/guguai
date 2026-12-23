@@ -4,23 +4,20 @@ import {readFileSync} from 'node:fs';
 import {createAgentSkills} from '../lib/agent/skills.mjs';
 import {galleryItems, skillCardMarkup, skillDetailMarkup, mountSkillGallery} from '../public/features/agent/skill-gallery.js';
 
-test('gallery covers built-in skills, with pictures or the text-only skill fallback', async () => {
+test('every built-in skill shares one versioned image between card and detail', async () => {
   const skills = await createAgentSkills({roots: [new URL('../agent-skills/', import.meta.url).pathname]}).search();
   const items = galleryItems(skills);
   assert.equal(items.length, 11);
   for (const item of items) {
     if (item.name === 'fight-choreography') {
       assert.equal(item.title, '打戏创作');
-      assert.equal(item.media, null);
       assert.ok(skillCardMarkup(item).includes('data-skill-quick-use="fight-choreography"'));
-      assert.ok(skillDetailMarkup(item).includes('兵器交锋、攻防回合与连贯的打斗分镜'));
+      assert.ok(skillDetailMarkup(item).includes('竹林对决'));
       assert.ok(skillDetailMarkup(item).includes('使用此技能'));
-      continue;
+
     }
     if (item.name === 'minimax-creation-bible') {
       assert.equal(item.title, 'MiniMax 创作圣经');
-      assert.equal(item.media.src, '/images/skills/minimax-creation-bible-v1.webp');
-      assert.equal(item.media.thumbnail, '/images/skills/minimax-creation-bible-thumb-v1.webp');
       assert.ok(skillCardMarkup(item).includes('data-skill-quick-use="minimax-creation-bible"'));
     }
     if (item.name === 'seedance-creation-bible') {
@@ -28,11 +25,17 @@ test('gallery covers built-in skills, with pictures or the text-only skill fallb
       assert.ok(skillCardMarkup(item).includes('data-skill-quick-use="seedance-creation-bible"'));
     }
     assert.ok(item.prompt && item.input && item.output && item.alt, item.name);
-    for (const path of [item.media.src, item.media.thumbnail]) {
-      const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
-      assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', path);
-      assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', path);
+    const path = `/images/skills/${item.name}-v2.webp?v=2`;
+    assert.equal(item.media.src, path);
+    for (const html of [skillCardMarkup(item), skillDetailMarkup(item)]) {
+      assert.ok(html.includes(`<img src="${path}" width="960" height="540"`), path);
     }
+    const bytes = readFileSync(new URL(`../public${path}`, import.meta.url));
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF', path);
+    assert.equal(bytes.toString('ascii', 8, 16), 'WEBPVP8 ', path);
+    assert.equal(bytes.readUInt16LE(26) & 0x3fff, 960, path);
+    assert.equal(bytes.readUInt16LE(28) & 0x3fff, 540, path);
+    assert.ok(bytes.length <= 70000, path);
     assert.ok(skillDetailMarkup(item).includes('使用此技能'));
     assert.ok(!skillDetailMarkup(item).includes('<video'), 'stills are not presented as playable videos');
   }
@@ -82,6 +85,7 @@ test('preview, use, retry and disposal keep skill selection inside the current e
   assert.equal(selected.length, 1, 'quick use cannot select an unavailable skill');
   selected.length = 0;
   click('[data-skill-preview]', trigger);
+  assert.ok(dialog.innerHTML.includes('image-design-v2.webp?v=2'));
   assert.equal(dialog.open, true);
   assert.equal(selected.length, 0);
   click('[data-skill-close]');
@@ -104,9 +108,9 @@ test('preview, use, retry and disposal keep skill selection inside the current e
 
 test('skill gallery cache versions are connected through HTML and the app entry', () => {
   for (const [path, refs] of [
-    ['index.html', ['/app.js?v=701', '/styles.css?v=464']],
-    ['app.js', ['./features/agent/workspace.js?v=226']],
-    ['features/agent/workspace.js', ['./skill-gallery.js?v=8']],
+    ['index.html', ['/app.js?v=703', '/styles.css?v=464']],
+    ['app.js', ['./features/agent/workspace.js?v=228']],
+    ['features/agent/workspace.js', ['./skill-gallery.js?v=10']],
   ]) {
     const source = readFileSync(new URL(`../public/${path}`, import.meta.url), 'utf8');
     for (const ref of refs) assert.ok(source.includes(ref), `${path}: ${ref}`);

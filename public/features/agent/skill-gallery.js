@@ -54,6 +54,16 @@ export const skillExamples = Object.freeze({
     caption: '产品图示例：用淡紫色织物、玻璃与日光呈现香水的质感。',
     alt: '淡紫色磨砂玻璃香水瓶置于石台上，背景是柔软织物与弧形玻璃。',
   },
+  'fight-choreography': {
+    category: '动作设计', summary: '编排攻防回合，写出连贯的打斗分镜。',
+    introduction: '从人物的目的和站位出发，设计每一次出招、应对和转折，让观众看清谁占上风，局势又是怎么逆转的。',
+    scenes: '武侠对决、徒手搏斗、追逐戏、打斗分镜改稿',
+    input: '说说谁在交手、各自想做什么、场地和兵器，以及这场戏的时长和结局。',
+    output: '分回合的动作设计，以及写明人物走位、动作衔接和镜头变化的分镜。',
+    prompt: '写一场十五秒的竹林对决。红衣剑客急着过溪，黑衣剑客只想拦住她。用三个回合表现她从试探到识破对方意图，最后收剑跃过溪流。请拆成六个镜头。',
+    caption: '竹林对决中，红衣剑客抢先出招，黑衣剑客横剑拦截。',
+    alt: '竹林溪边，左侧红衣剑客与右侧黑衣剑客双剑相交。',
+  },
   'short-drama': {
     category: '故事创作', summary: '设计短剧故事、分集节奏与可制作的分镜。',
     introduction: '把故事想法或原作整理成短剧，安排分集推进、人物关系与观看节奏，再写成场次和分镜。也可以继续已有短剧，或局部修改。',
@@ -117,17 +127,17 @@ export function galleryItems(skills = []) {
       category: '创作', introduction: skill.summary || '结合你的需求，一起完成创作。',
       input: '描述你的目标，并添加相关参考资料。',
       ...example,
-      media: example ? {type: 'image', src: `${imageRoot}${skill.name}-v1.webp`, thumbnail: `${imageRoot}${skill.name}-thumb-v1.webp`} : null,
+      media: example ? {type: 'image', src: `${imageRoot}${skill.name}-v2.webp?v=2`} : null,
     };
   });
 }
 
 export function skillCardMarkup(item) {
-  return `<article class="agent-skill-card"><button type="button" class="agent-skill-preview" data-skill-preview="${escape(item.name)}" aria-haspopup="dialog" aria-label="查看${escape(item.title)}的示例与介绍"><span class="agent-skill-cover">${item.media ? `<img src="${escape(item.media.thumbnail)}" width="640" height="360" alt="" loading="lazy" decoding="async">` : '<span class="gugu-lucide gugu-lucide-book-open-check" aria-hidden="true"></span>'}</span><span class="agent-skill-copy"><strong>${escape(item.title)}</strong><span class="agent-skill-summary">${escape(item.summary)}</span><span class="agent-skill-meta">${escape(item.category)}</span></span></button><button type="button" class="agent-skill-quick-use" data-skill-quick-use="${escape(item.name)}" aria-label="使用${escape(item.title)}">使用</button></article>`;
+  return `<article class="agent-skill-card"><button type="button" class="agent-skill-preview" data-skill-preview="${escape(item.name)}" aria-haspopup="dialog" aria-label="查看${escape(item.title)}的示例与介绍"><span class="agent-skill-cover">${item.media ? `<img src="${escape(item.media.type === 'video' ? item.media.thumbnail : item.media.src)}" width="960" height="540" alt="" loading="lazy" decoding="async">` : '<span class="gugu-lucide gugu-lucide-book-open-check" aria-hidden="true"></span>'}</span><span class="agent-skill-copy"><strong>${escape(item.title)}</strong><span class="agent-skill-summary">${escape(item.summary)}</span><span class="agent-skill-meta">${escape(item.category)}</span></span></button><button type="button" class="agent-skill-quick-use" data-skill-quick-use="${escape(item.name)}" aria-label="使用${escape(item.title)}">使用</button></article>`;
 }
 
 export function skillDetailMarkup(item) {
-  const media = item.media ? `<figure class="agent-skill-example"><div class="agent-skill-media">${item.media.type === 'video' ? `<video controls playsinline preload="metadata" poster="${escape(item.media.thumbnail)}" src="${escape(item.media.src)}" aria-label="${escape(item.alt || item.title)}"></video>` : `<img src="${escape(item.media.src)}" width="1536" height="864" alt="${escape(item.alt || item.title)}">`}${item.labels ? `<div class="agent-skill-image-labels">${item.labels.map(label => `<span>${escape(label)}</span>`).join('')}</div>` : ''}</div><figcaption>${escape(item.caption)}</figcaption></figure>` : '';
+  const media = item.media ? `<figure class="agent-skill-example"><div class="agent-skill-media">${item.media.type === 'video' ? `<video controls playsinline preload="metadata" poster="${escape(item.media.thumbnail)}" src="${escape(item.media.src)}" aria-label="${escape(item.alt || item.title)}"></video>` : `<img src="${escape(item.media.src)}" width="960" height="540" alt="${escape(item.alt || item.title)}">`}${item.labels ? `<div class="agent-skill-image-labels">${item.labels.map(label => `<span>${escape(label)}</span>`).join('')}</div>` : ''}</div><figcaption>${escape(item.caption)}</figcaption></figure>` : '';
   const rows = [['介绍', item.introduction], ['适合创作', item.scenes], ['如何使用', item.input], ['你会得到', item.output]];
   return `<header class="agent-skill-detail-header"><h2 id="agentSkillDetailTitle">${escape(item.title)}</h2><div class="agent-skill-detail-actions"><button type="button" class="agent-skill-use" data-skill-use>使用此技能</button><button type="button" class="agent-skill-close" data-skill-close aria-label="关闭技能详情" autofocus><span class="gugu-lucide gugu-lucide-x" aria-hidden="true"></span></button></div></header><div class="agent-skill-dialog-body">${media}<section class="agent-skill-description" aria-label="技能介绍"><h3>技能介绍</h3><dl>${rows.filter(([, value]) => value).map(([label, value]) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`).join('')}</dl></section>${item.prompt ? `<section class="agent-skill-prompt"><h3>试试这样说</h3><p>${escape(item.prompt)}</p></section>` : ''}</div>`;
 }
