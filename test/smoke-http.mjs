@@ -94,6 +94,9 @@ try {
   r = await call('GET', '/payments/alipay/return/');
   check('支付宝同步回跳页面兼容尾斜杠', () => { assert.equal(r.status, 200); assert.match(r.body, /支付结果待确认/); });
 
+  r = await call('GET', '//');
+  check('多余斜杠的首页地址正常打开', () => { assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /text\/html/); });
+
   console.log('\n客户端下载：');
   r = await call('GET', '/downloads/mac');
   check('macOS 下载入口直接跳转到安装包', () => {

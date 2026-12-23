@@ -78,7 +78,7 @@ import { createMediaArchiveService } from './services/media-archive.mjs';
 import { MIDJOURNEY_MODELS, midjourneyModel } from './lib/midjourney-models.mjs';
 import { createMidjourneyGridService } from './services/midjourney-grid.mjs';
 import { createRuntimeLifecycle } from './services/runtime-lifecycle.mjs';
-import { bodyBuffer, bodyForm, bodyJson, mutationAllowed, publicHttpErrorBody, publicHttpErrorMessage, requestTraceId, sendJson, sendText } from './server/http-protocol.mjs';
+import { bodyBuffer, bodyForm, bodyJson, mutationAllowed, publicHttpErrorBody, publicHttpErrorMessage, requestTraceId, requestUrl, sendJson, sendText } from './server/http-protocol.mjs';
 import { isDesktopRequest, serveFile, serveStatic, staticCacheControl, staticEntryFile } from './server/static.mjs';
 import { serveSeoRoute } from './server/seo.mjs';
 import { createAuthRouteHandler } from './server/routes/auth.mjs';
@@ -3759,7 +3759,7 @@ const server = http.createServer(async (req, res) => {
   const requestId = requestTraceId(req);
   res.setHeader('X-Request-Id', requestId);
   try {
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    const url = requestUrl(req);
     if (await systemRoute(req, res, url)) return;
     // API-key requests carry no cookies, so cross-origin calls are allowed.
     if (!apiPlatformEnabled && (url.pathname === '/v1' || url.pathname.startsWith('/v1/'))) return sendJson(res, 503, { error:{ message:apiPausedMessage, type:'service_unavailable', code:'api_paused' } });

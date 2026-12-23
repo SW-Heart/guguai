@@ -6,8 +6,17 @@ import { PassThrough, Readable } from 'node:stream';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import test from 'node:test';
 
-import { bodyJson, mutationAllowed, publicHttpErrorBody, requestTraceId, sendJson } from '../server/http-protocol.mjs';
+import { bodyJson, mutationAllowed, publicHttpErrorBody, requestTraceId, requestUrl, sendJson } from '../server/http-protocol.mjs';
 import { parseByteRange, servePublicFile, serveStatic, staticCacheControl, staticEncoding, staticEntryFile } from '../server/static.mjs';
+
+test('request targets with repeated leading slashes stay on this host', () => {
+  const parse = (url, host = 'guguai.xyz') => { const req = { url, headers: { host } }; return [requestUrl(req).href, req.url]; };
+  assert.deepEqual(parse('//'), ['http://guguai.xyz/', '/']);
+  assert.deepEqual(parse('///?a=1'), ['http://guguai.xyz/?a=1', '/?a=1']);
+  assert.deepEqual(parse('//evil.example/x.js?v=1'), ['http://guguai.xyz/evil.example/x.js?v=1', '/evil.example/x.js?v=1']);
+  assert.deepEqual(parse('/a//b?next=//c'), ['http://guguai.xyz/a//b?next=//c', '/a//b?next=//c']);
+  assert.throws(() => parse('/', 'bad host'), error => error.statusCode === 400);
+});
 
 test('HTTP protocol readers and writers keep one response contract', async () => {
   assert.deepEqual(await bodyJson(Readable.from(['{"ok":true}'])), { ok:true });

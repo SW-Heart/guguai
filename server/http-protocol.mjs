@@ -8,6 +8,14 @@ export function mutationAllowed(req) {
   try { return new URL(origin).host === req.headers.host; } catch { return false; }
 }
 
+// A request target such as "//" would be read as a protocol-relative URL with no
+// host, so leading slashes are collapsed before anything parses req.url.
+export function requestUrl(req) {
+  req.url = String(req.url || '/').replace(/^[\\/]{2,}/, '/');
+  try { return new URL(req.url, `http://${req.headers.host || 'localhost'}`); }
+  catch { throw Object.assign(new Error('请求地址无效'), { statusCode: 400 }); }
+}
+
 async function readBody(req, limit, tooLargeMessage) {
   const chunks = [];
   let size = 0;
