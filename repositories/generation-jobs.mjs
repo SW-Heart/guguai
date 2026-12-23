@@ -132,10 +132,23 @@ export function enqueueGenerationJob({ userId, generationId, kind = 'generation'
     WHERE user_id = :userId AND generation_id = :generationId AND kind = :kind`).get({ userId, generationId, kind });
 }
 
-export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [] } = {}) {
+// These image channels answer only once the picture is ready, so their job runs
+// for the whole generation instead of just the submission. Read from the saved
+// task on every claim, because a retry may have moved it to another channel.
+const LONG_IMAGE_JOB_SQL = `(generation_jobs.kind = 'generation' AND EXISTS (
+          SELECT 1 FROM generations AS g
+          WHERE g.id = generation_jobs.generation_id AND g.type = 'image'
+            AND (json_extract(g.doc_json, '$.provider') = 'wj'
+              OR (json_extract(g.doc_json, '$.provider') = 'tuzi' AND json_extract(g.doc_json, '$.modelId') LIKE 'seedream-%'))
+        ))`;
+const LANE_SQL = Object.freeze({ all:'', image:`AND ${LONG_IMAGE_JOB_SQL}`, general:`AND NOT ${LONG_IMAGE_JOB_SQL}` });
+
+/** lane: 'image' takes only long-running image jobs, 'general' everything else. */
+export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [], lane = 'all' } = {}) {
+  if (!Object.hasOwn(LANE_SQL, lane)) throw new Error('任务分组无效');
   const normalizedOwner = String(owner || '').trim();
   if (!normalizedOwner) throw new Error('任务执行器标识不能为空');
-  const normalizedLimit = Math.max(1, Math.min(50, Math.floor(Number(limit) || 1)));
+  const normalizedLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 1)));
   const normalizedLeaseMs = Math.max(1_000, Math.floor(Number(leaseMs) || 1_000));
   const excluded = [...new Set((Array.isArray(excludeGenerationIds) ? excludeGenerationIds : []).map(value => String(value || '')).filter(Boolean))];
   const excludedParams = Object.fromEntries(excluded.map((value, index) => [`excludedGenerationId${index}`, value]));
@@ -156,6 +169,7 @@ export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseM
             AND active.lease_until > :now
         )
         ${excludedWhere}
+        ${LANE_SQL[lane]}
       ORDER BY next_run_at ASC, created_at ASC, id ASC
       LIMIT :limit`).all({ now, limit: candidateLimit, ...excludedParams });
     const claimed = [];

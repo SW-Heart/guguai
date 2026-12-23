@@ -103,8 +103,8 @@ export function createOpenAiCompatRoute({
   encodeCursor = null,
   decodeCursor = null,
   now = () => new Date().toISOString(),
-  requestRateLimit = Number(process.env.API_KEY_RATE_LIMIT_PER_MINUTE || 300),
-  createRateLimit = Number(process.env.API_KEY_CREATE_LIMIT_PER_MINUTE || 60),
+  requestRateLimit = Number(process.env.API_KEY_RATE_LIMIT_PER_MINUTE || 3000),
+  createRateLimit = Number(process.env.API_KEY_CREATE_LIMIT_PER_MINUTE || 300),
   fetchMedia = fetchRemoteMedia,
 } = {}) {
   const requestLimiter = createRateLimiter({ limit:requestRateLimit });

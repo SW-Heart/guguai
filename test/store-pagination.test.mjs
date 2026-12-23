@@ -451,6 +451,36 @@ test('generation jobs enforce lease ownership and can be rescheduled', () => {
   }
 });
 
+test('image jobs that run until the picture is ready are claimed apart from everything else', () => {
+  freshDb();
+  try {
+    const userId = makeUser('lane-user');
+    const add = (id, type, fields, kind = 'generation') => {
+      saveGenerationRecord(userId, { id, type, status:'queued', createdAt:'2026-12-23T00:00:00.000Z', updatedAt:'2026-12-23T00:00:00.000Z', ...fields });
+      enqueueGenerationJob({ userId, generationId:id, kind, nextRunAt:100 });
+    };
+    // More waiting pictures than one claim looks at must not hide the video.
+    for (let index = 0; index < 120; index++) add(`wj-${index}`, 'image', { provider:'wj', modelId:'gpt-image-2.6' });
+    add('seedream', 'image', { provider:'tuzi', modelId:'seedream-5.5' });
+    add('wj-archive', 'image', { provider:'wj', modelId:'gpt-image-2.6' }, 'archive');
+    add('seedream-yk', 'image', { provider:'yk', modelId:'seedream-5.5' });
+    add('gpt-tuzi', 'image', { provider:'tuzi', modelId:'gpt-image-2.5' });
+    add('wj-video', 'video', { provider:'wj', modelId:'some-video' });
+    const claim = (lane, limit) => claimGenerationJobs({ owner:'w', now:100, limit, leaseMs:1000, lane }).map(job => job.generationId);
+    assert.equal(claim('image', 1).length, 1);
+    assert.deepEqual(claim('general', 4).sort(), ['gpt-tuzi', 'seedream-yk', 'wj-archive', 'wj-video']);
+    assert.deepEqual(claim('general', 4), []);
+    const images = claim('image', 100);
+    assert.equal(images.length, 100, 'one claim fills every picture slot');
+    images.push(...claim('image', 100));
+    assert.equal(images.length, 120);
+    assert.ok(images.includes('seedream'));
+    assert.throws(() => claim('other', 1), /任务分组无效/);
+  } finally {
+    cleanupDb();
+  }
+});
+
 test('expired generation leases cannot renew, complete, or merge into another job', () => {
   freshDb();
   try {

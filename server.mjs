@@ -188,7 +188,12 @@ const autodlMaxPolls = Math.max(1, Number(process.env.AUTODL_MAX_POLLS || Math.c
 const generationRetryMaxDelayMs = 60_000;
 const archiveRescheduleMs = 5 * 60_000;
 const generationRecoverySweepMs = Math.max(15_000, Number(process.env.GENERATION_RECOVERY_SWEEP_MS || 60_000));
-const generationJobConcurrency = Math.max(1, Math.min(12, Number(process.env.GENERATION_JOB_CONCURRENCY || 4)));
+// Jobs that only submit, poll or archive, and image jobs that stay busy until
+// the picture is ready, have separate slots so neither can hold up the other.
+const generationJobConcurrency = Object.freeze({
+  general:Math.max(1, Math.min(50, Number(process.env.GENERATION_JOB_CONCURRENCY) || 12)),
+  image:Math.max(1, Math.min(200, Number(process.env.GENERATION_IMAGE_JOB_CONCURRENCY) || 100)),
+});
 const generationJobLeaseMs = Math.max(60_000, Number(process.env.GENERATION_JOB_LEASE_MS || 300_000));
 const generationJobPollMs = Math.max(5_000, Number(process.env.GENERATION_JOB_POLL_MS || 5_000));
 const generationJobPolicy = createGenerationJobPolicy({
@@ -2926,20 +2931,40 @@ async function runGenerationJob(job) {
 
 function drainGenerationJobs() {
   if (serverDraining) return;
-  const capacity = generationJobConcurrency - activeGenerationJobs.size;
+  for (const lane of Object.keys(generationJobConcurrency)) drainGenerationLane(lane);
+}
+
+function drainGenerationLane(lane) {
+  const active = [...activeGenerationJobs.values()].filter(job => job.lane === lane).length;
+  const capacity = generationJobConcurrency[lane] - active;
   if (capacity <= 0) return;
-  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds] });
+  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds], lane });
   runtimeMetrics.generationJobsClaimed += jobs.length;
   for (const job of jobs) {
     activeGenerationIds.add(job.generationId);
     const promise = runtimeLifecycle.track(runGenerationJob(job));
-    activeGenerationJobs.set(job.id, promise);
+    activeGenerationJobs.set(job.id, { lane, promise });
     void promise.finally(() => {
       activeGenerationJobs.delete(job.id);
       activeGenerationIds.delete(job.generationId);
       drainGenerationJobs();
     }).catch(error => console.error('[generation-job] cleanup failed', error));
   }
+}
+
+// Submissions start right away instead of at the next poll. Queueing may happen
+// inside the charge transaction, so the claim waits until that has committed.
+let generationDrainScheduled = false;
+function submitGenerationJob(job) {
+  const queued = enqueueGenerationJob(job);
+  if (generationJobPoller && !generationDrainScheduled) {
+    generationDrainScheduled = true;
+    setImmediate(() => {
+      generationDrainScheduled = false;
+      try { drainGenerationJobs(); } catch (error) { console.error('[generation-job] immediate start failed', error); }
+    });
+  }
+  return queued;
 }
 
 /** Resume durable generation work after a process restart without depending on any browser session. */
@@ -3373,7 +3398,7 @@ async function createLyricsTask({ user, scope, id, prompt, maxCostMicro = Infini
   const charged = await chargeGenerationMicro(user.id, id, task.creditCostMicro, {
     modelId:task.modelId, note:'AI 写词', onCharged:() => {
       saveGeneration(user.id, task);
-      enqueueGenerationJob({ userId:user.id, generationId:id });
+      submitGenerationJob({ userId:user.id, generationId:id });
     },
   });
   if (charged.error) return { status:charged.status, error:charged.error, balance:charged.balance };
@@ -3424,7 +3449,7 @@ const generationRoute = createGenerationRouteHandler({
   createGenerationRequest,
   findGenerationRequest,
   generationRequestFingerprint,
-  enqueueGenerationJob,
+  enqueueGenerationJob:submitGenerationJob,
   saveGeneration,
   failGeneration,
   hideGenerationForUser,

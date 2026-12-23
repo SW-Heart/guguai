@@ -407,7 +407,7 @@ else:
 
     <h2 id="limits">频率限制与重试</h2>
     <ul>
-      <li>每个密钥每分钟最多 300 次请求，其中创建任务最多 60 次。</li>
+      <li>每个密钥每分钟最多 3000 次请求，其中创建任务最多 300 次。</li>
       <li>超过限制时返回 429 <code>rate_limit_exceeded</code>，响应头 <code>Retry-After</code> 为需要等待的秒数。</li>
       <li>创建任务时可以带上请求头 <code>Idempotency-Key</code>（1–200 个字符）。网络超时后用同一个值和相同的参数重试，会直接返回第一次创建的任务，不会重复创建、也不会重复扣费；同一个值换了参数会返回 409 <code>idempotency_key_reused</code>。</li>
       <li>遇到 429 <code>rate_limit_exceeded</code>、500 或 503 时可以稍后重试；400 类错误需要先按 <code>message</code> 修改请求。</li>
