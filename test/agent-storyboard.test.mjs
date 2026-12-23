@@ -5,6 +5,7 @@ import { createAgentTools } from '../lib/agent/tools.mjs';
 import { mergeStoryboardDrafts, storyboardDraftId } from '../public/features/drama/storyboard-drafts.js';
 import { canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
 import { normalizeDirectorWorkspace } from '../public/features/drama/director-actions.js';
+import { buildAgentMessages } from '../lib/agent/context.mjs';
 import { storyboardNeedsApproval } from '../lib/agent/runtime.mjs';
 
 const scope = { deviceId: 'd', workspaceId: 'w' };
@@ -32,8 +33,8 @@ const plan = (overrides = {}) => ({
     { key: 'room', name: '卧室', kind: 'location', assetId: 'room-photo' },
   ],
   segments: [
-    { key: 'ep1-s1', episode: '第1集', title: '初见外婆', duration: 10, prompt: '0-5秒：@外婆 卧床，@卧室 昏暗。5-10秒：近景，她睁眼。', references: ['grandma', 'room'] },
-    { key: 'ep2-s1', episode: '第2集', title: '开坛', duration: 15, prompt: '0-15秒：@外婆 揭开油纸。', references: ['grandma'] },
+    { key: 'ep1-s1', episode: '第1集', title: '初见外婆', duration: 10, scene: '场景1', cut: '换场', prompt: '0-5秒：@外婆 卧床，@卧室 昏暗。5-10秒：近景，她睁眼。', references: ['grandma', 'room'] },
+    { key: 'ep2-s1', episode: '第2集', title: '开坛', duration: 15, scene: '场景2', cut: '换场', prompt: '0-15秒：@外婆 揭开油纸。', references: ['grandma'] },
   ],
   ...overrides,
 });
@@ -59,7 +60,7 @@ test('storyboard_write appends later episodes without repeating earlier content'
   await assert.rejects(agent.execute('storyboard_write', { ...plan({ segments: plan().segments.slice(0, 1) }), id: saved.id, expectedRevision: 1, append: true }, session, { id: 'dup' }), /标识重复/);
   const next = await agent.execute('storyboard_write', { title: first.title, video: first.video, id: saved.id, expectedRevision: 1, append: true,
     references: [{ key: 'luzuo', name: '陆左', kind: 'character', prompt: '二十一岁青年' }],
-    segments: [{ key: 'ep2-s1', episode: '第2集', title: '开坛', duration: 15, prompt: '@外婆 指向 @陆左。', references: ['grandma', 'luzuo'] }] }, session, { id: 'call-2' });
+    segments: [{ key: 'ep2-s1', episode: '第2集', title: '开坛', duration: 15, scene: '场景3', cut: '换场', prompt: '@外婆 指向 @陆左。', references: ['grandma', 'luzuo'] }] }, session, { id: 'call-2' });
   assert.deepEqual([next.revision, next.segmentCount, next.referenceCount], [2, 2, 3]);
 });
 
@@ -68,8 +69,8 @@ test('storyboard_write reports every unusable setting in one error', async () =>
   const bad = plan({
     video: { modelId: 'vid', aspect: '9:16', quality: '720p' },
     segments: [
-      { key: 'a', episode: '第1集', title: '一', duration: 12, prompt: '外婆躺着', references: ['grandma'] },
-      { key: 'a', episode: '第1集', title: '二', duration: 5, prompt: '@阿婆', references: ['missing'] },
+      { key: 'a', episode: '第1集', title: '一', duration: 12, scene: '场景4', cut: '换场', prompt: '外婆躺着', references: ['grandma'] },
+      { key: 'a', episode: '第1集', title: '二', duration: 5, scene: '场景5', cut: '换场', prompt: '@阿婆', references: ['missing'] },
     ],
   });
   await assert.rejects(tools().execute('storyboard_write', bad, session, { id: 'x' }), error => {
@@ -158,6 +159,9 @@ test('adaptation requests are routed to the direct storyboard method', async () 
   assert.match(skill, /references\/novel-to-storyboard\.md/);
   assert.match(method, /storyboard_write/);
   assert.match(method, /0-4秒/);
+  assert.match(method, /storyboard-craft\.md/);
+  assert.match(method, /不要求两段拼接处的画面一致/);
+  assert.match(skill, /references\/storyboard-craft\.md/);
 });
 
 test('a new storyboard waits until the user answers a shown plan', () => {
@@ -173,4 +177,32 @@ test('a new storyboard waits until the user answers a shown plan', () => {
   assert.equal(storyboardNeedsApproval([...planned, { role: 'user', content: '再改编下一章\n\n附带文件：\n第二章.txt' }]), true);
   assert.equal(storyboardNeedsApproval([{ role: 'user', content: '把这段改编成分镜，不用确认，直接排到画布' }]), false);
   assert.equal(storyboardNeedsApproval([{ role: 'user', content: '第一集再加一段' }], { id: 'sb-1' }, [{ id: 'sb-1' }]), false, 'revising an approved storyboard');
+});
+
+test('one continuous scene is not split into pieces the model could generate together', async () => {
+  const session = { userId: 'u', scope, doc: { documents: [], generations: [] } };
+  const segment = (key, duration, extra = {}) => ({ key, episode: '第1集', title: key, duration, scene: '卧室-夜', cut: '切到母亲', prompt: '画面', ...extra });
+  const write = (segments, id) => tools().execute('storyboard_write', plan({ segments }), session, { id });
+  await assert.rejects(write([segment('s1', 5), segment('s2', 5)], 'a'), /s1 与 s2 是同一连续场景，合计 10 秒/);
+  await assert.rejects(write([segment('s1', 5, { cut: ' ' })], 'b'), /换了什么/);
+  assert.equal((await write([segment('s1', 15), segment('s2', 5)], 'c')).segmentCount, 2, 'too long for one generation');
+  assert.equal((await write([segment('s1', 5), segment('s2', 5, { scene: '院子-晨' })], 'd')).segmentCount, 2, 'a scene change');
+  await write([segment('s1', 5), segment('s2', 5, { splitReason: '用户要求单独重做这一处' })], 'e');
+  const saved = session.doc.storyboards.at(-1).segments[1];
+  assert.deepEqual([saved.scene, saved.cut, saved.splitReason], ['卧室-夜', '切到母亲', '用户要求单独重做这一处']);
+});
+
+test('storyboard writing methods stay readable until the confirmed plan is saved', () => {
+  const read = (id, resource) => [{ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'skills_read', arguments: JSON.stringify({ name: 'short-drama', resource }) } }] },
+    { role: 'tool', tool_call_id: id, content: JSON.stringify({ text: `正文-${id}` }) }];
+  const planned = [{ role: 'user', content: '改编成分镜' }, ...read('r1', 'references/novel-to-storyboard.md'), ...read('r2', 'references/storyboard-craft.md'), { role: 'assistant', content: '分镜计划，确认后排到画布。' }];
+  const view = messages => JSON.stringify(buildAgentMessages({ messages }, {}, ''));
+  const confirmed = [...planned, { role: 'user', content: '可以' }];
+  assert.match(view(confirmed), /正文-r1/);
+  assert.match(view(confirmed), /正文-r2/);
+  const write = content => [{ role: 'assistant', content: '', tool_calls: [{ id: 'w', type: 'function', function: { name: 'storyboard_write', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'w', content }];
+  assert.match(view([...confirmed, ...write('{"error":"分镜未保存"}'), { role: 'user', content: '继续' }]), /正文-r2/, 'a rejected write still needs the methods');
+  assert.doesNotMatch(view([...confirmed, ...write('{"id":"sb-1","revision":1}'), { role: 'user', content: '算一下 18 × 24' }]), /正文-r/);
+  const answers = ['改一下', '再改', '还要改', '算一下'].flatMap(content => [{ role: 'user', content }, { role: 'assistant', content: '好' }]);
+  assert.doesNotMatch(view([...planned, ...answers]), /正文-r/);
 });
