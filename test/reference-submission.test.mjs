@@ -116,13 +116,30 @@ test('failed reference upload does not create a charged task', async () => {
   assert.deepEqual(state.tasks, []);
 });
 
-test('image generation refuses references of 10 MB or more before charging, from every entry point', async () => {
-  const routes = await readFile(new URL('../server/routes/generations.mjs', import.meta.url), 'utf8');
-  assert.match(backend, /const maxImageGenerationReferenceBytes = 10 \* 1024 \* 1024;/);
-  assert.match(backend, /asset\.kind === 'image' && !generated && Number\(asset\.size\) >= maxImageBytes\) throw Object\.assign\(new Error\(`参考图“\$\{asset\.name\}”超过/);
-  // Only image generation tightens the cap; video references keep 20 MB.
-  assert.match(routes, /validateReferenceAssets\(user\.id, input\.referenceAssetIds, referenceLimits, \{ scope, \.\.\.\(type === 'image' \? \{ maxImageBytes:maxImageGenerationReferenceBytes \} : \{\}\) \}\)/);
-  assert.ok(routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes') < routes.indexOf('chargeGenerationBatchMicro(', routes.indexOf('maxImageBytes:maxImageGenerationReferenceBytes')));
+test('every reference image of 10 MB or more is made smaller before it is sent, for images and videos', async () => {
+  const start = backend.indexOf('async function stageImageReference(');
+  const source = backend.slice(start, backend.indexOf('async function resolveImageRefs(', start));
+  const limit = 10 * 1024 * 1024 - 1;
+  assert.match(backend, /const maxSentReferenceImageBytes = 10 \* 1024 \* 1024 - 1;/);
+  const caps = [], sent = [];
+  const context = vm.createContext({
+    r2Reference:{}, maxSentReferenceImageBytes:limit, console:{ info() {}, warn() {}, error() {} },
+    ensureLocalAsset:async () => '/tmp/big.png',
+    referenceImageFitter:{ fitToBytes:async (_file, maxBytes) => { caps.push(maxBytes); return { file:'/tmp/big-fit.jpg', mimeType:'image/jpeg', size:1, resized:true }; } },
+    r2ReferenceImageKey:(_user, _task, asset) => asset.mimeType,
+    putR2ReferenceObject:async (key, file, mimeType) => { sent.push([key, file, mimeType]); return { attempts:1 }; },
+    publicR2ReferenceUrl:() => 'https://example.test/ref.jpg', scheduleR2ReferenceImageCleanup() {},
+  });
+  vm.runInContext(source, context);
+  const asset = { id:'a', kind:'image', mimeType:'image/png', size:15 * 1024 * 1024 };
+  await context.stageImageReference('u', { id:'t', type:'video' }, asset, '/tmp');
+  await context.stageImageReference('u', { id:'t', type:'image' }, asset, '/tmp', { maxBytes:5000 });
+  assert.deepEqual(caps, [limit, 5000]);
+  assert.deepEqual(sent, Array(2).fill(['image/jpeg', '/tmp/big-fit.jpg', 'image/jpeg']));
+  // Links sent through the API stay untouched.
+  assert.equal(await context.stageImageReference('u', { id:'t', type:'video' }, { externalUrl:'https://example.test/x.png' }, '/tmp'), 'https://example.test/x.png');
+  assert.equal(caps.length, 2);
+  assert.doesNotMatch(frontend, /请选择小于 10 MB/);
 });
 
 test('ten references upload two at a time, keep their order, and stop starting new uploads after a failure', async () => {

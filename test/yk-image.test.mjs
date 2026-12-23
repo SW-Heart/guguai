@@ -149,3 +149,17 @@ test('an oversized reference image is re-encoded until it fits; a small one is l
     await fs.rm(dir, { recursive:true, force:true });
   }
 });
+
+test('a cut-out picture keeps a white background when it is made smaller', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fit-alpha-'));
+  try {
+    const source = path.join(dir, 'cutout.png');
+    execFileSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=1600x1200,format=rgba,geq=r=random(1)*255:g=0:b=0:a=0', '-frames:v', '1', '-y', source]);
+    const fitted = await createReferenceImageFitter().fitToBytes(source, 400 * 1024, dir);
+    assert.equal(fitted.resized, true);
+    const pixel = execFileSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', fitted.file, '-vf', 'crop=1:1:9:9', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+    assert.ok([...pixel].every(value => value > 250));
+  } finally {
+    await fs.rm(dir, { recursive:true, force:true });
+  }
+});

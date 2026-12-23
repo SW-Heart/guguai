@@ -3934,10 +3934,6 @@ document.addEventListener('click', () => $$('.file-card .file-menu[data-menu]').
 function videoReferenceParameters(modelId=$('#videoModel')?.value) { return videoModelParameters(modelId, 'REFERENCE'); }
 function referenceLimits(modelId=$('#videoModel')?.value) { const parameters = videoReferenceParameters(modelId); const configured = parameters?.referenceLimits; if (configured) return configured; const maxImages = Number(parameters?.maxImages || 0); return { image: maxImages, video: 0, audio: 0, total: maxImages }; }
 function referenceFileKinds(modelId=$('#videoModel')?.value) { const limits = referenceLimits(modelId); return new Set(['image', 'video', 'audio'].filter(kind => Number(limits[kind] || 0) > 0)); }
-const IMAGE_REFERENCE_MAX_BYTES = 10 * 1024 * 1024;
-// Pictures made here are made smaller on the way out, so their size never matters.
-function imageReferenceTooLarge(file) { return file?.kind === 'image' && !file.sourceGenerationId && Number(file.size || 0) >= IMAGE_REFERENCE_MAX_BYTES; }
-function imageReferenceTooLargeText(file) { return `${file?.name || '图片'} 超过 10 MB，请选择小于 10 MB 的图片`; }
 function imageReferenceLimits(target) { const image = target === 'style' ? midjourneyStyleImageLimit : 7; return { image, video:0, audio:0, total:image }; }
 function normalizeStyleReferenceIds(ids) { return normalizeImageReferenceIds(ids).slice(0, midjourneyStyleImageLimit); }
 function normalizeImageReferenceIds(ids) { return [...new Set(Array.isArray(ids) ? ids : [])].filter(id => referenceFileById(id)?.kind === 'image').slice(0, 7); }
@@ -4008,11 +4004,6 @@ async function desktopImportToContext(context, { multiple = true, maxFiles = Inf
     if (item.error) { if (canRemoveImportedLocalAsset(item)) void bridge.media.removeLocal(item.id).catch(()=>{}); toast(`${item.filePath || '文件'} 导入失败：${item.error}`); continue; }
     const kind = desktopMediaKind(item);
     const discardImported = () => { if (canRemoveImportedLocalAsset(item)) void bridge.media.removeLocal(item.id).catch(error => console.warn('[desktop] 清理非法导入失败', error)); };
-    if (inDialog && ['image','style'].includes(state.referenceTarget) && imageReferenceTooLarge({ kind, size:item.size })) {
-      discardImported();
-      toast(imageReferenceTooLargeText(item));
-      continue;
-    }
     // Audio for music may be up to 50 MB; video model references stay at 25 MB.
     const sizeLimitMb = kind === 'image' ? 20 : kind === 'audio' && !isVideoReference ? 50 : 25;
     if (item.size > sizeLimitMb * 1024 * 1024) {
@@ -4399,7 +4390,7 @@ function renderReferenceDialog() {
   const counts = Object.fromEntries(['image', 'video', 'audio'].map(kind => [kind, selectedFiles.filter(file => file.kind === kind).length]));
   const totalSelected = limitSelectionIds.length;
   $('#referenceDialog h2').textContent = isMusic ? '选择参考音频' : isCanvas ? (isProjectAssets?'添加项目资产':canvasAssetRequest?.generation?'添加参考素材':isChat?'添加对话附件':'添加画布素材') : isFrame ? `选择${state.videoFrameTarget === 'first' ? '首帧' : '尾帧'}图片` : promptMentionMode ? '选择要引用的素材' : state.referenceTarget === 'style' ? '选择风格参考图' : '选择参考素材';
-  $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 50 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片需小于 10 MB'}。`;
+  $('#referenceDialog .dialog-help').textContent = isMusic ? '选择一段音乐，或上传本地音频，最大 50 MB。' : isCanvas ? (isProjectAssets?'选择图片、视频或音频，也可以直接上传文件。':canvasAssetRequest?.generation?'选择一份图片、视频或音频作为参考，也可以直接上传文件。':isChat?`选择要发送的图片、视频或音频，最多添加 ${canvasLimit} 个，也可以直接上传文件。`:'选择要放到画布上的图片或视频，也可以直接上传文件。') : isFrame ? '选择一张图片作为视频画面，单张不超过 20 MB。' : `${promptMentionMode ? '选择后会放入创作描述中。' : ''}${referenceCapabilityText(limits)}；${isVideo ? '图片不超过 20 MB，视频或音频不超过 25 MB' : '单张图片不超过 20 MB'}。`;
   $('#dialogUpload').innerHTML = `<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>${isCanvas ? '上传文件' : isFrame ? '上传首尾帧图片' : '上传素材'}</span>`;
   $('#selectionCount').textContent = isCanvas ? (Number.isFinite(canvasLimit)?`已选择 ${totalSelected} / ${canvasLimit}`:`已选择 ${totalSelected} 个`) : isFrame ? `已选择 ${totalSelected} / 1` : `已选择 ${totalSelected} / ${limits.total}（图片 ${counts.image}、视频 ${counts.video}、音频 ${counts.audio}）`;
   const confirmLabel = isMusic ? '使用此音频' : isCanvas ? (isProjectAssets?'添加资产':canvasAssetRequest?.generation?'使用此素材':isChat?'添加到对话':'添加到画布') : isFrame ? '使用此图片' : promptMentionMode ? '插入并使用所选素材' : '使用所选素材';
@@ -4450,14 +4441,12 @@ function renderReferenceDialog() {
     if (!file) {
       const local = state.files.find(item => item.id === id && item.localOnly);
       if (!local) return;
-      if (['image','style'].includes(state.referenceTarget) && imageReferenceTooLarge(local)) return toast(imageReferenceTooLargeText(local));
       const localAssetId = local.localId || local.id;
       const existingJob = state.uploadJobs.find(job => job.context === 'reference' && job.deferUpload && job.localAssetId === localAssetId);
       const job = existingJob || createUploadJob({ name:local.name, size:local.size, type:local.mimeType }, 'reference', { previewUrl:local.url, mimeType:local.mimeType, deferUpload:true, localAssetId });
       id = job.id; file = pendingReferenceFile(job);
     }
     if (!file || !allowedKinds.has(file.kind)) return toast('该素材不符合当前创作模式');
-    if (['image','style'].includes(state.referenceTarget) && !state.dialogSelection.includes(id) && imageReferenceTooLarge(file)) return toast(imageReferenceTooLargeText(file));
     if (state.dialogSelection.includes(id)) {
       state.dialogSelection = state.dialogSelection.filter(item => item !== id);
       if (pendingReferenceJob(id)) {
@@ -5330,8 +5319,6 @@ $('#imageForm').onsubmit = async event => {
   if (midjourneyOptions?.draft && midjourneyOptions.resolution === '2k') { toast('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'); return; }
   // Style images go last; midjourneyOptions.styleReferenceCount says how many.
   const referenceIds = midjourneyOptions ? [...state.refs.image, ...state.refs.style] : state.refs.image;
-  const oversized = referenceIds.map(referenceFileById).find(imageReferenceTooLarge);
-  if (oversized) return toast(imageReferenceTooLargeText(oversized));
   // Everything is read before the composer empties for the next generation.
   const mentions = state.imagePromptMentions;
   const size = midjourneyOptions ? midjourneyOptions.aspectRatio : modelId === 'gpt-image-2.5' ? tuziImageSize() : $('#imageSize').value;

@@ -45,7 +45,7 @@ test('row menu stays on screen near the bottom of the sidebar and remains outsid
 });
 
 test('changed history actions are reachable through updated cached entry points',async()=>{
- for(const [file,urls] of [['public/index.html',['/app.js?v=703']],['public/app.js',['features/assistant/workspace.js?v=23','features/assistant/workspace.css?v=15']],['public/features/assistant/workspace.js',['./history-actions.js?v=3','./presentation.js?v=9','./model-picker.js?v=9']],['public/features/assistant/model-picker.js',['./presentation.js?v=9']]]){
+ for(const [file,urls] of [['public/index.html',['/app.js?v=704']],['public/app.js',['features/assistant/workspace.js?v=23','features/assistant/workspace.css?v=15']],['public/features/assistant/workspace.js',['./history-actions.js?v=3','./presentation.js?v=9','./model-picker.js?v=9']],['public/features/assistant/model-picker.js',['./presentation.js?v=9']]]){
   const source=await readFile(new URL(`../${file}`,import.meta.url),'utf8');for(const url of urls)assert.ok(source.includes(url),`${file}: ${url}`);
  }
 });

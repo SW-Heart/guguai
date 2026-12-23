@@ -30,7 +30,6 @@ export function createGenerationRouteHandler({
   validateVideoRequest,
   validateReferenceAssets,
   validateMusicReference,
-  maxImageGenerationReferenceBytes,
   referenceAssetCounts,
   stagedReferenceImageCount = (userId, ids, scope) => referenceAssetCounts(userId, ids, scope).image,
   billedReferenceVideoSeconds = async () => 0,
@@ -452,7 +451,7 @@ export function createGenerationRouteHandler({
     let aspectRatio = null; let duration = null; let videoRequest = null;
     if (type === 'video') { videoRequest = validateVideoRequest(input, requestedReferenceCount); aspectRatio = videoRequest.aspectRatio; duration = videoRequest.duration; }
     const referenceLimits = styleReferenceCount ? { image:7 + styleReferenceCount, video:0, audio:0, total:7 + styleReferenceCount } : videoRequest?.referenceLimits;
-    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, referenceLimits, { scope, ...(type === 'image' ? { maxImageBytes:maxImageGenerationReferenceBytes } : {}) });
+    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, referenceLimits, { scope });
     const referenceCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
     assertReferenceCountsWithinLimits(referenceCounts, referenceLimits);
     const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;

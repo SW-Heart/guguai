@@ -27,9 +27,12 @@ const ATTEMPTS = Object.freeze([
   { maxEdge:1024, quality:8 },
 ]);
 
+// JPEG has no transparency: without this, cut-out pictures get a black background.
+const WHITE_BACKGROUND = 'format=rgba,split[picture][copy];[copy]drawbox=c=white:t=fill:replace=1[white];[white][picture]overlay=format=rgb,format=yuvj444p';
+
 /**
- * Some image channels cap the size of each reference image and of all of
- * them together. A file over the cap is re-encoded as JPEG, and scaled down
+ * Channels cap the size of each reference image, some also of all of them
+ * together. A file over the cap is re-encoded as JPEG, and scaled down
  * only when that is not enough, so the request still goes through.
  */
 export function createReferenceImageFitter({ executable = ffmpegPath, run = runProcess } = {}) {
@@ -41,9 +44,9 @@ export function createReferenceImageFitter({ executable = ffmpegPath, run = runP
     for (const [index, attempt] of ATTEMPTS.entries()) {
       const output = `${base}-${index}.jpg`;
       const scale = attempt.maxEdge
-        ? [`-vf`, `scale='if(gt(iw,ih),min(iw,${attempt.maxEdge}),-2)':'if(gt(iw,ih),-2,min(ih,${attempt.maxEdge}))'`]
-        : [];
-      await run(executable, ['-hide_banner', '-loglevel', 'error', '-i', sourceFile, ...scale, '-frames:v', '1', '-q:v', String(attempt.quality), '-an', '-y', output]);
+        ? `,scale='if(gt(iw,ih),min(iw,${attempt.maxEdge}),-2)':'if(gt(iw,ih),-2,min(ih,${attempt.maxEdge}))'`
+        : '';
+      await run(executable, ['-hide_banner', '-loglevel', 'error', '-i', sourceFile, '-vf', `${WHITE_BACKGROUND}${scale}`, '-frames:v', '1', '-q:v', String(attempt.quality), '-an', '-y', output]);
       const fitted = (await fs.stat(output)).size;
       if (fitted <= maxBytes) return { file:output, mimeType:'image/jpeg', size:fitted, resized:true };
       await fs.unlink(output).catch(() => {});

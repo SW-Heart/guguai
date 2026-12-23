@@ -71,7 +71,7 @@ test('4K is refused before charging when it cannot work', async () => {
   assert.deepEqual(charges, []);
 });
 
-test('large pictures made here are accepted as references and sent smaller; large uploads are still refused', async t => {
+test('large pictures made here are accepted as references and uploads up to 20 MB are too', async t => {
   const dir = mkdtempSync(path.join(tmpdir(), 'image-4k-ref-'));
   resetForTests();
   openDatabase({ file:path.join(dir, 'studio.db') });
@@ -85,11 +85,8 @@ test('large pictures made here are accepted as references and sent smaller; larg
   const upload = asset('upload', { source:'upload', sha256:'b'.repeat(64) });
   for (const item of [made, returned, upload]) await saveAssetRecord('u', item);
   const validate = (ids, options) => __test.validateReferenceAssets('u', ids, null, { requireReadable:false, ...options });
-  assert.deepEqual(await validate(['made', 'returned'], { maxImageBytes:10 * MB }), ['made', 'returned']);
   assert.deepEqual(await validate(['made', 'returned']), ['made', 'returned']);
-  await assert.rejects(validate(['upload'], { maxImageBytes:10 * MB }), /超过 20 MB/);
-  assert.equal(__test.generatedImageByteLimit('u', made, 'image'), 10 * MB - 1);
-  assert.equal(__test.generatedImageByteLimit('u', returned, 'video'), 20 * MB);
-  assert.equal(__test.generatedImageByteLimit('u', { ...made, size:3 * MB }, 'image'), 0);
-  assert.equal(__test.generatedImageByteLimit('u', upload, 'image'), 0);
+  await saveAssetRecord('u', asset('phone', { source:'upload', size:15 * MB, sha256:'c'.repeat(64) }));
+  assert.deepEqual(await validate(['phone']), ['phone']);
+  await assert.rejects(validate(['upload']), /超过 20 MB/);
 });

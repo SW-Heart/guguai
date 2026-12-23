@@ -273,8 +273,9 @@ const maxUploadBytes = 25 * 1024 * 1024;
 // Music covers and continuations accept longer lossless audio; video models keep the 25 MB reference limit.
 const maxMusicAudioBytes = 50 * 1024 * 1024;
 const maxReferenceImageBytes = 20 * 1024 * 1024;
-// Image models download references themselves and refuse files of 10 MB or more.
-const maxImageGenerationReferenceBytes = 10 * 1024 * 1024;
+// Image and video models refuse reference images of 10 MB or more. Larger ones
+// are never refused here: the copy sent out is made smaller.
+const maxSentReferenceImageBytes = 10 * 1024 * 1024 - 1;
 
 const activeGenerations = new Map();
 const activeGenerationJobs = new Map();
@@ -1660,25 +1661,19 @@ async function stagePlaceholderReference(userId, task, targetDir) {
   }
 }
 const referenceImageFitter = createReferenceImageFitter();
-// Reference size caps of image channels that enforce them; other channels
-// receive the original file.
+// Image channels with tighter reference caps than maxSentReferenceImageBytes.
 const imageReferenceByteCaps = Object.freeze({ 'yk-image':Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 }) });
 // Pictures made here can be far larger than any upload (a 4K one is 27–40 MB).
-// They are never refused as a reference: the copy sent out is made smaller.
+// The upload limit does not apply to them.
 // After its cloud copy expired, the same file comes back as a plain upload.
 function isGeneratedImage(userId, asset) {
   return asset?.kind === 'image' && Boolean(asset.sourceGenerationId || (asset.sha256 && findAssetBySha256(userId, asset.sha256, asset.size, { generated:true })));
-}
-function generatedImageByteLimit(userId, asset, type) {
-  const limit = type === 'image' ? maxImageGenerationReferenceBytes - 1 : maxReferenceImageBytes;
-  return Number(asset.size) > limit && isGeneratedImage(userId, asset) ? limit : 0;
 }
 async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0 } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
-  const limits = [channelMaxBytes, generatedImageByteLimit(userId, asset, task.type)].filter(value => value > 0);
-  const maxBytes = limits.length ? Math.min(...limits) : 0;
+  const maxBytes = Math.min(channelMaxBytes || Infinity, maxSentReferenceImageBytes);
   let sourceFile;
   try {
     sourceFile = await ensureLocalAsset(userId, asset, targetDir);
@@ -1689,19 +1684,17 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes:ch
     throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
   }
   let mimeType = asset.mimeType;
-  if (maxBytes > 0) {
-    try {
-      task.referencePreparationStage = 'fit';
-      const fitted = await referenceImageFitter.fitToBytes(sourceFile, maxBytes, targetDir);
-      if (fitted.resized) {
-        console.info('[image-reference] 参考图已按渠道限制压缩', { generationId:task.id, assetId:asset.id, maxBytes, size:fitted.size });
-        sourceFile = fitted.file;
-        mimeType = fitted.mimeType;
-      }
-    } catch (error) {
-      console.error('[image-reference] 参考图压缩失败', { generationId:task.id, assetId:asset.id, maxBytes, message:error.message });
-      throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
+  try {
+    task.referencePreparationStage = 'fit';
+    const fitted = await referenceImageFitter.fitToBytes(sourceFile, maxBytes, targetDir);
+    if (fitted.resized) {
+      console.info('[image-reference] 参考图已按渠道限制压缩', { generationId:task.id, assetId:asset.id, maxBytes, size:fitted.size });
+      sourceFile = fitted.file;
+      mimeType = fitted.mimeType;
     }
+  } catch (error) {
+    console.error('[image-reference] 参考图压缩失败', { generationId:task.id, assetId:asset.id, maxBytes, message:error.message });
+    throw new Error(`参考图片准备失败：${error.message}`, { cause:error });
   }
   const key = r2ReferenceImageKey(userId, task.id, { ...asset, mimeType });
   let uploaded = false;
@@ -1784,7 +1777,7 @@ async function resolveRefs(userId, ids, task = {}) {
     return refs;
   });
 }
-async function validateReferenceAssets(userId, value, limits = null, { requireReadable = true, scope = {}, maxImageBytes = maxReferenceImageBytes, maxMediaBytes = maxUploadBytes } = {}) {
+async function validateReferenceAssets(userId, value, limits = null, { requireReadable = true, scope = {}, maxMediaBytes = maxUploadBytes } = {}) {
   if (value !== undefined && !Array.isArray(value)) throw Object.assign(new Error('参考素材 referenceAssetIds 必须使用数组格式'), { statusCode: 400 });
   const ids = (value || []).map(safeId).filter(Boolean);
   const referenceLimits = limits || { image: 7, video: 0, audio: 0, total: 7 };
@@ -1798,9 +1791,7 @@ async function validateReferenceAssets(userId, value, limits = null, { requireRe
     assets.set(id, asset);
     counts[asset.kind]++;
     if (counts[asset.kind] > Number(referenceLimits[asset.kind] || 0)) throw Object.assign(new Error(`参考${asset.kind === 'image' ? '图片' : asset.kind === 'video' ? '视频' : '音频'}最多支持 ${referenceLimits[asset.kind]} 个`), { statusCode: 400 });
-    const generated = Number(asset.size) >= maxImageBytes && isGeneratedImage(userId, asset);
-    if (asset.kind === 'image' && !generated && Number(asset.size) > maxReferenceImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 20 MB`), { statusCode: 400 });
-    if (asset.kind === 'image' && !generated && Number(asset.size) >= maxImageBytes) throw Object.assign(new Error(`参考图“${asset.name}”超过 ${maxImageBytes / 1024 / 1024} MB，请选择小于 ${maxImageBytes / 1024 / 1024} MB 的图片`), { statusCode: 400 });
+    if (asset.kind === 'image' && Number(asset.size) > maxReferenceImageBytes && !isGeneratedImage(userId, asset)) throw Object.assign(new Error(`参考图“${asset.name}”超过 20 MB`), { statusCode: 400 });
     if (asset.kind !== 'image' && Number(asset.size) > maxMediaBytes) throw Object.assign(new Error(`参考素材“${asset.name}”超过 ${maxMediaBytes / 1024 / 1024} MB`), { statusCode: 400 });
     if (requireReadable && !readable.has(id)) {
       if (!await referenceAssetHasReadableSource(userId, asset)) throw referenceNotReady(asset);
@@ -3411,7 +3402,6 @@ const generationRoute = createGenerationRouteHandler({
   validateVideoRequest,
   validateReferenceAssets,
   validateMusicReference,
-  maxImageGenerationReferenceBytes,
   referenceAssetCounts,
   stagedReferenceImageCount,
   billedReferenceVideoSeconds,
@@ -3741,7 +3731,7 @@ const agentRoute = createAgentRouteHandler({
   findGeneration,publicGeneration,findAsset,publicAsset,walletOf,
 });
 
-export const __test = { validateReferenceAssets, generatedImageByteLimit, imageProviderFor, ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
+export const __test = { validateReferenceAssets, stageImageReference, maxSentReferenceImageBytes, imageProviderFor, ensureLocalAsset, ensureAgentMediaFile, prepareAgentReferences, referenceAssetHasReadableSource, runSpeechGeneration, runMusicGeneration, processGenerationTask, generationRoute, mediaRetention, requestGenerationArchive, applyLocalReadyAcknowledgement, archiveGenerationWithRetry, servePendingGenerationSource, hashPassword, verifyPassword, parseCookies, tokenHash, currentUser, sessionMaxAge, charLength, normalizeInviteCode, isKnownInviteCode, generationCost, errorMessage, videoProgress, downloadErrorDetail, assetObjectKey, pendingUploadKey, finalUploadKey, r2ReferenceImageKey, r2ReferenceImagePrefix, r2ReferenceImageTtlMs, normalizeUploadMime, magicMatches, detectUploadContentMime, imageSizes, tuziImageSizes, tuziImageTiers, videoAspectRatios, videoDurations, fixedModels, createDefaultDramaShot, normalizeDramaProject, buildOaiVideoPayload, buildAutodlPayload, routedVideoPayload, publicPlatformPrices, publicModelPriceState, normalizeQuoteReferenceCounts, assertReferenceCountsWithinLimits, autodlRetryableResponseError, pollAutodlVideo, createAutodlVideo, pollDuomiImage, createImage, pollTuziImage:(...args) => tuziProvider.pollImage(...args), createTuziImage:(...args) => tuziProvider.createImage(...args), trackProviderSubmission, waitForProviderSubmissions, recoverPendingGenerations, generationFailureCode, generationFailure, publicGeneration, publicAsset, publicDramaProject, publicHttpErrorMessage, publicHttpErrorBody, saveGenerationAsset, archiveGenerationResult, publicCreditEntry, publicLlmUsage, generationSourceHeaders, generationAssetExtension, generationAssetName, resolveVideoPrompt, providerTaskIdDeadline, awaitingProviderTaskId, providerTaskIdTimedOut, routedVideoSubmitTimeoutMs, providerSubmissionShutdownGraceMs, imageMaxPollDurationMs, videoMaxPollDurationMs, valueVideoMaxPollDurationMs, oaiMaxPollDurationMs, oaiMaxPolls, autodlMaxPollDurationMs, videoPollTimeoutError, videoPollStartedAt, websiteApiAllowed, staticEntryFile, staticCacheControl };
 const server = http.createServer(async (req, res) => {
   let finishRequest;
   const requestWork = runtimeLifecycle.track(new Promise(resolve => { finishRequest = resolve; }));
