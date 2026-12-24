@@ -100,7 +100,8 @@ export function createTtapiImageProvider({
   async function createImage(task, refs = [], hooks = {}) {
     const model = midjourneyModel(task.modelId || task.model);
     if (!model) throw terminal('当前图片模型暂不可用');
-    const payload = { prompt:midjourneyPrompt(task, refs), mode:model.ttapiMode, timeout:isRelax(model.id) ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
+    // This channel does not take --hd or --thinking.
+    const payload = { prompt:midjourneyPrompt(task, refs, { hd:false, thinking:false }), mode:model.ttapiMode, timeout:isRelax(model.id) ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;

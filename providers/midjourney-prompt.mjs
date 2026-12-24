@@ -29,6 +29,8 @@ const DROPPED = {
   video:null, motion:/^(?:low|high)$/i, loop:null, end:URL_VALUE, bs:NUMBER,
   stealth:null, public:null,
 };
+// Whether a word right after --thinking belongs to it or already describes the picture.
+const THINKING_VALUE = /^(?:\d+|low|medium|high|max)$/i;
 const SWITCHES = new Set(['tile', 'raw', 'draft']);
 
 /** Splits a description into its text and the Midjourney parameters typed into it. */
@@ -36,7 +38,7 @@ export function parseMidjourneyPrompt(value) {
   const source = String(value || '');
   const matches = [...source.matchAll(PARAM)];
   const words = [source.slice(0, matches[0]?.index ?? source.length)];
-  const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], negative:[], other:[] };
+  const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], negative:[], thinking:[], other:[] };
   matches.forEach((match, index) => {
     const name = ALIASES[match[1].toLowerCase()] || match[1].toLowerCase();
     const values = source.slice(match.index + match[0].length, matches[index + 1]?.index ?? source.length).split(/\s+/).filter(Boolean);
@@ -55,6 +57,7 @@ export function parseMidjourneyPrompt(value) {
     // A bare --profile would apply the channel account's own style.
     else if (name === 'profile') typed.profiles.push(...take(PROFILE_VALUE));
     else if (name === 'no') typed.negative.push(values.splice(0).join(' '));
+    else if (name === 'thinking') typed.thinking = ['--thinking', ...take(THINKING_VALUE, 1)];
     else typed.other.push([`--${name}`, ...values.splice(0)].join(' '));
     // Words after a parameter's own values still describe the picture.
     words.push(values.join(' '));
@@ -73,8 +76,9 @@ const list = value => String(value || '').split(/\s+/).filter(Boolean);
 
 /** Reference links first, then the description, then the option flags.
  * Style images are the last styleReferenceCount references of the job;
- * channels that cannot take a style reference draw the picture without it. */
-export function midjourneyPrompt(task, allRefs, { styleReferences = false } = {}) {
+ * channels that cannot take a style reference draw the picture without it.
+ * hd and thinking say whether the channel takes --hd and --thinking. */
+export function midjourneyPrompt(task, allRefs, { styleReferences = false, hd = true, thinking = true } = {}) {
   const options = task.midjourneyOptions || {};
   const model = midjourneyModel(task.modelId);
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
@@ -82,7 +86,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false } = {}
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
   // staged image URLs at the beginning of the prompt instead.
   const typed = parseMidjourneyPrompt(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' '));
-  const flags = [...typed.other];
+  const flags = [...(thinking && typed.thinking.length ? [typed.thinking.join(' ')] : []), ...typed.other];
   const number = name => {
     const { option, default:fallback } = NUMERIC[name];
     const chosen = options[option];
@@ -113,6 +117,6 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false } = {}
   if (options.raw || typed.switches.has('raw')) flags.push('--raw');
   // Drafts only come in the standard size.
   if (options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
-  if (options.resolution === '2k') flags.push('--hd');
+  if (hd && options.resolution === '2k') flags.push('--hd');
   return [...refs, typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
 }
