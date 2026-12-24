@@ -24,7 +24,7 @@ export function supports4k(task, result) {
 export function image4kJob(task) {
   return {
     taskId:task.providerTaskId,
-    route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId'].map(key => [key, task[key]])),
+    route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId', 'imageUpstreamModelId'].filter(key => task[key] !== undefined).map(key => [key, task[key]])),
   };
 }
 

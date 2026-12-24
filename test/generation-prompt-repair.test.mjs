@@ -206,13 +206,13 @@ test('non-prompt failures and other media types never call the LLM', async () =>
 
 test('generation retry wires repair into the shared failure path without customer LLM billing', async () => {
   const server = await readFile(new URL('../server.mjs', import.meta.url), 'utf8');
-  const start = server.indexOf('let retry = generationRetryAllowed(task, error, at)');
+  const start = server.indexOf('let retry = generationRetryAllowed(task, error, at, retryOptions)');
   const end = server.indexOf("task.status = 'failed'", start);
   assert.ok(start > 0);
   assert.match(server.slice(start, end), /autoPromptRepairEnabled\(findUserById\(userId\)\) && await repairGenerationPrompt\(task, error/);
   // A refused description is retried only after it was actually rewritten.
   assert.match(server.slice(start, end), /if \(!repaired && isPromptContentRejection\(error\)\) retry = false;/);
-  assert.match(server.slice(start, end), /if \(retry && prepareGenerationRetry\(task, error, at\)\)/);
+  assert.match(server.slice(start, end), /if \(retry && prepareGenerationRetry\(task, error, at, retryOptions\)\)/);
   // The raw upstream text stays on the record for support; users only see the mapped failure.
   assert.match(server.slice(end, end + 200), /task\.error = error\.message;/);
   assert.match(server, /autoPromptRepairEnabled = user => user\?\.preferences\?\.autoPromptRepair !== false/);

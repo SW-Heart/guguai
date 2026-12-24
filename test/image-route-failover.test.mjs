@@ -20,6 +20,7 @@ beforeEach(() => {
   ensureDefaultImageRoutes();
   imageRouteHealth.succeeded(tuzi.id);
   imageRouteHealth.succeeded(ttapi.id);
+  imageRouteHealth.succeeded('img-midjourney-tuzi-turbo');
   imageRouteHealth.succeeded('img-midjourney-default');
 });
 const failure = (message, extra = {}) => Object.assign(new Error(message), { upstreamTerminal:true, ...extra });
@@ -27,6 +28,7 @@ const broken = () => failure('Execution error, system exception.');
 const tired = task => ({ ...task, generationAttempts:[1, 2].map(attempt => ({ attempt, imageRouteId:task.imageRouteId })) });
 const job = (resolution = '1k') => ({ id:'t', type:'image', modelId:'midjourney', midjourneyOptions:{ resolution }, createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('midjourney')) });
 
+// Tuzi's turbo mode (¥0.301) is left out: it is a rare last resort for V8.2 and Niji 8, where it only breaks even on standard pictures.
 test('every Midjourney version keeps at least a 20% margin on its dearest channel', () => {
   const costYuan = { midjourney:{ '1k':0.5, '2k':0.503 }, 'midjourney-v8.2':{ '1k':0.202, '2k':0.202 }, 'midjourney-niji-8':{ '1k':0.051, '2k':0.051 } };
   for (const model of Object.values(MIDJOURNEY_MODELS)) for (const { resolution, credits } of model.prices) {
@@ -35,7 +37,7 @@ test('every Midjourney version keeps at least a 20% margin on its dearest channe
   }
 });
 
-test('V9 starts on Tuzi, with TTAPI and then Duomi as backups', () => {
+test('every version starts on Tuzi', () => {
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi');
   assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi');
   assert.equal(selectImageRoute('midjourney-niji-8').provider, 'tuzi');
@@ -43,18 +45,47 @@ test('V9 starts on Tuzi, with TTAPI and then Duomi as backups', () => {
 
 const fail = (task, error) => {
   const next = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable });
-  assert.equal(prepareGenerationRetry(task, error), true);
-  if (next) Object.assign(task, imageRouteTaskFields(next));
-  return task.provider;
+  assert.equal(prepareGenerationRetry(task, error, undefined, { hasNextRoute:Boolean(next) }), true);
+  if (next) { delete task.imageUpstreamModelId; Object.assign(task, imageRouteTaskFields(next)); }
+  return task.imageUpstreamModelId || task.provider;
 };
 
-test('a job tries Tuzi twice, then TTAPI and Duomi once each', () => {
-  for (const error of [broken(), failure('queue full', { upstreamStatus:499 }), failure('something odd happened')]) {
+test('a job tries Tuzi twice, then TTAPI, Tuzi turbo and Duomi once each', () => {
+  for (const error of [broken(), failure('something odd happened')]) {
     const task = job();
-    assert.deepEqual([fail(task, error), fail(task, error), fail(task, error)], ['tuzi', 'ttapi', 'duomi'], error.message);
-    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, ttapi.id]);
+    assert.deepEqual([1, 2, 3, 4].map(() => fail(task, error)), ['tuzi', 'ttapi', 'turbo', 'duomi'], error.message);
+    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, ttapi.id, 'img-midjourney-tuzi-turbo']);
+    assert.equal(nextImageRoute(task, error, { selectImageRoute }), null);
     assert.equal(prepareGenerationRetry(task, error), false, 'Duomi gets the last attempt');
   }
+});
+
+const limited = () => Object.assign(new Error('400 Rate limit exceeded, please retry later (request id: a)'), { upstreamStatus:400 });
+
+test('a rate-limited job gets two more tries on Tuzi relax before it moves on', () => {
+  for (const error of [limited(), failure('queue full', { upstreamStatus:429 })]) {
+    const task = job();
+    assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, error)), ['tuzi', 'tuzi', 'ttapi', 'turbo', 'duomi'], error.message);
+    assert.equal(prepareGenerationRetry(task, error), false);
+    assert.equal(imageRouteHealth.paused(tuzi.id), false);
+  }
+});
+
+test('a description refused by the TTAPI word list goes back to Tuzi, but never on to Duomi', () => {
+  const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
+  const task = job();
+  for (let index = 0; index < 3; index++) fail(task, limited());
+  assert.equal(task.provider, 'ttapi');
+  assert.equal(fail(task, refused), 'turbo');
+  assert.equal(nextImageRoute(task, refused, { selectImageRoute }), null, 'a refusal by Tuzi itself is final');
+  const noTurbo = job();
+  Object.assign(noTurbo, { provider:'ttapi', imageRouteId:ttapi.id, generationAttempts:[{ imageRouteId:tuzi.id }, { imageRouteId:'img-midjourney-tuzi-turbo' }] });
+  assert.equal(nextImageRoute(noTurbo, refused, { selectImageRoute }), null);
+});
+
+test('an unknown parameter is refused once and not sent again', () => {
+  const error = Object.assign(new Error('400 Unrecognized parameter(s): `--zzzfoo` (request id: a)'), { upstreamStatus:400 });
+  assert.equal(prepareGenerationRetry(job(), error), false);
 });
 
 test('timeouts, missing balance or access, and a paused channel move the job at once', () => {
@@ -85,6 +116,8 @@ test('three failed jobs pause a channel, one trial follows, and a success restor
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(tuzi.id);
   assert.equal(selectImageRoute('midjourney').provider, 'ttapi');
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(ttapi.id);
+  assert.equal(selectImageRoute('midjourney').upstreamModelId, 'turbo');
+  for (let index = 0; index < 3; index++) imageRouteHealth.failed('img-midjourney-tuzi-turbo');
   assert.equal(selectImageRoute('midjourney').provider, 'duomi');
   for (let index = 0; index < 3; index++) imageRouteHealth.failed('img-midjourney-default');
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi', 'with every channel paused, jobs still run');

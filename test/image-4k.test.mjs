@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { canUpscaleTo4k, image4kCredits, image4kResultOf } from '../public/features/generation/image-4k.js';
-import { createImage4kService } from '../services/image-4k.mjs';
+import { createImage4kService, image4kJob } from '../services/image-4k.mjs';
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
 import { insertUser, saveAssetRecord } from '../lib/store.mjs';
 import { __test } from '../server.mjs';
@@ -89,4 +89,10 @@ test('large pictures made here are accepted as references and uploads up to 20 M
   await saveAssetRecord('u', asset('phone', { source:'upload', size:15 * MB, sha256:'c'.repeat(64) }));
   assert.deepEqual(await validate(['phone']), ['phone']);
   await assert.rejects(validate(['upload']), /超过 20 MB/);
+});
+
+test('a picture drawn in turbo mode is enlarged in the same mode', () => {
+  const task = { providerTaskId:'job', imageRouteId:'r', imageRouteAdapter:'tuzi-image' };
+  assert.equal(image4kJob({ ...task, imageUpstreamModelId:'turbo' }).route.imageUpstreamModelId, 'turbo');
+  assert.equal('imageUpstreamModelId' in image4kJob(task).route, false);
 });

@@ -1,9 +1,10 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
-// A job tries its first channel this many times, then each backup once, so its
-// four attempts reach every channel.
+// A job tries its first channel this many times, then each backup once. A
+// channel that only asks to slow down gets one more try, after a longer wait.
 export const IMAGE_ATTEMPTS_ON_FIRST_ROUTE = 2;
+export const IMAGE_ATTEMPTS_WHEN_BUSY = 3;
 export const IMAGE_ROUTE_PAUSE_FAILURES = 3;
 export const IMAGE_ROUTE_PAUSE_MS = 10 * 60_000;
 
@@ -22,6 +23,12 @@ export function imageChannelFailure(error) {
   if (code === 'RATE_LIMITED' || [429, 499].includes(Number(error.upstreamStatus))) return 'busy';
   if (error.pollTimedOut || CHANNEL_FAILURE_CODES.has(code)) return 'fault';
   return code === 'UNKNOWN' ? 'unknown' : '';
+}
+
+// TTAPI refuses descriptions by a word list of its own. Tuzi goes by other
+// rules, so a job that only left it for being busy or broken returns to it.
+function refusedByTtapiWords(task, error) {
+  return task.provider === 'ttapi' && /banned prompt words/i.test(String(error?.message || ''));
 }
 
 function switchesNow(error) {
@@ -60,11 +67,15 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
  * Called before the failed attempt is added to task.generationAttempts.
  */
 export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true }) {
-  if (task?.type !== 'image' || !task.imageRouteId || !imageChannelFailure(error)) return null;
+  if (task?.type !== 'image' || !task.imageRouteId) return null;
+  const failure = imageChannelFailure(error);
+  const wordsRefused = !failure && refusedByTtapiWords(task, error);
+  if (!failure && !wordsRefused) return null;
   const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
   const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
-  const allowed = earlier.some(id => id !== task.imageRouteId) ? 1 : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
-  if (attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
+  const allowed = earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
+  if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
-  return selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
+  const next = selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
+  return wordsRefused && next?.provider !== 'tuzi' ? null : next;
 }

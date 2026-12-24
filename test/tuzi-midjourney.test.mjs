@@ -4,8 +4,9 @@ import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
 const midjourneyOptions = { aspectRatio:'3:4', version:'9', resolution:'2k', imageWeight:2 };
-function setup(fetchJson) {
+function setup(fetchJson, extra = {}) {
   return createTuziMidjourneyProvider({
+    ...extra,
     baseUrl:'https://tuzi.example/', apiKey:' key ', fetchJson, sleep:async () => {},
     trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 60_000, videoPollRequestSignal:() => AbortSignal.timeout(1_000),
     videoPollTimeoutError:() => new Error('timeout'), videoPollStartedAt:() => Date.now(), imageMaxPollDurationMs:60_000,
@@ -125,4 +126,13 @@ test('4K tells a picture that is gone from a channel that is only busy', async (
   await assert.rejects(down.createImage(upscaleTask(), [], {}), error => !error.upscaleGone && !error.submissionUncertain);
   const refused = setup(async url => url.endsWith('/fetch') ? { status:'SUCCESS', buttons:buttons('U3') } : { code:'4', description:'This action is not available for the task' });
   await assert.rejects(refused.createImage(upscaleTask(), [], {}), error => error.upscaleGone === true);
+});
+
+test('turbo mode submits and reads back through its own address, 4K included', async () => {
+  const urls = [];
+  const provider = setup(async url => { urls.push(url); return url.endsWith('/imagine') ? { code:1, result:'j' } : { status:'SUCCESS', imageUrl:'https://cdn.example/g.png', imageUrls:grid, buttons:buttons('U1', 'U2', 'U3', 'U4') }; }, { mode:'turbo' });
+  const result = await provider.createImage(task());
+  assert.deepEqual(urls, ['https://tuzi.example/turbo/mj/submit/imagine', 'https://tuzi.example/turbo/mj/task/j/fetch']);
+  assert.equal(result.urls.length, 4);
+  assert.equal(result.upscalable, true);
 });

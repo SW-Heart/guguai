@@ -10,6 +10,7 @@ export function createGenerationJobPolicy({
   recoverySweepMs,
   archiveRescheduleMs,
   providerTaskIdDeadline,
+  random = Math.random,
 } = {}) {
   const dependencies = { imagePollIntervalMs, oaiPollIntervalMs, autodlPollIntervalMs, ttapiPollIntervalMs, cntcnPollIntervalMs, duomiPollIntervalMs, videoUpscalePollIntervalMs, defaultPollIntervalMs, recoverySweepMs, archiveRescheduleMs, providerTaskIdDeadline };
   for (const [name, dependency] of Object.entries(dependencies)) {
@@ -26,8 +27,16 @@ export function createGenerationJobPolicy({
     if (task?.provider === 'aliyun-vsr') return videoUpscalePollIntervalMs;
     return defaultPollIntervalMs;
   }
+  // A channel that asked to slow down is left alone for longer each time. Jobs
+  // refused together are spread out so they do not all return at once.
+  function busyWaitMs(task) {
+    const attempts = task.generationAttempts || [];
+    if (!attempts.at(-1)?.busy || attempts.at(-1).imageRouteId !== task.imageRouteId) return 0;
+    const waitMs = attempts.filter(attempt => attempt.busy && attempt.imageRouteId === task.imageRouteId).length > 1 ? 15_000 : 8_000;
+    return Math.round(waitMs * (1 + random() * 0.5));
+  }
   function nextRunAt(task, kind, at = Date.now()) {
-    if (kind === 'generation' && task?.status === 'queued' && Number(task.generationRetryCount) > 0) return at + 5_000;
+    if (kind === 'generation' && task?.status === 'queued' && Number(task.generationRetryCount) > 0) return at + (busyWaitMs(task) || 5_000);
     if (kind === 'reconcile_submission') return providerTaskIdDeadline(task);
     if (kind === 'archive') {
       const failures = Math.max(0, Number(task?.archiveFailureCount) || 0);

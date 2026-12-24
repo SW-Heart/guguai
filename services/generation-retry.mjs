@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { imageChannelFailure } from './image-route-failover.mjs';
 import { VIDEO_MODEL_IDS } from '../lib/video-capabilities.mjs';
 import { minimaxH3RecordedModel } from '../providers/minimax-h3.mjs';
 
@@ -103,15 +104,22 @@ function pollTimeoutRetryAllowed(task) {
     && (task.generationAttempts || []).filter(attempt => attempt.pollTimedOut).length < imagePollTimeoutRetries;
 }
 
-export function generationRetryAllowed(task, error, at = new Date().toISOString()) {
-  return !(!['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
-    || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
-    || !(error.upstreamTerminal || Number(error.upstreamStatus) >= 400)
-    || (task.routeId ? !routedRetryAllowed(task, at) : (Number(task.generationRetryCount) || 0) >= maxGenerationRetries));
+// The model does not take a parameter typed into the description; sending the
+// same description again is refused again.
+function refusedForParameter(task, error) {
+  return task.type === 'image' && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER';
 }
 
-export function prepareGenerationRetry(task, error, at = new Date().toISOString()) {
-  if (!generationRetryAllowed(task, error, at)) return false;
+/** hasNextRoute: another image channel is waiting, so the job goes on past the usual number of retries. */
+export function generationRetryAllowed(task, error, at = new Date().toISOString(), { hasNextRoute = false } = {}) {
+  return !(refusedForParameter(task, error) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
+    || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
+    || !(error.upstreamTerminal || Number(error.upstreamStatus) >= 400)
+    || (task.routeId ? !routedRetryAllowed(task, at) : !hasNextRoute && (Number(task.generationRetryCount) || 0) >= maxGenerationRetries));
+}
+
+export function prepareGenerationRetry(task, error, at = new Date().toISOString(), options = {}) {
+  if (!generationRetryAllowed(task, error, at, options)) return false;
   task.generationAttempts = [...(task.generationAttempts || []), {
     attempt: (Number(task.generationRetryCount) || 0) + 1,
     providerTaskId: task.providerTaskId || '',
@@ -120,6 +128,7 @@ export function prepareGenerationRetry(task, error, at = new Date().toISOString(
     error: error.message,
     ...(error.pollTimedOut ? { pollTimedOut: true } : {}),
     ...(task.imageRouteId ? { imageRouteId: task.imageRouteId, provider: task.provider } : {}),
+    ...(task.provider === 'tuzi' && task.imageRouteId && imageChannelFailure(error) === 'busy' ? { busy: true } : {}),
     ...(task.routeId ? {
       routeId: task.routeId,
       routeVersion: task.routeVersion,

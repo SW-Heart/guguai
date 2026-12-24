@@ -51,7 +51,7 @@ import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
-import { createTuziMidjourneyProvider } from './providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -1047,11 +1047,11 @@ function imageProviderFor(task) {
   const baseUrl = String(task.imageRouteBaseUrl || '').replace(/\/+$/, '');
   // Tuzi serves Midjourney through an interface of its own.
   const tuziMidjourney = task.imageRouteAdapter === 'tuzi-image' && Boolean(midjourneyModel(task.modelId) || isImage4kTask(task));
-  const cacheKey = `${task.imageRouteAdapter}${tuziMidjourney ? ':midjourney' : ''}\n${baseUrl}\n${apiKey}`;
+  const cacheKey = `${task.imageRouteAdapter}${tuziMidjourney ? `:midjourney:${tuziMidjourneyMode(task)}` : ''}\n${baseUrl}\n${apiKey}`;
   let provider = routedImageProviders.get(cacheKey);
   if (provider) return provider;
   const common = { baseUrl, apiKey, ...providerTransport, sleep };
-  if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
+  if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, mode:tuziMidjourneyMode(task), submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
@@ -2353,8 +2353,11 @@ async function failGeneration(userId, task, error) {
   trackModelRouteFailure(task, error);
   trackImageRouteFailure(task, error);
   const at = now();
-  let retry = generationRetryAllowed(task, error, at);
-  if (retry) {
+  const nextRoute = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable });
+  const retryOptions = { hasNextRoute:Boolean(nextRoute) };
+  let retry = generationRetryAllowed(task, error, at, retryOptions);
+  // Refused by one channel's own word list, the job moves on with its description as written.
+  if (retry && !(nextRoute && isPromptContentRejection(error))) {
     const repaired = autoPromptRepairEnabled(findUserById(userId)) && await repairGenerationPrompt(task, error, {
       callLlm, config: llmConfig,
       save: task => saveGenerationWithRetry(userId, task, 'generation-prompt-repair'),
@@ -2363,8 +2366,7 @@ async function failGeneration(userId, task, error) {
     // any channel: tell the user right away instead.
     if (!repaired && isPromptContentRejection(error)) retry = false;
   }
-  const nextRoute = retry ? nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable }) : null;
-  if (retry && prepareGenerationRetry(task, error, at)) {
+  if (retry && prepareGenerationRetry(task, error, at, retryOptions)) {
     if (nextRoute) {
       delete task.imageUpstreamModelId;
       Object.assign(task, imageRouteTaskFields(nextRoute));

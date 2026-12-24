@@ -49,3 +49,14 @@ test('explicit generation retries wait five seconds instead of the recovery swee
   assert.equal(policy.nextRunAt({ status:'queued' }, 'generation', 1_000), 1_070);
   assert.equal(policy.nextRunAt({ status:'running', generationRetryCount:1, provider:'oai' }, 'poll', 1_000), 1_020);
 });
+
+test('a rate-limited job waits longer each time, and not at all longer once it has moved', () => {
+  const at = (attempts, random = 0) => createGenerationJobPolicy({ providerTaskIdDeadline:() => 0, random:() => random })
+    .nextRunAt({ status:'queued', generationRetryCount:attempts.length, imageRouteId:'relax', generationAttempts:attempts }, 'generation', 0);
+  const busy = { busy:true, imageRouteId:'relax' };
+  assert.equal(at([busy]), 8_000);
+  assert.equal(at([busy], 1), 12_000);
+  assert.equal(at([busy, busy]), 15_000);
+  assert.equal(at([{ ...busy, imageRouteId:'other' }]), 5_000);
+  assert.equal(at([{ imageRouteId:'relax' }]), 5_000);
+});
