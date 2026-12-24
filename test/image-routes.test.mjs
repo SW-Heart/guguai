@@ -47,7 +47,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 7);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 10);
 });
 
 test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
@@ -138,13 +138,15 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
   assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);
 });
 
-test('Midjourney V9 is drawn by Tuzi first, also where only the TTAPI and Duomi routes existed before', () => {
-  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-tuzi'").run();
-  sql("UPDATE image_model_routes SET priority = priority - 1 WHERE model_id = 'midjourney'").run();
-  assert.equal(selectImageRoute('midjourney').provider, 'ttapi');
-  ensureDefaultImageRoutes();
-  assert.deepEqual(listImageRoutes().filter(route => route.modelId === 'midjourney').map(route => [route.provider, route.priority]), [['tuzi', 1], ['ttapi', 2], ['tuzi', 3], ['duomi', 4]]);
-  assert.deepEqual(listImageRoutes().filter(route => route.modelId === 'midjourney' && route.upstreamModelId === 'turbo').map(route => route.priority), [3]);
+const midjourneyRoutes = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => `${route.provider}${route.upstreamModelId ? `-${route.upstreamModelId}` : ''}${route.usable ? '' : ' off'}`);
+const midjourneyOrder = {
+  midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off', 'duomi off'],
+  'midjourney-v8.2':['tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
+  'midjourney-niji-8':['tuzi', 'tuzi-turbo', 'tuzi-fast'],
+};
+
+test('Midjourney is drawn on Tuzi relax, turbo and fast, with TTAPI and Duomi switched off', () => {
+  for (const [modelId, routes] of Object.entries(midjourneyOrder)) assert.deepEqual(midjourneyRoutes(modelId), routes);
   const route = selectImageRoute('midjourney');
   assert.deepEqual(imageRouteTaskFields(route), {
     provider: 'tuzi', imageRouteId: 'img-midjourney-tuzi', imageRouteVersion: route.version, imageRouteAdapter: 'tuzi-image',
@@ -153,19 +155,21 @@ test('Midjourney V9 is drawn by Tuzi first, also where only the TTAPI and Duomi 
   assert.throws(() => createImageRoute({ modelId: 'gpt-image-2', credentialId: 'ttapi-image', priority: 2 }, {}), /不能调用/);
 });
 
-test('the turbo backups take their place on new and existing databases', () => {
-  const order = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => route.upstreamModelId || route.provider);
-  const expected = { midjourney:['tuzi', 'ttapi', 'turbo', 'duomi'], 'midjourney-v8.2':['tuzi', 'ttapi', 'turbo'], 'midjourney-niji-8':['tuzi', 'turbo'] };
-  for (const [modelId, routes] of Object.entries(expected)) assert.deepEqual(order(modelId), routes);
-  // The routes as they are in production before this version.
-  sql("DELETE FROM image_model_routes WHERE upstream_model_id = 'turbo'").run();
-  sql("UPDATE image_model_routes SET priority = 3 WHERE id = 'img-midjourney-default'").run();
+test('an existing database gets the fast routes and gives up its other channels once', () => {
+  // The routes as production had them: relax, TTAPI, turbo and Duomi, all switched on.
+  sql("DELETE FROM image_model_routes WHERE upstream_model_id = 'fast'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE model_id LIKE 'midjourney%'").run();
+  for (const [id, priority] of [['img-midjourney-ttapi', 2], ['img-midjourney-tuzi-turbo', 3], ['img-midjourney-default', 4], ['img-midjourney-v8-2-default', 2], ['img-midjourney-v82-tuzi-turbo', 3]]) sql('UPDATE image_model_routes SET priority = :priority WHERE id = :id').run({ id, priority });
   ensureDefaultImageRoutes();
-  for (const [modelId, routes] of Object.entries(expected)) assert.deepEqual(order(modelId), routes);
+  for (const [modelId, routes] of Object.entries(midjourneyOrder)) assert.deepEqual(midjourneyRoutes(modelId), routes);
+  // Switched on again by an administrator, a channel stays on.
+  updateImageRoute('img-midjourney-ttapi', { adminEnabled: true });
+  ensureDefaultImageRoutes();
+  assert.equal(listImageRoutes().find(route => route.id === 'img-midjourney-ttapi').usable, true);
 });
 
 test('a deleted default route is not re-created at startup', () => {
-  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-default']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
+  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-tuzi-fast', 'img-midjourney-default']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
   ensureDefaultImageRoutes();
   assert.equal(selectImageRoute('midjourney'), null);
 });

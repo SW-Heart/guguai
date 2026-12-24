@@ -3,9 +3,10 @@ import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
 // Relax costs about a sixth of turbo and draws about as quickly, so it is the usual mode.
-// Turbo (¥0.301 per job, less than fast) serves as a backup channel of its own.
+// Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
 export const TUZI_TURBO_MODE = 'turbo';
-export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_TURBO_MODE ? TUZI_TURBO_MODE : 'relax';
+export const TUZI_FAST_MODE = 'fast';
+export const tuziMidjourneyMode = task => [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
 // 1: accepted; 21: the task already exists; 22: accepted and queued.
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
