@@ -88,8 +88,9 @@ test('with TTAPI switched on by hand, a description its word list refuses goes b
 });
 
 test('an unknown parameter is refused once and not sent again', () => {
-  const error = Object.assign(new Error('400 Unrecognized parameter(s): `--zzzfoo` (request id: a)'), { upstreamStatus:400 });
-  assert.equal(prepareGenerationRetry(job(), error), false);
+  for (const message of ['400 Unrecognized parameter(s): `--zzzfoo` (request id: a)', '400 Invalid request, check the prompt parameters (request id: a)']) {
+    assert.equal(prepareGenerationRetry(job(), Object.assign(new Error(message), { upstreamStatus:400 })), false, message);
+  }
 });
 
 test('timeouts, missing balance or access, and a paused channel move the job at once', () => {

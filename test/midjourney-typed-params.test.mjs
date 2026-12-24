@@ -49,7 +49,7 @@ test('a draft job keeps the first four of its single images', async () => {
 });
 
 test('a refused parameter is reported as such and no other channel is tried', () => {
-  for (const error of ['`--oref` is not compatible with `--version 9`', "Personalization `5eshz4d` isn't compatible with `--niji 8`.", 'Unrecognized parameter(s): `--foo`, `3`', 'Invalid value for argument `--sv`: `8`', 'The personalization code (--p) is invalid or not available for this version', 'Draft mode is not supported with `--hd`']) {
+  for (const error of ['`--oref` is not compatible with `--version 9`', "Personalization `5eshz4d` isn't compatible with `--niji 8`.", 'Unrecognized parameter(s): `--foo`, `3`', 'Invalid value for argument `--sv`: `8`', 'The personalization code (--p) is invalid or not available for this version', 'Draft mode is not supported with `--hd`', '400 Invalid request, check the prompt parameters (request id: a)']) {
     assert.equal(generationFailureCode({ error }), 'UNSUPPORTED_PARAMETER', error);
     assert.equal(imageChannelFailure(new Error(error)), '');
   }
