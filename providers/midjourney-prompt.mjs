@@ -7,6 +7,8 @@ const PARAM = /(?:^|\s)(?:--|[—–])([a-z]+)(?=\s|$)/gi;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 const URL_VALUE = /^https?:\/\/\S+$/i;
 const STYLE_VALUE = /^(?:https?:\/\/\S+|\d{1,20}(?:::\d+(?:\.\d+)?)?|random)$/i;
+// A weight typed apart from its link or code: "https://… ::1.6".
+const SPACED_WEIGHT = /^::\d+(?:\.\d+)?[,，。;；]*$/;
 const PROFILE_VALUE = /^[a-z0-9]{4,40}(?:::\d+(?:\.\d+)?)?$/i;
 
 const ALIASES = { aspect:'ar', stylize:'s', chaos:'c', quality:'q', weird:'w', p:'profile', version:'v', r:'repeat' };
@@ -44,7 +46,14 @@ export function parseMidjourneyPrompt(value) {
     const values = source.slice(match.index + match[0].length, matches[index + 1]?.index ?? source.length).split(/\s+/).filter(Boolean);
     const take = (pattern, limit = Infinity) => {
       const taken = [];
-      while (taken.length < limit && pattern.test(String(values[0] || '').replace(/[,，。;；]+$/, ''))) taken.push(values.shift().replace(/[,，。;；]+$/, ''));
+      while (taken.length < limit && pattern.test(String(values[0] || '').replace(/[,，。;；]+$/, ''))) {
+        let value = values.shift().replace(/[,，。;；]+$/, '');
+        if (!value.includes('::') && SPACED_WEIGHT.test(values[0] || '')) {
+          const weighted = value + values[0].replace(/[,，。;；]+$/, '');
+          if (pattern.test(weighted)) { value = weighted; values.shift(); }
+        }
+        taken.push(value);
+      }
       return taken;
     };
     if (NUMERIC[name]) {

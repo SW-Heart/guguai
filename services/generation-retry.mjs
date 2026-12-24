@@ -104,15 +104,16 @@ function pollTimeoutRetryAllowed(task) {
     && (task.generationAttempts || []).filter(attempt => attempt.pollTimedOut).length < imagePollTimeoutRetries;
 }
 
-// The model does not take a parameter typed into the description; sending the
-// same description again is refused again.
-function refusedForParameter(task, error) {
-  return task.type === 'image' && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER';
+// The model does not take a parameter typed into the description, or a link in
+// it cannot be opened; sending the same description again is refused again.
+const DESCRIPTION_FAULT_CODES = new Set(['UNSUPPORTED_PARAMETER', 'PROMPT_LINK_UNAVAILABLE']);
+function refusedForDescription(task, error) {
+  return task.type === 'image' && DESCRIPTION_FAULT_CODES.has(generationFailureCode({ error:error.message, prompt:task.prompt, referenceAssetIds:task.referenceAssetIds }));
 }
 
 /** hasNextRoute: another image channel is waiting, so the job goes on past the usual number of retries. */
 export function generationRetryAllowed(task, error, at = new Date().toISOString(), { hasNextRoute = false } = {}) {
-  return !(refusedForParameter(task, error) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
+  return !(refusedForDescription(task, error) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
     || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
     || !(error.upstreamTerminal || Number(error.upstreamStatus) >= 400)
     || (task.routeId ? !routedRetryAllowed(task, at) : !hasNextRoute && (Number(task.generationRetryCount) || 0) >= maxGenerationRetries));

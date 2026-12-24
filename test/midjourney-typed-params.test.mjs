@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { midjourneyPrompt, parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
-import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { contentRejectionSource, generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { generationRetryAllowed } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 import { buildApiModelCatalog, normalizeImageRequest } from '../lib/api-catalog.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
@@ -77,4 +78,33 @@ test('--thinking is left out only for a channel that must not get it', () => {
   const task = { modelId:'midjourney', prompt:'a teapot --thinking 2 on a table --hd --raw', midjourneyOptions:{ version:'9', resolution:'2k' } };
   assert.equal(midjourneyPrompt(task, []), 'a teapot on a table --thinking 2 --v 9 --raw --hd');
   assert.equal(midjourneyPrompt(task, [], { thinking:false }), 'a teapot on a table --v 9 --raw --hd');
+});
+
+test('a weight typed apart from its style link stays with it and no link is lost', () => {
+  const parsed = parseMidjourneyPrompt('lens --raw --sref https://s.mj.run/A ::1.6 https://s.mj.run/B https://s.mj.run/C --profile x1yw5bp ::2 nmorj9b --v 9');
+  assert.deepEqual(parsed.styles, ['https://s.mj.run/A::1.6', 'https://s.mj.run/B', 'https://s.mj.run/C']);
+  assert.deepEqual(parsed.profiles, ['x1yw5bp::2', 'nmorj9b']);
+  assert.equal(parsed.text, 'lens');
+  assert.deepEqual(parseMidjourneyPrompt('fox --sref https://a.example/x.png::2 ::3 snow').styles, ['https://a.example/x.png::2']);
+  const random = parseMidjourneyPrompt('fox --sref random ::2 snow');
+  assert.deepEqual([random.styles, random.text], [['random'], 'fox snow']);
+});
+
+test('a link in the description that cannot be opened fails at once and is reported as such', () => {
+  const page = '<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="content-security-policy" content="default-src &#39;none&#39;; script-src';
+  const error = `400 failed to fetch the input file from ***.mj.run: direct upload failed: source returned status 403: ${page}`;
+  const failed = Object.assign(new Error(error), { upstreamStatus:400 });
+  const linked = { type:'image', prompt:'a cat --sref https://s.mj.run/qMtHGKaC-Xc', referenceAssetIds:[] };
+  assert.equal(generationFailureCode({ ...linked, error }), 'PROMPT_LINK_UNAVAILABLE');
+  assert.equal(generationRetryAllowed(linked, failed), false);
+  assert.equal(generationRetryAllowed(linked, failed, undefined, { hasNextRoute:true }), false);
+  assert.equal(imageChannelFailure(failed), '', 'the channel is not to blame');
+  // An uploaded reference that could not be downloaded is worth another try.
+  for (const prompt of ['a cat', 'a cat --sref https://other.example/x.png']) {
+    const uploaded = { type:'image', prompt, referenceAssetIds:['a'] };
+    assert.equal(generationFailureCode({ ...uploaded, error }), 'REFERENCE_UNAVAILABLE');
+    assert.equal(generationRetryAllowed(uploaded, failed), true);
+  }
+  assert.equal(generationFailureCode({ error:`content policy violation ${page}` }), 'CONTENT_REJECTED');
+  assert.equal(contentRejectionSource(page), '');
 });

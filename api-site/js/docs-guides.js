@@ -384,6 +384,7 @@ else:
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">error.code</th><th scope="col">说明</th><th scope="col">建议</th></tr></thead><tbody>
       <tr><td><code>CONTENT_REJECTED</code></td><td>画面描述或参考素材未通过内容安全检查</td><td>修改描述或更换素材后重试</td></tr>
       <tr><td><code>UNSUPPORTED_PARAMETER</code></td><td>描述中手写的参数或个人风格编号不适用于当前模型</td><td>修改或删除后重试</td></tr>
+      <tr><td><code>PROMPT_LINK_UNAVAILABLE</code></td><td>描述中的图片链接无法打开</td><td>改用参考图参数传入图片，并删除描述中的链接</td></tr>
       <tr><td><code>PORTRAIT_RESTRICTED</code></td><td>该模型不接受这张真人参考图</td><td>更换素材或模型</td></tr>
       <tr><td><code>INVALID_REFERENCE</code> · <code>REFERENCE_UNAVAILABLE</code></td><td>参考素材格式不支持或无法读取</td><td>检查链接是否仍有效、格式和大小是否符合要求</td></tr>
       <tr><td><code>PROMPT_TOO_LONG</code></td><td>画面描述超出模型限制</td><td>缩短描述后重试</td></tr>

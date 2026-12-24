@@ -510,6 +510,7 @@ const generationFailureCatalog = Object.freeze({
   REFUND_PENDING: Object.freeze({ message: '任务失败，积分退回待处理', suggestion: '请勿重复提交，联系支持并提供本平台任务编号。', action: 'contact_support' }),
   REQUEST_REJECTED: Object.freeze({ message: '画面描述或参考图片未通过生成检查', suggestion: '请修改画面描述中可能敏感或违规的内容，或更换参考图片后重试。', action: 'edit_input' }),
   UNSUPPORTED_PARAMETER: Object.freeze({ message: '当前模型不支持所填的参数', suggestion: '请检查描述里以 -- 开头的参数和个人风格编号，修改或删除后重试。', action: 'edit_input' }),
+  PROMPT_LINK_UNAVAILABLE: Object.freeze({ message: '描述里的图片链接无法打开', suggestion: '请把图片下载后上传为参考图，并删除描述里的链接后重试。', action: 'edit_input' }),
   UNKNOWN: Object.freeze({ message: '生成失败，服务未返回具体原因', suggestion: '可调整提示词或参考图片后重试；若持续失败，请联系支持。', action: 'edit_input' }),
 });
 function referenceNumber(raw) {
