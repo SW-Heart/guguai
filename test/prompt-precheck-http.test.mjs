@@ -7,7 +7,7 @@ import { scanPromptRisk } from '../lib/prompt-precheck.mjs';
 
 function precheckFixture(mode = 'shadow') {
   const events = [];
-  return { events, promptPrecheck:{ mode:() => mode, scan:(prompt, { modelId }) => scanPromptRisk(prompt, { modelId }), record:event => events.push(event) } };
+  return { events, promptPrecheck:{ mode:() => mode, scan:(prompt, options) => scanPromptRisk(prompt, options), record:event => events.push(event) } };
 }
 
 function generationFixture({ mode = 'shadow', input, fingerprintInputs = [], project = null }) {
@@ -27,11 +27,12 @@ function generationFixture({ mode = 'shadow', input, fingerprintInputs = [], pro
     creditsToMicro:value => Number(value) * 1_000_000, charLength:value => Array.from(value).length,
     walletOf:() => ({ balance:100 }),
     chargeGenerationMicro:async (_userId, _id, _cost, metadata) => { charges++; metadata.onCharged(); return { balance:97 }; },
+    chargeGenerationBatchMicro:async (_userId, items) => { charges++; items.forEach(item => item.metadata.onCharged()); return { balance:96 }; },
     createGenerationRequest:() => {}, findGenerationRequest:() => null,
     generationRequestFingerprint:value => { fingerprintInputs.push(value.input); return 'fingerprint'; },
     enqueueGenerationJob:() => {}, saveGeneration:(_userId, task) => { records.set(task.id, task); return task; },
     ensureUserDirs:async () => {}, randomId:() => `generated-${++id}`, now:() => '2026-10-08T00:00:00.000Z',
-    isModelEnabled:() => true, fixedModels:{ image:'gpt-image-2' }, imageSizes:new Set(['1:1']), imageModelIds:new Set(['gpt-image-2','nano-banana-2.1']),
+    isModelEnabled:() => true, fixedModels:{ image:'gpt-image-2' }, imageSizes:new Set(['1:1']), imageModelIds:new Set(['gpt-image-2','nano-banana-2.1','midjourney']),
     tuziImageModelId:'gpt-image-2.5', tuziImageSizes:new Set(), tuziImageTiers:new Set(['1k','2k','4k']), tuziImageCredits:{},
     videoModelIds:{}, legacyVideoModelIds:{}, r2ReferenceConfigured:true, r2ReferencePublicBaseUrl:'https://reference.test',
     providerAvailability:{ duomi:true }, runtimeMetrics:{ idempotencyConflicts:0 }, activeGenerations:new Set(),
@@ -89,6 +90,19 @@ test('enforce mode lets yellow marks through and records them', async () => {
   assert.equal(fixture.events[0].outcome, 'not_prompted');
 });
 
+test('what Midjourney should leave out is checked on submission too', async () => {
+  const input = { ...image('古城里的书生'), modelId:'midjourney', midjourneyOptions:{ aspectRatio:'1:1', quality:'1', negativePrompt:'文字, 赤裸全身' } };
+  const fixture = generationFixture({ mode:'enforce', input });
+  const blocked = await fixture.submit();
+  assert.equal(blocked.statusCode, 409);
+  assert.equal(blocked.body.precheck.counts.banned, 1);
+  assert.equal(fixture.charges(), 0);
+  assert.deepEqual(fixture.events.at(-1).hits.map(hit => hit.term), ['赤裸全身']);
+  input.midjourneyOptions.negativePrompt = 'modern clothes';
+  assert.equal((await fixture.submit()).statusCode, 202);
+  assert.deepEqual(fixture.events.at(-1).hits.map(hit => [hit.term, hit.level]), [['clothes', 'suspect']]);
+});
+
 test('agent submissions and direct service calls are never checked', async () => {
   const fixture = generationFixture({ mode:'enforce', input:{ ...image('习近平出席会议'), precheckSource:'agent' } });
   assert.equal((await fixture.submit()).statusCode, 202);
@@ -134,6 +148,12 @@ test('the check endpoint returns marks without internal lexicon details', async 
   ]);
   assert.deepEqual(res.body.results[1], { counts:{ banned:0, suspect:0 }, hits:[] });
   assert.doesNotMatch(JSON.stringify(res.body), /groupId|review|sourceIds|minor-sexual/);
+});
+
+test('the check endpoint reads marked texts as things to leave out', async () => {
+  const { call } = routeFixture({ body:{ modelId:'midjourney', prompts:['old cotton clothes', 'modern clothes'], excluded:[1] } });
+  const res = await call();
+  assert.deepEqual(res.body.results.map(result => result.counts.suspect), [0, 1]);
 });
 
 test('the check endpoint validates input and limits request rate', async () => {

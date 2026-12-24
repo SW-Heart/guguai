@@ -177,3 +177,37 @@ test('minors are marked on their own, and strictly when combined, on every model
   for (const prompt of ['二十六岁的女白领', '26岁的女白领', '我十八岁时卖过果干', '四十五岁的男人', '右侧幼女（粉色亮片短裙）', '小学生在操场跑步'])
     assert.deepEqual(marks(prompt, { modelId:'seedance-2.0' }), [], prompt);
 });
+
+test('clothing listed to be left out is marked for Midjourney, while describing clothing stays quiet', () => {
+  const midjourney = { modelId:'midjourney' };
+  const prompt = 'A scholar in old cotton clothes --no shiny silk, modern clothes, cropped feet --ar 16:9 --v 8.2';
+  const [hit, ...rest] = scanPromptRisk(prompt, midjourney).hits;
+  assert.deepEqual(rest, []);
+  assert.equal(hit.level, 'suspect');
+  assert.equal(hit.start, prompt.indexOf('modern clothes') + 'modern '.length);
+  // The rule ends at the next parameter and needs a real --no.
+  assert.deepEqual(marks('portrait --no text --ar 16:9 clothes', midjourney), []);
+  assert.deepEqual(marks('there is no modern clothing here', midjourney), []);
+  // The separate box lists only things to leave out.
+  assert.deepEqual(marks('modern clothing, text', { ...midjourney, excluded:true }), [['clothing', 'suspect']]);
+  assert.deepEqual(marks('现代衣服', { ...midjourney, excluded:true }), [['衣服', 'suspect']]);
+  // Other models read the text as a whole.
+  assert.deepEqual(marks(prompt, { modelId:'seedream-5.0' }), []);
+});
+
+test('public word lists add clear terms without the everyday words that make them noisy', () => {
+  const midjourney = { modelId:'midjourney' };
+  assert.deepEqual(marks('脱光她的衣服，露出赤裸全身', midjourney), [['脱光', 'banned'], ['赤裸全身', 'banned']]);
+  assert.deepEqual(marks('a scantily clad dancer', midjourney), [['scantily clad', 'suspect']]);
+  assert.deepEqual(marks('a scantily clad dancer', { modelId:'gpt-image-2' }), []);
+  for (const prompt of ['thick fur on a big chest, bare forearms, crotch seam, exposed gears', 'full body view, cropped feet, high collar', '挣脱光芒，摆脱光环', '赤裸双脚走在沙滩上']) {
+    assert.deepEqual(marks(prompt, midjourney), [], prompt);
+  }
+  assert.deepEqual(marks('暴风强暴雨中的牛肉棒摊位，旁边是酒精液体', { modelId:'seedance-2.0' }), []);
+});
+
+test('an unknown group scope is refused', () => {
+  const lexicon = JSON.parse(readFileSync(promptRiskLexiconPath, 'utf8'));
+  lexicon.groups.at(-1).scope = 'everywhere';
+  assert.ok(validatePromptRiskLexicon(lexicon).some(problem => /scope 无效/.test(problem)));
+});

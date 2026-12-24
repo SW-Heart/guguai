@@ -98,12 +98,13 @@ export function createPromptPrecheck({ api, documentRef = globalThis.document, t
     return confirmDialog;
   }
 
-  async function scan(prompts, modelId, signal) {
-    return api('/api/prompt-precheck', { method:'POST', body:JSON.stringify({ modelId, prompts }), timeoutMs, signal });
+  // excluded: positions of the texts that list what to leave out of the picture.
+  async function scan(prompts, modelId, excluded = []) {
+    return api('/api/prompt-precheck', { method:'POST', body:JSON.stringify({ modelId, prompts, ...(excluded.length ? { excluded } : {}) }), timeoutMs });
   }
 
-  function recordCancel({ source, modelId, prompt }) {
-    api('/api/prompt-precheck/events', { method:'POST', body:JSON.stringify({ outcome:'cancelled', source, modelId, prompt }), timeoutMs }).catch(() => {});
+  function recordCancel({ source, modelId, prompt, excluded }) {
+    api('/api/prompt-precheck/events', { method:'POST', body:JSON.stringify({ outcome:'cancelled', source, modelId, prompt, ...(excluded ? { excluded } : {}) }), timeoutMs }).catch(() => {});
   }
 
   function openDialog({ items, modelId, scopeNote }) {
@@ -156,7 +157,7 @@ export function createPromptPrecheck({ api, documentRef = globalThis.document, t
       view.timer = setTimeout(async () => {
         const current = ++sequence; const text = view.text;
         try {
-          const response = await scan([text], modelId);
+          const response = await scan([text], modelId, view.item.excluded ? [0] : []);
           if (current !== sequence || text !== view.text) return;
           view.hits = response.results[0].hits;
           paint(view);
@@ -187,7 +188,9 @@ export function createPromptPrecheck({ api, documentRef = globalThis.document, t
       const onClick = event => {
         if (event.target.closest('[data-precheck-cancel]')) return finish({ action:'cancel' });
         if (event.target.closest('[data-precheck-submit]')) {
-          if (views.some(view => !view.text.trim())) { views.find(view => !view.text.trim()).textarea.focus(); return; }
+          // What to leave out is optional, so only an empty description stops here.
+          const empty = views.find(view => !view.item.excluded && !view.text.trim());
+          if (empty) { empty.textarea.focus(); return; }
           const { banned } = totals();
           if (!banned) return submit(false);
           confirm.querySelector('#promptPrecheckConfirmText').textContent = `还有 ${banned} 处内容很可能导致生成失败，失败后积分会退回。`;
@@ -207,20 +210,20 @@ export function createPromptPrecheck({ api, documentRef = globalThis.document, t
 
   // Resolves { action:'cancel' } or { action:'submit', prompts, fields }.
   // A failed or slow check never blocks creation; the server checks again.
-  async function check({ prompts, modelId = '', source, labels = [], scopeNote = false }) {
+  async function check({ prompts, modelId = '', source, labels = [], excluded = [], scopeNote = false }) {
     const pass = { action:'submit', prompts, fields:submissionFields({ source, hadMarks:false }) };
     if (busy) return { action:'cancel' };
     busy = true;
     try {
       let response;
-      try { response = await scan(prompts, modelId); } catch { return pass; }
+      try { response = await scan(prompts, modelId, excluded); } catch { return pass; }
       if (response.mode !== 'enforce') return pass;
-      const items = prompts.map((text, index) => ({ text, label:labels[index] || '', hits:response.results[index]?.hits || [] }));
+      const items = prompts.map((text, index) => ({ text, label:labels[index] || '', excluded:excluded.includes(index), hits:response.results[index]?.hits || [] }));
       if (!items.some(item => item.hits.length)) return pass;
       const marked = items.filter(item => item.hits.length);
       const result = await openDialog({ items:marked, modelId, scopeNote });
       if (result.action === 'cancel') {
-        marked.forEach(item => recordCancel({ source, modelId, prompt:item.text }));
+        marked.forEach(item => recordCancel({ source, modelId, prompt:item.text, excluded:item.excluded }));
         return result;
       }
       const edits = new Map(marked.map((item, index) => [item, result.prompts[index]]));

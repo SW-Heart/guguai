@@ -464,11 +464,14 @@ export function createGenerationRouteHandler({
     const precheckSource = precheckSources.has(input.precheckSource) ? input.precheckSource : dramaProjectId ? 'drama' : type;
     const precheckMode = precheck && !previewOnly && promptPrecheck && precheckSource !== 'agent' ? promptPrecheck.mode() : 'off';
     const precheckResult = precheckMode === 'off' ? null : promptPrecheck.scan(userPrompt, { modelId });
-    const precheckEvent = precheckResult?.hits.length ? { userId:user.id, source:precheckSource, modelId, lexiconVersion:precheckResult.lexiconVersion, mode:precheckMode, hits:precheckResult.hits } : null;
-    if (precheckMode === 'enforce' && precheckResult.counts.banned && input.precheckConfirmed !== true) {
+    const excludedResult = precheckResult && midjourneyOptions?.negativePrompt ? promptPrecheck.scan(midjourneyOptions.negativePrompt, { modelId, excluded:true }) : null;
+    const precheckHits = [...(precheckResult?.hits || []), ...(excludedResult?.hits || [])];
+    const precheckCounts = { banned:(precheckResult?.counts.banned || 0) + (excludedResult?.counts.banned || 0), suspect:(precheckResult?.counts.suspect || 0) + (excludedResult?.counts.suspect || 0) };
+    const precheckEvent = precheckHits.length ? { userId:user.id, source:precheckSource, modelId, lexiconVersion:precheckResult.lexiconVersion, mode:precheckMode, hits:precheckHits } : null;
+    if (precheckMode === 'enforce' && precheckCounts.banned && input.precheckConfirmed !== true) {
       recordPrecheck({ ...precheckEvent, outcome:'blocked' });
       return sendJson(res, 409, { error:'描述中有内容很可能导致生成失败，请确认后再提交', code:'PROMPT_PRECHECK_REQUIRED',
-        precheck:{ counts:precheckResult.counts, hits:publicPrecheckHits(precheckResult.hits) } }), true;
+        precheck:{ counts:precheckCounts, hits:publicPrecheckHits(precheckResult.hits) } }), true;
     }
     // A real submission may take a paused channel's single trial; a price
     // preview only looks.

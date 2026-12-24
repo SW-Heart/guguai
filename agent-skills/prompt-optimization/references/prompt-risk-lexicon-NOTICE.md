@@ -64,6 +64,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## novicezk/midjourney-proxy（Apache-2.0）
+
+来源：https://github.com/novicezk/midjourney-proxy （`src/main/resources/banned-words.txt`）
+许可：https://www.apache.org/licenses/LICENSE-2.0
+以 `mj-` 开头分组中的英文条目选自该列表，经过筛选、分级与修改；未收录会误标正常描述的日常用词。
+
 ## 其他 Seedance 社区来源
 
 MapleShaw、ningning-happy、kuronzzhan-droid、liangdabiao 的公开文档只提供场景观察与可能项，词表仅记录少量候选词并注明证据限制，地址见词表 `sources`。

@@ -141,10 +141,20 @@ test('confirming red marks opens a separate dialog above the editor', async () =
   assert.equal(confirm.open, false);
 });
 
+test('what to leave out is checked as its own text and the check says which one it is', async () => {
+  const calls = [];
+  const guard = createPromptPrecheck({ documentRef:{}, api:async (path, options) => { calls.push(JSON.parse(options.body)); return { mode:'enforce', results:[{ hits:[] }, { hits:[] }] }; } });
+  const result = await guard.check({ prompts:['古城街道', 'modern objects'], excluded:[1], modelId:'midjourney', source:'image' });
+  assert.deepEqual(calls, [{ modelId:'midjourney', prompts:['古城街道', 'modern objects'], excluded:[1] }]);
+  assert.deepEqual(result.prompts, ['古城街道', 'modern objects']);
+  // The submitted options carry the text as edited in the dialog.
+  assert.match(read('app.js'), /midjourneyOptions\.negativePrompt = checked\.prompts\[1\]\.trim\(\)/);
+});
+
 test('every submit entry passes through the check and versioned URLs are bumped together', () => {
   const app = read('app.js'), drama = read('drama-studio.js'), director = read('features/drama/director-workspace.js'), html = read('index.html');
-  assert.match(app, /from '\.\/features\/prompt-precheck\/guard\.js\?v=3'/);
-  assert.match(html, /\/app\.js\?v=704"/);
+  assert.match(app, /from '\.\/features\/prompt-precheck\/guard\.js\?v=4'/);
+  assert.match(html, /\/app\.js\?v=705"/);
   assert.match(html, /\/styles\.css\?v=464"/);
   assert.match(app, /\.\/drama-studio\.js\?v=361'/);
   assert.match(app, /\.\/features\/agent\/workspace\.js\?v=228'/);

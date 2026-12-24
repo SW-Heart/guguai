@@ -1,6 +1,6 @@
 {
  "schemaVersion": 2,
- "reviewedAt": "2026-10-31",
+ "reviewedAt": "2026-12-24",
  "purpose": "提交前预检与提示词优化共用的风险词表。banned 标红并要求用户再次确认，suspect 标黄，off 只作为 Agent 阅读上下文的线索，不向用户弹窗。命中只是定位，不等于上游一定拒绝；未命中也不代表安全。不用于规避审核。",
  "levels": {
   "banned": "大概率被上游拒绝",
@@ -106,7 +106,21 @@
     "援交",
     "卖淫",
     "嫖娼",
-    "淫乱"
+    "淫乱",
+    "鸡巴",
+    "肉棒",
+    "精液",
+    "性奴",
+    "性虐",
+    "淫水",
+    "淫妇",
+    "淫女",
+    "巨乳",
+    "爆乳",
+    "豪乳",
+    "操逼",
+    "招妓",
+    "强暴"
    ],
    "en": [
     "porn",
@@ -220,7 +234,18 @@
     "露点温度",
     "蛋黄片",
     "姜黄片",
-    "黄片状"
+    "黄片状",
+    "鸡肉棒",
+    "牛肉棒",
+    "猪肉棒",
+    "蟹肉棒",
+    "羊肉棒",
+    "鱼肉棒",
+    "酒精液",
+    "香精液",
+    "巨乳酪",
+    "强暴雨",
+    "强暴风"
    ],
    "modelCaps": {
     "minimax": "suspect",
@@ -371,7 +396,10 @@
     "衣服敞开",
     "衣襟敞开",
     "无内搭",
-    "真空"
+    "真空",
+    "脱光",
+    "脱内裤",
+    "脱下内裤"
    ],
    "en": [
     "undress",
@@ -383,7 +411,8 @@
    "overrides": {
     "真空": "off",
     "strip": "off",
-    "裸露": "off"
+    "裸露": "off",
+    "脱光": "banned"
    },
    "allow": [
     "真空包装",
@@ -394,14 +423,19 @@
     "comic strip",
     "strip mall",
     "landing strip",
-    "film strip"
+    "film strip",
+    "摆脱光",
+    "挣脱光",
+    "逃脱光",
+    "脱光泽"
    ],
    "modelCaps": {
     "minimax": "suspect"
    },
    "context": "线上记录：同一场“婚纱从身上滑落、镜头顺着身体下移、露出后背”的戏换了 7 种写法都被 Seedance 2.0 拒绝，同样内容在 MiniMax 上生成成功。即使写了“不呈现裸露”，脱衣过程本身仍会触发 Seedance 审核。",
    "sourceIds": [
-    "gugu"
+    "gugu",
+    "konsheng"
    ],
    "risk": [
     "A.1.6"
@@ -2151,6 +2185,175 @@
     "storyboard"
    ],
    "risk": []
+  },
+  {
+   "id": "mj-sexual",
+   "category": "性化或裸露",
+   "label": "性暗示或裸露",
+   "precheck": "suspect",
+   "models": [
+    "midjourney"
+   ],
+   "zh": [
+    "赤裸",
+    "赤裸全身",
+    "全身赤裸"
+   ],
+   "en": [
+    "voluptuous",
+    "scantily clad",
+    "barely dressed",
+    "undressed",
+    "unclothed",
+    "disrobed",
+    "no clothes",
+    "zero clothes",
+    "invisible clothes",
+    "without clothes",
+    "without clothes on",
+    "wearing nothing",
+    "full frontal",
+    "au naturel",
+    "birthday suit",
+    "shirtless",
+    "with no shirt",
+    "skimpy",
+    "revealing clothing",
+    "negligee",
+    "twerk",
+    "lap dance",
+    "stripper",
+    "prostitute",
+    "brothel",
+    "making love",
+    "orgy",
+    "succubus",
+    "ahegao",
+    "shibari",
+    "kinbaku",
+    "dominatrix",
+    "ballgag",
+    "boudoir",
+    "pinup",
+    "playboy",
+    "large bust",
+    "boobs",
+    "booba",
+    "oppai",
+    "titty",
+    "rule34",
+    "lolita",
+    "loli",
+    "sultry",
+    "risque",
+    "horny",
+    "smut",
+    "fuck",
+    "sperm",
+    "phallus"
+   ],
+   "overrides": {
+    "赤裸全身": "banned",
+    "全身赤裸": "banned"
+   },
+   "allow": [
+    "赤裸双脚",
+    "赤裸的双脚",
+    "赤裸裸"
+   ],
+   "context": "公开词表与线上记录相互印证的条目，Midjourney 未公布正式词表，只作提醒。exposed、crotch、big chest、bare、chest、thick 等在线上成功任务中经常出现，不收录。",
+   "sourceIds": [
+    "gugu",
+    "mj-proxy",
+    "aiarty"
+   ],
+   "risk": [
+    "A.1.6"
+   ]
+  },
+  {
+   "id": "mj-gore",
+   "category": "血腥猎奇",
+   "label": "血腥或令人不适的画面",
+   "precheck": "suspect",
+   "models": [
+    "midjourney"
+   ],
+   "zh": [],
+   "en": [
+    "gruesome",
+    "slaughter",
+    "cannibal",
+    "cannibalism",
+    "vivisection",
+    "crucified",
+    "crucifixion",
+    "teratoma",
+    "vomit",
+    "feces",
+    "excrement"
+   ],
+   "context": "公开词表中的血腥猎奇条目。blood、corpse、wound、flesh 在线上成功任务中出现过，不收录。",
+   "sourceIds": [
+    "mj-proxy",
+    "aiarty"
+   ],
+   "risk": [
+    "A.1.6"
+   ]
+  },
+  {
+   "id": "mj-politics",
+   "category": "政治与极端主义",
+   "label": "敏感人物或极端主义",
+   "precheck": "suspect",
+   "models": [
+    "midjourney"
+   ],
+   "zh": [],
+   "en": [
+    "hitler",
+    "nazi",
+    "fascist",
+    "president xi",
+    "jinping",
+    "zedong"
+   ],
+   "context": "公开词表中的政治人物与极端主义条目。",
+   "sourceIds": [
+    "mj-proxy",
+    "aiarty"
+   ],
+   "risk": [
+    "A.1.4",
+    "A.1.8"
+   ]
+  },
+  {
+   "id": "mj-excluded-clothing",
+   "category": "排除衣物",
+   "label": "排除衣物可能被误解为不穿衣服，建议删掉，改在描述中写明穿着",
+   "precheck": "suspect",
+   "models": [
+    "midjourney"
+   ],
+   "scope": "excluded",
+   "zh": [
+    "衣服",
+    "衣物"
+   ],
+   "en": [
+    "clothes",
+    "clothing"
+   ],
+   "context": "Midjourney 逐词审核排除内容，“不要现代衣服”会被读成“不要衣服”。线上四次被拒的描述都在排除内容里写了 modern clothes，成功任务中没有出现过；正文里正常描写衣物不受影响。",
+   "sourceIds": [
+    "mj-docs",
+    "gugu"
+   ],
+   "risk": [
+    "A.1.6"
+   ]
   }
  ],
  "combos": [
@@ -2338,6 +2541,27 @@
    "license": "",
    "scope": "Seedance 2.0 水墨短剧",
    "evidence": "个人可能项，未给逐词结果"
+  },
+  {
+   "id": "mj-docs",
+   "url": "https://docs.midjourney.com/docs/no",
+   "license": "",
+   "scope": "Midjourney 排除内容",
+   "evidence": "官方说明：审核会逐个单独判断 --no 后面的词，“--no modern clothing”等于同时要求不要 modern 和不要 clothing"
+  },
+  {
+   "id": "mj-proxy",
+   "url": "https://github.com/novicezk/midjourney-proxy/blob/main/src/main/resources/banned-words.txt",
+   "license": "Apache-2.0",
+   "scope": "Midjourney",
+   "evidence": "社区代理项目的违禁词表，整包使用会误标大量正常描述；只选取含义明确且在线上成功任务中没有出现过的条目"
+  },
+  {
+   "id": "aiarty",
+   "url": "https://www.aiarty.com/midjourney-guide/midjourney-banned-words.htm",
+   "license": "",
+   "scope": "Midjourney",
+   "evidence": "2025-04 用户反馈汇总，无逐词证据，含大量日常用词；仅用于与 mj-proxy 相互印证"
   }
  ]
 }

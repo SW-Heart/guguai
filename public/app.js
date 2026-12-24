@@ -38,7 +38,7 @@ import { createFeedbackController } from './features/feedback/controller.js?v=1'
 import { createDesktopUpdateExit } from './platform/desktop-update-exit.js?v=3';
 import { createProjectLibrary, openProjectTypeDialog } from './features/projects/library.js?v=5';
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';
-import { createPromptPrecheck } from './features/prompt-precheck/guard.js?v=3';
+import { createPromptPrecheck } from './features/prompt-precheck/guard.js?v=4';
 import { createErrorReporter } from './features/errors/reporter.js?v=1';
 
 const $ = selector => document.querySelector(selector);
@@ -5325,8 +5325,11 @@ $('#imageForm').onsubmit = async event => {
   const quality = midjourneyOptions ? midjourneyOptions.quality : modelId === 'gpt-image-2.5' ? tuziQuality : $('#imageQuality').value;
   const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:quantity, referenceIds });
   // Edits made in the check dialog apply to this submission only; @mentions in the text still resolve.
-  const checked = await checkPromptBeforeGeneration(preparation, { prompts:[prompt], modelId, source:'image' });
+  const negativePrompt = midjourneyOptions?.negativePrompt || '';
+  const checked = await checkPromptBeforeGeneration(preparation, { modelId, source:'image',
+    ...(negativePrompt ? { prompts:[prompt, negativePrompt], labels:['创作描述', '排除内容'], excluded:[1] } : { prompts:[prompt] }) });
   if (!checked) return;
+  if (negativePrompt) midjourneyOptions.negativePrompt = checked.prompts[1].trim();
   submitGeneration('image', form, {
     modelId,
     prompt:replaceAssetMentions(checked.prompts[0], mentions),
