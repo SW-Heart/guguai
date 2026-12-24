@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { openDatabase, closeDatabase, sql, resetForTests } from '../lib/db.mjs';
 import { llmRatesFromEnv, creditsToMicro, microToCredits } from '../lib/billing.mjs';
 import {
-  configureLedger, chargeGeneration, refundGeneration,
+  configureLedger, chargeGeneration, refundGeneration, chargeGenerationMicro, refundGenerationMicro,
   reserveLlmCredits, settleLlmCredits, releaseLlmCredits,
   markLlmBillingReconcile, grantSignupBonus, walletOf, recentCreditEntries,
 } from '../lib/ledger.mjs';
@@ -251,6 +251,33 @@ test('ledger', async t => {
       () => withUserLock(userId, () => withUserLock(userId, async () => 'nested')),
       UserLockReentryError,
     );
+  });
+
+  await t.test('work started from the charge callback can refund once the charge has finished', async () => {
+    const userId = makeUser(10);
+    let start;
+    const refund = new Promise((resolve, reject) => {
+      // Submissions start their job this way, so it inherits the charge's async context.
+      start = () => setImmediate(() => refundGenerationMicro(userId, 'gen-instant', creditsToMicro(5)).then(resolve, reject));
+    });
+    await chargeGenerationMicro(userId, 'gen-instant', creditsToMicro(5), { onCharged: () => start() });
+    await refund;
+    assert.equal(walletOf(userId).balance, 10);
+    assertInvariants(userId, 'after instant refund');
+  });
+
+  await t.test('re-entry is still caught in work that outlived an earlier lock', async () => {
+    const userId = makeUser(10);
+    let outcome;
+    await withUserLock(userId, async () => {
+      outcome = new Promise(resolve => setImmediate(resolve)).then(() => withUserLock(userId, async () => {
+        await assert.rejects(() => withUserLock(userId, async () => 'nested'), UserLockReentryError);
+        return 'outer ran';
+      }));
+      outcome.catch(() => {});
+    });
+    assert.equal(await outcome, 'outer ran');
+    assert.equal(lockStats().users, 0);
   });
 
   await t.test('lock table does not grow once users go idle', async () => {
