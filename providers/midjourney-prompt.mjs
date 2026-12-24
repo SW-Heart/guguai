@@ -77,8 +77,8 @@ const list = value => String(value || '').split(/\s+/).filter(Boolean);
 /** Reference links first, then the description, then the option flags.
  * Style images are the last styleReferenceCount references of the job;
  * channels that cannot take a style reference draw the picture without it.
- * hd and thinking say whether the channel takes --hd and --thinking. */
-export function midjourneyPrompt(task, allRefs, { styleReferences = false, hd = true, thinking = true } = {}) {
+ * thinking says whether the channel may be sent --thinking. */
+export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true } = {}) {
   const options = task.midjourneyOptions || {};
   const model = midjourneyModel(task.modelId);
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
@@ -117,6 +117,6 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, hd = 
   if (options.raw || typed.switches.has('raw')) flags.push('--raw');
   // Drafts only come in the standard size.
   if (options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
-  if (hd && options.resolution === '2k') flags.push('--hd');
+  if (options.resolution === '2k') flags.push('--hd');
   return [...refs, typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
 }

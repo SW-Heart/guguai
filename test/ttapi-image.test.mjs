@@ -19,7 +19,7 @@ test('TTAPI submits one fast Midjourney job with references and options in the p
   const provider = setup(async (url, options) => {
     assert.equal(url, 'https://ttapi.example/midjourney/v1/imagine');
     assert.equal(options.headers['TT-API-KEY'], 'tt-key');
-    assert.deepEqual(JSON.parse(options.body), { prompt:'https://img.example/a.png teapot --ar 16:9 --q 1 --v 9', mode:'fast', timeout:540 });
+    assert.deepEqual(JSON.parse(options.body), { prompt:'https://img.example/a.png teapot --ar 16:9 --q 1 --v 9 --hd', mode:'fast', timeout:540 });
     return { status:'SUCCESS', data:{ jobId:'job-1' } };
   });
   const submitted = [];
@@ -30,7 +30,7 @@ test('TTAPI submits one fast Midjourney job with references and options in the p
 
 test('TTAPI draws V8.2 in relax mode with a longer limit, and an upstream timeout is retried only once', async () => {
   const provider = setup(async (url, options) => {
-    assert.deepEqual(JSON.parse(options.body), { prompt:'teapot --v 8.2', mode:'relax', timeout:1200 });
+    assert.deepEqual(JSON.parse(options.body), { prompt:'teapot --v 8.2 --hd', mode:'relax', timeout:1200 });
     return { status:'SUCCESS', data:{ jobId:'job-r' } };
   });
   assert.equal((await provider.createImage({ modelId:'midjourney-v8.2', prompt:'teapot', midjourneyOptions:{ version:'8.2', resolution:'2k' } }, [], { deferPolling:true })).taskId, 'job-r');
@@ -77,4 +77,23 @@ test('TTAPI polling returns the grid with its four single images, progress and f
   const failed = setup(async () => ({ status:'FAILED', message:'Image denied', data:null }));
   await assert.rejects(failed.pollImage('job-1', {}, Date.now(), options), error => error.upstreamTerminal && error.providerTaskId === 'job-1');
   assert.equal(generationFailureCode({ error:'Image denied' }), 'CONTENT_REJECTED');
+});
+
+test('--thinking never reaches TTAPI however it is typed, and --hd only for a 2K job', async () => {
+  const sent = [];
+  const provider = setup(async (url, options) => { sent.push(JSON.parse(options.body).prompt); return { status:'SUCCESS', data:{ jobId:'j' } }; });
+  const draw = (prompt, extra = {}) => provider.createImage({ modelId:'midjourney', prompt, midjourneyOptions:{ version:'9', resolution:'1k', ...extra } }, ['https://img.example/--thinking.png'], { deferPolling:true });
+  for (const typed of ['--thinking', '--Thinking high', '—thinking', '--thinking=high', '--thinking:2', '--thinking,', '--think', '--hd', '--HD,', '--thinking --hd --thinking']) await draw(`a cat ${typed}`);
+  await draw('a cat,--thinking');
+  await draw('a cat', { negativePrompt:'text --thinking high' });
+  assert.ok(sent.length === 12 && sent.every(prompt => prompt.startsWith('https://img.example/--thinking.png a cat')));
+  assert.deepEqual(sent.filter(prompt => /think|hd/i.test(prompt.replace(/https?:\S+/g, ''))), []);
+  for (const typed of ['--thinking', '--thinking=high --hd', ',--thinking']) {
+    await draw(`a cat ${typed}`, { resolution:'2k' });
+    assert.match(sent.at(-1), / --v 9 --hd$/);
+    assert.equal(sent.at(-1).match(/--hd/g).length, 1);
+    assert.doesNotMatch(sent.at(-1).replace(/https?:\S+/g, ''), /think/i);
+  }
+  await draw('a forward-thinking man, thinking hard about hd screens');
+  assert.match(sent.at(-1), /a forward-thinking man, thinking hard about hd screens/);
 });

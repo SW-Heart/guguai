@@ -1,5 +1,6 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { nanoBananaModel } from '../lib/nano-banana.mjs';
+import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
 
@@ -33,8 +34,7 @@ export function createDuomiProvider({
   }
 
   const nanoBananaTaskModel = task => nanoBananaModel(task?.modelId) || nanoBananaModel(task?.model);
-  const MIDJOURNEY_MODEL_ID = 'midjourney';
-  const isMidjourneyTask = task => task?.modelId === MIDJOURNEY_MODEL_ID || task?.model === MIDJOURNEY_MODEL_ID;
+  const isMidjourneyTask = task => Boolean(midjourneyModel(task?.modelId) || midjourneyModel(task?.model));
 
   // Midjourney 结果除四宫格拼图外，还在 image_urls 里给出 4 张单图原图；
   // 高清模式下只有单图是 2K，拼图仍是缩略尺寸，所以优先使用单图。
@@ -49,7 +49,7 @@ export function createDuomiProvider({
   }
 
   async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, modelId = '' } = {}) {
-    const midjourney = modelId === MIDJOURNEY_MODEL_ID;
+    const midjourney = Boolean(midjourneyModel(modelId));
     const nanoBanana = Boolean(nanoBananaModel(modelId));
     const wrapped = midjourney || nanoBanana;
     let consecutiveErrors = 0;
@@ -167,7 +167,7 @@ export function createDuomiProvider({
       return String(submittedTaskId);
     })());
     if (submission?.pending) return submission;
-    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId: midjourney ? MIDJOURNEY_MODEL_ID : nanoBanana ? nanoBananaSpec.id : '' });
+    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId: midjourney ? (midjourneyModel(task.modelId) || midjourneyModel(task.model)).id : nanoBanana ? nanoBananaSpec.id : '' });
   }
 
   async function pollVideo(task, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false } = {}) {

@@ -135,3 +135,17 @@ test('three failed jobs pause a channel, one trial follows, and a success restor
   health.succeeded('a'); assert.equal(health.paused('a'), false);
   health.claim('a'); assert.equal(health.paused('a'), false);
 });
+
+test('with TTAPI first, a full queue is waited out before Tuzi, and Duomi only backs up 2K pictures', () => {
+  // The order used while Tuzi refuses jobs.
+  sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE credential_id WHEN 'ttapi-image' THEN 1 WHEN 'duomi-image' THEN 99 ELSE priority + 1 END WHERE model_id = 'midjourney'").run();
+  const full = Object.assign(new Error('400 You have reached the maximum of job queues. Please try again later.'), { upstreamStatus:400 });
+  for (const [resolution, last] of [['1k', []], ['2k', ['duomi']]]) {
+    const task = { ...job(resolution), ...imageRouteTaskFields(selectImageRoute('midjourney', { resolution })) };
+    const path = [task.provider];
+    while (path.length < 6 + last.length) path.push(fail(task, full));
+    assert.deepEqual(path, ['ttapi', 'ttapi', 'ttapi', 'tuzi', 'turbo', 'fast', ...last]);
+    assert.equal(nextImageRoute(task, full, { selectImageRoute }), null);
+    assert.equal(task.generationAttempts[0].busy, true);
+  }
+});

@@ -73,8 +73,8 @@ test('the open platform and the canvas take personal styles, exp and drafts', ()
   assert.equal('exp' in payload.midjourneyOptions, false);
 });
 
-test('--hd and --thinking are left out only for a channel that does not take them', () => {
+test('--thinking is left out only for a channel that must not get it', () => {
   const task = { modelId:'midjourney', prompt:'a teapot --thinking 2 on a table --hd --raw', midjourneyOptions:{ version:'9', resolution:'2k' } };
   assert.equal(midjourneyPrompt(task, []), 'a teapot on a table --thinking 2 --v 9 --raw --hd');
-  assert.equal(midjourneyPrompt(task, [], { hd:false, thinking:false }), 'a teapot on a table --v 9 --raw');
+  assert.equal(midjourneyPrompt(task, [], { thinking:false }), 'a teapot on a table --v 9 --raw --hd');
 });

@@ -76,6 +76,6 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const allowed = earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
   if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
-  const next = selectImageRoute(task.modelId, { excludeRouteIds:tried, failoverOnly:true });
+  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', excludeRouteIds:tried, failoverOnly:true });
   return wordsRefused && next?.provider !== 'tuzi' ? null : next;
 }

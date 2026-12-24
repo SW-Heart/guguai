@@ -20,6 +20,15 @@ const BUSY_STATUSES = [429, 499];
  * reads it back. images[] holds the four single pictures in grid order
  * (top left, top right, bottom left, bottom right); cdnImage is the grid.
  */
+// --thinking costs far more on this channel and must never reach it, however it
+// was typed (--thinking=high, "cat,--thinking") or wherever (the negative
+// prompt). --hd is sent only for a 2K job. Links are left alone.
+export function withoutCostlyParameters(prompt, { hd = false } = {}) {
+  const costly = hd ? /(?:-{2,}|^[—–]+)think[a-z]*(?:[=:][^\s,，。;；]*)?/gi : /(?:-{2,}|^[—–]+)(?:think[a-z]*|hd(?![a-z0-9]))(?:[=:][^\s,，。;；]*)?/gi;
+  return prompt.split(/\s+/).map(word => /^https?:\/\//i.test(word) ? word
+    : word.replace(costly, '')).filter(Boolean).join(' ');
+}
+
 export function createTtapiImageProvider({
   baseUrl,
   apiKey,
@@ -100,8 +109,7 @@ export function createTtapiImageProvider({
   async function createImage(task, refs = [], hooks = {}) {
     const model = midjourneyModel(task.modelId || task.model);
     if (!model) throw terminal('当前图片模型暂不可用');
-    // This channel does not take --hd or --thinking.
-    const payload = { prompt:midjourneyPrompt(task, refs, { hd:false, thinking:false }), mode:model.ttapiMode, timeout:isRelax(model.id) ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
+    const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:model.ttapiMode, timeout:isRelax(model.id) ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;
