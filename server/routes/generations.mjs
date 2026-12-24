@@ -463,8 +463,9 @@ export function createGenerationRouteHandler({
     if (!isModelEnabled(modelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
     const precheckSource = precheckSources.has(input.precheckSource) ? input.precheckSource : dramaProjectId ? 'drama' : type;
     const precheckMode = precheck && !previewOnly && promptPrecheck && precheckSource !== 'agent' ? promptPrecheck.mode() : 'off';
-    const precheckResult = precheckMode === 'off' ? null : promptPrecheck.scan(userPrompt, { modelId });
-    const excludedResult = precheckResult && midjourneyOptions?.negativePrompt ? promptPrecheck.scan(midjourneyOptions.negativePrompt, { modelId, excluded:true }) : null;
+    const autoFix = Boolean(promptPrecheck?.autoFix?.(user.id));
+    const precheckResult = precheckMode === 'off' ? null : promptPrecheck.scan(userPrompt, { modelId, autoFix });
+    const excludedResult = precheckResult && midjourneyOptions?.negativePrompt ? promptPrecheck.scan(midjourneyOptions.negativePrompt, { modelId, excluded:true, autoFix }) : null;
     const precheckHits = [...(precheckResult?.hits || []), ...(excludedResult?.hits || [])];
     const precheckCounts = { banned:(precheckResult?.counts.banned || 0) + (excludedResult?.counts.banned || 0), suspect:(precheckResult?.counts.suspect || 0) + (excludedResult?.counts.suspect || 0) };
     const precheckEvent = precheckHits.length ? { userId:user.id, source:precheckSource, modelId, lexiconVersion:precheckResult.lexiconVersion, mode:precheckMode, hits:precheckHits } : null;
@@ -543,6 +544,7 @@ export function createGenerationRouteHandler({
         quality:type === 'image' ? (isMidjourney ? midjourneyOptions.quality : imageQuality) : videoRequest.quality, aspectRatio, duration,
         ...(isMidjourney ? {
           midjourneyOptions,
+          ...(autoFix ? { dropExcludedClothing:true } : {}),
           midjourneyOutputGroupIndex:groupIndex + 1,
           midjourneyOutputIndex:outputIndex,
           midjourneyOutputCount,

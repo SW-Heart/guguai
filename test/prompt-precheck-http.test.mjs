@@ -10,8 +10,9 @@ function precheckFixture(mode = 'shadow') {
   return { events, promptPrecheck:{ mode:() => mode, scan:(prompt, options) => scanPromptRisk(prompt, options), record:event => events.push(event) } };
 }
 
-function generationFixture({ mode = 'shadow', input, fingerprintInputs = [], project = null }) {
+function generationFixture({ mode = 'shadow', input, fingerprintInputs = [], project = null, autoFix }) {
   const { events, promptPrecheck } = precheckFixture(mode);
+  if (autoFix) promptPrecheck.autoFix = autoFix;
   const records = new Map();
   let charges = 0, id = 0;
   const handler = createGenerationRouteHandler({
@@ -290,4 +291,16 @@ test('Nano Banana preview bills 1 credit at 1K and 2 credits at 2K/4K per image 
   const fixture = generationFixture({input:{}});
   const invalid = await fixture.handler.submit({user:{id:'user-1'},scope:{},input:{type:'image',modelId:'nano-banana-2.1',prompt:'猫',quality:'high'},previewOnly:true});
   assert.equal(invalid.status,400);
+});
+
+test('the automatic wording setting decides whether excluded clothing is dropped or warned about', async () => {
+  for (const enabled of [true, false]) {
+    const input = { ...image('古城里的书生'), modelId:'midjourney', midjourneyOptions:{ aspectRatio:'1:1', quality:'1', negativePrompt:'modern clothes' } };
+    const fixture = generationFixture({ mode:'enforce', input, autoFix:() => enabled });
+    assert.equal((await fixture.submit()).statusCode, 202);
+    const [task] = fixture.records.values();
+    assert.equal(Boolean(task.dropExcludedClothing), enabled);
+    assert.equal(task.midjourneyOptions.negativePrompt, 'modern clothes');
+    assert.equal(fixture.events.length, enabled ? 0 : 1);
+  }
 });

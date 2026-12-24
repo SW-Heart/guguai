@@ -235,3 +235,20 @@ test('styled prompt repair edits only story text and reapplies its frozen style 
   assert.equal(task.dramaStyleSnapshot.instruction,snapshot.instruction);
   assert.equal(task.prompt.split(snapshot.instruction).length-1,1);
 });
+
+test('an overloaded text service is asked again twice within the same round, other failures are not', async () => {
+  const overloaded = () => new Error('system cpu overloaded (current: 98.5%, threshold: 90%)');
+  const run = async replies => {
+    const waits = []; let calls = 0;
+    const task = { type:'video', prompt };
+    const repaired = await repairGenerationPrompt(task, rejection, { save:async () => {}, guidance:async () => [], wait:async ms => { waits.push(ms); },
+      callLlm:async () => { const reply = replies[calls++]; if (reply instanceof Error) throw reply; return reply; } });
+    return { repaired, calls, waits, repair:task.promptRepair };
+  };
+  const recovered = await run([overloaded(), overloaded(), result]);
+  assert.deepEqual([recovered.repaired, recovered.calls, recovered.waits, recovered.repair.attemptCount], [true, 3, [3_000, 8_000], 1]);
+  const busy = await run([overloaded(), overloaded(), overloaded(), result]);
+  assert.deepEqual([busy.repaired, busy.calls, busy.repair.status], [false, 3, 'failed']);
+  const broken = await run([new Error('unavailable'), result]);
+  assert.deepEqual([broken.repaired, broken.calls, broken.waits], [false, 1, []]);
+});

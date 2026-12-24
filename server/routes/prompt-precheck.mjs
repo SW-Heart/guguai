@@ -23,12 +23,13 @@ export function createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUs
     const input = await bodyJson(req, 300_000);
     // Positions of the texts that list what to leave out of the picture.
     const excluded = new Set(Array.isArray(input.excluded) ? input.excluded : []);
+    const autoFix = Boolean(promptPrecheck.autoFix?.(user.id));
     const modelId = text(input.modelId ?? '', 120);
     if (modelId === null) return sendJson(res, 400, { error:'模型参数无效' }), true;
     if (url.pathname === '/api/prompt-precheck') {
       const prompts = Array.isArray(input.prompts) && input.prompts.length >= 1 && input.prompts.length <= 20 ? input.prompts.map(value => text(value, 20_000)) : null;
       if (!prompts || prompts.includes(null)) return sendJson(res, 400, { error:'请提供要检查的描述' }), true;
-      const results = prompts.map((prompt, index) => promptPrecheck.scan(prompt, { modelId, excluded:excluded.has(index) }));
+      const results = prompts.map((prompt, index) => promptPrecheck.scan(prompt, { modelId, excluded:excluded.has(index), autoFix }));
       return sendJson(res, 200, {
         mode:promptPrecheck.mode(), lexiconVersion:results[0].lexiconVersion,
         results:results.map(result => ({ counts:result.counts, hits:publicPrecheckHits(result.hits) })),
@@ -37,7 +38,7 @@ export function createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUs
     // A cancelled dialog never reaches the submit route, so it is reported here.
     const prompt = text(input.prompt, 20_000);
     if (!outcomes.has(input.outcome) || !sources.has(input.source) || !prompt) return sendJson(res, 400, { error:'记录参数无效' }), true;
-    const result = promptPrecheck.scan(prompt, { modelId, excluded:input.excluded === true });
+    const result = promptPrecheck.scan(prompt, { modelId, excluded:input.excluded === true, autoFix });
     if (result.hits.length) promptPrecheck.record({ userId:user.id, source:input.source, modelId, lexiconVersion:result.lexiconVersion, mode:promptPrecheck.mode(), outcome:input.outcome, hits:result.hits });
     return sendJson(res, 200, { ok:true }), true;
   };

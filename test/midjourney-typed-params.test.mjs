@@ -108,3 +108,18 @@ test('a link in the description that cannot be opened fails at once and is repor
   assert.equal(generationFailureCode({ error:`content policy violation ${page}` }), 'CONTENT_REJECTED');
   assert.equal(contentRejectionSource(page), '');
 });
+
+test('styled clothing is dropped from what to leave out only when the job allows it', () => {
+  const task = { modelId:'midjourney', prompt:'a scholar in cotton clothes --no shiny silk, modern clothes, cropped feet', midjourneyOptions:{ ...defaults, version:'9', negativePrompt:'Modern Clothing, 现代的衣服, text' } };
+  assert.match(midjourneyPrompt(task, []), /--no shiny silk, modern clothes, cropped feet, Modern Clothing, 现代的衣服, text --v 9/);
+  const sent = midjourneyPrompt({ ...task, dropExcludedClothing:true }, []);
+  assert.match(sent, /^a scholar in cotton clothes /);
+  assert.match(sent, /--no shiny silk, cropped feet, text --v 9/);
+  assert.match(task.prompt, /modern clothes/, 'the saved description is untouched');
+  const only = midjourneyPrompt({ modelId:'midjourney', prompt:'a scholar', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:'modern clothes' } }, []);
+  assert.doesNotMatch(only, /--no/);
+  // Leaving out clothing altogether is a different request and is sent as written.
+  for (const text of ['clothes', 'all clothes', 'her clothes', '衣服', 'modern clothes on the floor']) {
+    assert.ok(midjourneyPrompt({ modelId:'midjourney', prompt:'a scholar', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:text } }, []).includes(`--no ${text} `), text);
+  }
+});

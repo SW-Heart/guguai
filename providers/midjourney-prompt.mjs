@@ -1,3 +1,4 @@
+import { withoutStyledClothing } from '../lib/midjourney-exclusions.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 
 // Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
@@ -110,7 +111,8 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   add('w');
   add('seed');
   if (model?.exp !== false && Number(number('exp')) > 0) add('exp');
-  const negative = [...typed.negative, String(options.negativePrompt || '').trim()].filter(Boolean).join(', ');
+  const excluded = [...typed.negative, String(options.negativePrompt || '').trim()].filter(Boolean).join(', ');
+  const negative = task.dropExcludedClothing ? withoutStyledClothing(excluded) : excluded;
   if (negative) flags.push(`--no ${negative}`);
   if (refs.length) add('iw');
   const profiles = [...new Set([...list(options.profileCodes), ...typed.profiles])];

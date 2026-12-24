@@ -3341,7 +3341,7 @@ const image4k = createImage4kService({
 // enforce (default) shows the check dialog and asks for confirmation on red
 // marks; shadow only records matches; off skips the check entirely.
 const promptPrecheckMode = ['off', 'shadow', 'enforce'].includes(process.env.PROMPT_PRECHECK_MODE) ? process.env.PROMPT_PRECHECK_MODE : 'enforce';
-const promptPrecheck = { mode:() => promptPrecheckMode, scan:(prompt, { modelId, excluded = false }) => scanPromptRisk(prompt, { modelId, excluded }), record:recordPromptPrecheckEvent };
+const promptPrecheck = { mode:() => promptPrecheckMode, autoFix:userId => autoPromptRepairEnabled(findUserById(userId)), scan:(prompt, { modelId, excluded = false, autoFix = false }) => scanPromptRisk(prompt, { modelId, excluded, autoFix }), record:recordPromptPrecheckEvent };
 const promptPrecheckRoute = createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUser, promptPrecheck });
 const speech=createSpeechService({sql,currentPricing});
 async function lyricsRoute(req, res, url) {

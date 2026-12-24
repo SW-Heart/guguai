@@ -211,3 +211,12 @@ test('an unknown group scope is refused', () => {
   lexicon.groups.at(-1).scope = 'everywhere';
   assert.ok(validatePromptRiskLexicon(lexicon).some(problem => /scope 无效/.test(problem)));
 });
+
+test('words dropped on submission are not warned about, anything else still is', () => {
+  const options = { modelId:'midjourney', autoFix:true };
+  assert.deepEqual(marks('a scholar --no silk, modern clothes, text --ar 16:9', options), []);
+  assert.deepEqual(marks('modern clothing, text', { ...options, excluded:true }), []);
+  assert.deepEqual(marks('modern clothing, clothes', { ...options, excluded:true }), [['clothes', 'suspect']]);
+  assert.deepEqual(marks('all clothes', { ...options, excluded:true }), [['clothes', 'suspect']]);
+  assert.deepEqual(marks('脱光她的衣服', options), [['脱光', 'banned']]);
+});

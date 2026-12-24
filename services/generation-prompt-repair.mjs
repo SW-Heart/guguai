@@ -90,9 +90,23 @@ export function applyPromptRepair(prompt, text) {
   return repaired + prompt.slice(end);
 }
 
+// An overloaded text service refuses before doing any work, so asking again
+// shortly costs nothing and does not use up one of the job's two rounds.
+const overloadRetryDelaysMs = [3_000, 8_000];
+const isOverloaded = error => /overloaded|过载/i.test(String(error?.message || ''));
+async function callLlmWhenBusy(callLlm, request, wait) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await callLlm(request); }
+    catch (error) {
+      if (!isOverloaded(error) || attempt >= overloadRetryDelaysMs.length) throw error;
+      await wait(overloadRetryDelaysMs[attempt]);
+    }
+  }
+}
+
 // Persist the claim BEFORE the network call: a restart must never charge the
 // platform again for the same failed generation attempt. No customer billing calls here.
-export async function repairGenerationPrompt(task, error, { callLlm, config, save, guidance = loadPromptRepairGuidance, now = () => new Date().toISOString() }) {
+export async function repairGenerationPrompt(task, error, { callLlm, config, save, guidance = loadPromptRepairGuidance, now = () => new Date().toISOString(), wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   // Upscale tasks only carry the source work's description for display; it
   // never reaches the upscale service, so there is nothing to repair.
   if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || task.image4k || !isPromptRejection(error)) return false;
@@ -111,10 +125,10 @@ export async function repairGenerationPrompt(task, error, { callLlm, config, sav
   await save(task);
   try {
     const documents = await guidance(task);
-    const result = await callLlm({ system: promptRepairSystem, prompt: JSON.stringify({ prompt: repairPrompt, originalPrompt: task.userPrompt || task.originalPrompt || task.prompt,
+    const result = await callLlmWhenBusy(callLlm, { system: promptRepairSystem, prompt: JSON.stringify({ prompt: repairPrompt, originalPrompt: task.userPrompt || task.originalPrompt || task.prompt,
       rejection: attempt.rejection, type: task.type, model: task.videoModelId || task.modelId || task.model,
       attempt: attemptCount + 1, previousAttempts: attempts, candidateCueMatches: collectPromptRepairCues(repairPrompt, { modelId: [task.videoModelId, task.modelId, task.model].filter(Boolean).join(' ') }),
-      guidance: documents }), config, maxOutputTokens: 32_000, jsonMode: true }); // 思考也占输出额度，1024 会被耗尽
+      guidance: documents }), config, maxOutputTokens: 32_000, jsonMode: true }, wait); // 思考也占输出额度，1024 会被耗尽
     attempt.usage = result.usage;
     attempt.model = result.model;
     attempt.providerRequestId = result.providerRequestId;
