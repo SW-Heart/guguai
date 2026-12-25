@@ -21,7 +21,7 @@ export function createWjImageProvider({
     const isGptImage25 = task.modelId === GPT_IMAGE_25_MODEL_ID;
     const label = isGptImage25 ? 'GPT Image 2.5' : 'GPT Image 2.6';
     const upstreamModel = task.imageUpstreamModelId || (isGptImage25 ? GPT_IMAGE_25_WJ_MODELS[0] : gptImage26UpstreamModel(refs.length > 0));
-    const size = isGptImage25 ? gptImage25WjSize(task.size, upstreamModel) : gptImage26RequestSize(task.size || '1:1', task.quality || '1k', refs.length > 0);
+    const size = isGptImage25 ? gptImage25WjSize(task.size, upstreamModel) : gptImage26RequestSize(task.size || '1:1', task.quality || '1k', upstreamModel);
     if (!size) throw Object.assign(new Error(`${label} 不支持该画面比例或清晰度`), { provider:'wj', upstreamTerminal:true });
     const payload = {
       model:upstreamModel, prompt:task.prompt, size, n:1, response_format:'url',

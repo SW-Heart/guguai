@@ -29,37 +29,40 @@ beforeEach(() => {
   ensureDefaultImageRoutes();
 });
 
-test('seeded image routes keep every model on its channel, with GPT Image 2.6 on YK first', () => {
-  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+test('seeded image routes keep every model on its channel, with GPT Image 2.6 on WJ flare first', () => {
+  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
-    assert.equal(route.upstreamModelId, modelId === 'gpt-image-2.5' ? 'gpt-image-2.5-flare新' : '');
+    assert.equal(route.upstreamModelId, { 'gpt-image-2.5':'gpt-image-2.5-flare新', 'gpt-image-2.6':'gpt-image-2.6-flare新' }[modelId] || '');
     const fields = imageRouteTaskFields(route);
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
   }
   assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
-  const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.defaultUpstreamModelId]);
+  const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.upstreamModelId]);
   assert.deepEqual(gpt26, [
-    ['img-gpt-image-2-6-yk', 'yk-image', 1, 'yk-image-26'],
-    ['img-gpt-image-2-6-default', 'wj-image', 2, 'gpt-image-2.6-flare新（文生图）/ gpt-image-2.6-flare-A（图生图）'],
+    ['img-gpt-image-2-6-wj-flare', 'wj-image', 1, 'gpt-image-2.6-flare新'],
+    ['img-gpt-image-2-6-yk', 'yk-image', 2, ''],
+    ['img-gpt-image-2-6-default', 'wj-image', 3, 'gpt-image-2.6-sunburst-A'],
+    ['img-gpt-image-2-6-wj-last', 'wj-image', 4, 'gpt-image-2新'],
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 16);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 18);
 });
 
-test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
-  delete process.env.YK_API_KEY;
-  assert.equal(selectImageRoute('gpt-image-2.6').provider, 'wj');
-  process.env.YK_API_KEY = 'yk-test';
+test('GPT Image 2.6 starts on YK when the WJ key is missing', () => {
+  delete process.env.WJ_IMAGE_KEY;
   assert.equal(selectImageRoute('gpt-image-2.6').provider, 'yk');
+  process.env.WJ_IMAGE_KEY = 'wj-test';
+  assert.equal(selectImageRoute('gpt-image-2.6').provider, 'wj');
 });
 
 test('a GPT Image 2.6 prompt longer than YK reads goes to the WJ route, even past a fixed YK route', () => {
-  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3000 }).provider, 'yk');
-  assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3001 }).provider, 'wj');
+  const afterFlare = promptLength => selectImageRoute('gpt-image-2.6', { promptLength, excludeRouteIds: ['img-gpt-image-2-6-wj-flare'] });
+  assert.equal(afterFlare(3000).provider, 'yk');
+  assert.equal(afterFlare(3001).id, 'img-gpt-image-2-6-default');
   const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'gpt-image-2.6'").get();
   updateImageRoutePolicy('gpt-image-2.6', 'img-gpt-image-2-6-yk', { expectedVersion: policy.version });
   assert.equal(selectImageRoute('gpt-image-2.6', { promptLength: 3674 }).provider, 'wj');
@@ -69,17 +72,17 @@ test('a GPT Image 2.6 prompt longer than YK reads goes to the WJ route, even pas
   assert.equal(selectImageRoute('seedream-5.0', { promptLength: 5000 }).provider, 'tuzi');
 });
 
-test('an existing database gets the YK route once, in front of the WJ route, without touching a fixed route', () => {
+test('an existing database gets the other GPT Image 2.6 routes once around its WJ route, without touching a fixed route', () => {
   // A database seeded before YK existed: only the WJ route, and an admin-fixed policy.
-  sql("DELETE FROM image_model_routes WHERE id = 'img-gpt-image-2-6-yk'").run();
+  sql("DELETE FROM image_model_routes WHERE model_id = 'gpt-image-2.6' AND id <> 'img-gpt-image-2-6-default'").run();
   sql("UPDATE image_model_routes SET priority = 1 WHERE id = 'img-gpt-image-2-6-default'").run();
   const extra = createImageRoute({ modelId: 'gpt-image-2.6', credentialId: 'wj-image', upstreamModelId: 'gpt-image-2.6-alt', priority: 2 }, {});
   ensureDefaultImageRoutes();
   const order = () => listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').sort((a, b) => a.priority - b.priority).map(route => route.id);
-  assert.deepEqual(order(), ['img-gpt-image-2-6-yk', 'img-gpt-image-2-6-default', extra.id]);
-  assert.equal(selectImageRoute('gpt-image-2.6').id, 'img-gpt-image-2-6-yk');
+  assert.deepEqual(order(), ['img-gpt-image-2-6-wj-flare', 'img-gpt-image-2-6-yk', 'img-gpt-image-2-6-default', 'img-gpt-image-2-6-wj-last', extra.id]);
+  assert.equal(selectImageRoute('gpt-image-2.6').id, 'img-gpt-image-2-6-wj-flare');
   ensureDefaultImageRoutes();
-  assert.deepEqual(order(), ['img-gpt-image-2-6-yk', 'img-gpt-image-2-6-default', extra.id]);
+  assert.deepEqual(order(), ['img-gpt-image-2-6-wj-flare', 'img-gpt-image-2-6-yk', 'img-gpt-image-2-6-default', 'img-gpt-image-2-6-wj-last', extra.id]);
   // A fixed route chosen by an admin still wins.
   const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'gpt-image-2.6'").get();
   updateImageRoutePolicy('gpt-image-2.6', 'img-gpt-image-2-6-default', { expectedVersion: policy.version });
@@ -99,8 +102,8 @@ test('a model without a configured key is hidden, and a new channel key brings i
   const credential = createModelRouteCredential({ channelName: 'WJ2', label: '图像备用', provider: 'wj', adapterType: 'wj-image', baseUrl: 'https://wj2.example.com', apiKey: 'wj2-key' }, {});
   const route = createImageRoute({ modelId: 'gpt-image-2.6', credentialId: credential.id, upstreamModelId: 'gpt-image-2.6-alt', priority: 1 }, {});
   assert.equal(route.priority, 1);
-  assert.equal(listImageRoutes().find(item => item.id === 'img-gpt-image-2-6-yk').priority, 2);
-  assert.equal(listImageRoutes().find(item => item.id === 'img-gpt-image-2-6-default').priority, 3);
+  assert.equal(listImageRoutes().find(item => item.id === 'img-gpt-image-2-6-yk').priority, 3);
+  assert.equal(listImageRoutes().find(item => item.id === 'img-gpt-image-2-6-default').priority, 4);
   const selected = selectImageRoute('gpt-image-2.6');
   assert.equal(selected.id, route.id);
   assert.deepEqual(imageRouteTaskFields(selected), {

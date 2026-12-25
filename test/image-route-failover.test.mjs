@@ -114,7 +114,7 @@ test('refused content, bad parameters and unknown submissions stay on their chan
 });
 
 test('models without a backup rule and channels fixed by an administrator never switch', () => {
-  const gpt = { type:'image', modelId:'gpt-image-2.6', ...imageRouteTaskFields(selectImageRoute('gpt-image-2.6')) };
+  const gpt = { type:'image', modelId:'gpt-image-2', ...imageRouteTaskFields(selectImageRoute('gpt-image-2')) };
   assert.equal(nextImageRoute(tired(gpt), broken(), { selectImageRoute }), null);
   const task = job();
   updateImageRoutePolicy('midjourney', tuzi.id, { expectedVersion:listImageRoutePolicies().find(item => item.modelId === 'midjourney').version });
