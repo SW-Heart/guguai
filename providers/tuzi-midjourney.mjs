@@ -18,6 +18,13 @@ const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOpti
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
 const QUEUE_FULL_CODE = 23;
+// What a follow-up on one picture of a group presses: a button's label, or a pattern for its customId.
+const FOLLOW_UP_BUTTONS = {
+  upscale:'Upscale (Subtle)', vary:/::high_variation::/,
+  left:/::pan_left::/, right:/::pan_right::/, up:/::pan_up::/, down:/::pan_down::/,
+};
+const followUpOf = task => task.image4k || task.midjourneyAction;
+const followUpButton = task => FOLLOW_UP_BUTTONS[task.image4k ? 'upscale' : task.midjourneyAction.direction || task.midjourneyAction.kind];
 // The original job, or the action on it, is no longer there.
 const GONE = /task_?no(?:t)?_?found|action is not available/i;
 
@@ -121,6 +128,10 @@ export function createTuziMidjourneyProvider({
     if (state.pending) return state;
     const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
     if (removed.length) console.warn('[image] Tuzi Midjourney removed words from the prompt', { taskId, removed:removed.slice(0, 20) });
+    return groupResult(taskId, state);
+  }
+
+  function groupResult(taskId, state) {
     const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
     // A draft job returns 24 single images and no grid; the first four are kept.
     return {
@@ -129,7 +140,8 @@ export function createTuziMidjourneyProvider({
     };
   }
 
-  const buttonOf = (state, label) => (Array.isArray(state?.buttons) ? state.buttons : []).find(item => item?.label === label && item.customId)?.customId || '';
+  const buttonOf = (state, button) => (Array.isArray(state?.buttons) ? state.buttons : [])
+    .find(item => item?.customId && (button instanceof RegExp ? button.test(item.customId) : item.label === button))?.customId || '';
 
   // Sends one job and hands back its ID.
   async function submitJob(task, action, payload, hooks) {
@@ -182,7 +194,7 @@ export function createTuziMidjourneyProvider({
   }
 
   async function createImage(task, refs = [], hooks = {}) {
-    if (task.image4k) return create4k(task, hooks);
+    if (followUpOf(task)) return createFollowUp(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
     const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
     const prompt = midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true });
@@ -197,57 +209,59 @@ export function createTuziMidjourneyProvider({
     return pollImage(taskId, hooks, videoPollStartedAt(task));
   }
 
-  // ---- 4K: two jobs in a row. The first picks one picture of the group (same
-  // size as before); only its result offers the enlargement, which is the second.
+  // ---- 4K, variations and panning: two jobs in a row. The first picks one
+  // picture of the group (same size as before); only its result offers the
+  // actual change, which is the second.
 
-  const gone = () => terminal('这张图片已无法超分', { retryable:false, upscaleGone:true });
+  const gone = task => terminal(task.image4k ? '这张图片已无法超分' : '这张图片已无法继续修改', { retryable:false, upscaleGone:true });
 
-  async function readJob(taskId) {
+  async function readJob(task, taskId) {
     let state;
     try {
       state = await fetchJson(`${root}/task/${encodeURIComponent(taskId)}/fetch`, { headers:{ Authorization:authorization }, signal:AbortSignal.timeout(60_000) });
     } catch (error) {
-      if (GONE.test(error.message)) throw gone();
+      if (GONE.test(error.message)) throw gone(task);
       throw Object.assign(error, { provider:'tuzi', upstreamTerminal:true });
     }
-    if (GONE.test(state?.description || '')) throw gone();
+    if (GONE.test(state?.description || '')) throw gone(task);
     return state;
   }
 
-  async function press(task, taskId, state, label, hooks) {
-    const customId = buttonOf(state, label);
-    if (!customId) throw state?.status === 'SUCCESS' ? gone() : terminal('4K 超分暂时无法开始');
+  async function press(task, taskId, state, button, hooks) {
+    const customId = buttonOf(state, button);
+    if (!customId) throw state?.status === 'SUCCESS' ? gone(task) : terminal('图片处理暂时无法开始');
     try { return await submitJob(task, 'action', { taskId, customId }, hooks); }
-    catch (error) { throw GONE.test(error.message) ? gone() : error; }
+    catch (error) { throw GONE.test(error.message) ? gone(task) : error; }
   }
 
-  async function create4k(task, hooks) {
-    const { sourceTaskId, index, pickedTaskId } = task.image4k;
-    // A retry keeps the picture already picked and only enlarges it again.
-    const picked = pickedTaskId ? await readJob(pickedTaskId).catch(() => null) : null;
+  async function createFollowUp(task, hooks) {
+    const { sourceTaskId, index, pickedTaskId } = followUpOf(task);
+    // A retry keeps the picture already picked and only repeats the change.
+    const picked = pickedTaskId ? await readJob(task, pickedTaskId).catch(() => null) : null;
     let taskId;
-    if (picked?.status === 'SUCCESS') taskId = await press(task, pickedTaskId, picked, 'Upscale (Subtle)', hooks);
+    if (picked?.status === 'SUCCESS') taskId = await press(task, pickedTaskId, picked, followUpButton(task), hooks);
     else {
-      taskId = await press(task, sourceTaskId, await readJob(sourceTaskId), `U${index + 1}`, {
+      taskId = await press(task, sourceTaskId, await readJob(task, sourceTaskId), `U${index + 1}`, {
         ...hooks,
-        onSubmitted:async item => { task.image4k = { ...task.image4k, pickedTaskId:item.taskId }; await hooks.onSubmitted?.(item); },
+        onSubmitted:async item => { task[task.image4k ? 'image4k' : 'midjourneyAction'] = { ...followUpOf(task), pickedTaskId:item.taskId }; await hooks.onSubmitted?.(item); },
       });
     }
     if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
-    return poll4k({ ...task, providerTaskId:taskId }, hooks, videoPollStartedAt(task));
+    return pollFollowUp({ ...task, providerTaskId:taskId }, hooks, videoPollStartedAt(task));
   }
 
-  async function poll4k(task, hooks = {}, pollStartedAt = Date.now(), options = {}) {
+  async function pollFollowUp(task, hooks = {}, pollStartedAt = Date.now(), options = {}) {
     let taskId = task.providerTaskId;
-    if (taskId === task.image4k.pickedTaskId) {
+    if (taskId === followUpOf(task).pickedTaskId) {
       const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:Math.round(item.progress * 0.2) }) }, pollStartedAt, options);
       if (state.pending) return state;
-      taskId = await press(task, taskId, state, 'Upscale (Subtle)', hooks);
+      taskId = await press(task, taskId, state, followUpButton(task), hooks);
       if (options.pollOnce) return { pending:true, provider:'tuzi', taskId };
     }
     const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:20 + Math.round(item.progress * 0.8) }) }, pollStartedAt, options);
-    return state.pending ? state : { provider:'tuzi', taskId, url:state.imageUrl };
+    if (state.pending) return state;
+    return task.image4k ? { provider:'tuzi', taskId, url:state.imageUrl } : groupResult(taskId, state);
   }
 
-  return { createImage, pollImage, poll4k };
+  return { createImage, pollImage, pollFollowUp };
 }

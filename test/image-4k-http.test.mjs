@@ -67,7 +67,8 @@ test('a Midjourney picture is upscaled to 4K once, from the client and the open 
       if (body.prompt) jobs[id] = { imageUrl:url('grid'), imageUrls:[1, 2, 3, 4].map(index => ({ url:url(index) })), buttons:buttons(['U1', 'U2', 'U3', 'U4', 'V1']) };
       else {
         actions.push(body);
-        jobs[id] = { imageUrl:url('single'), buttons:buttons(/^U\d$/.test(body.customId) ? ['Upscale (Subtle)', 'Upscale (Creative)'] : []) };
+        if (body.customId.startsWith('MJ::')) jobs[id] = { imageUrl:url('grid'), imageUrls:[1, 2, 3, 4].map(index => ({ url:url(index) })), buttons:buttons(['U1', 'U2', 'U3', 'U4']) };
+        else jobs[id] = { imageUrl:url('single'), buttons:buttons(/^U\d$/.test(body.customId) ? ['Upscale (Subtle)', 'Upscale (Creative)'] : []).concat([{ label:'Vary (Strong)', customId:'MJ::JOB::high_variation::1::x::SOLO' }, { emoji:'⬇️', customId:'MJ::JOB::pan_down::1::x::SOLO' }]) };
       }
       return res.end(JSON.stringify({ code:1, result:id }));
     }
@@ -189,10 +190,41 @@ test('a Midjourney picture is upscaled to 4K once, from the client and the open 
   assert.equal((await call('POST', '/api/generations/image-4k', { sourceGenerationId:largeTask.id })).status, 409);
   assert.equal((await call('POST', '/api/generations/image-4k', { sourceGenerationId:'missing' })).status, 404);
 
+  // Variations and panning make a new group of four, on Niji 8 as well.
+  const followUp = (kind, body, headers) => call('POST', `/v1/images/${kind}`, body, secret, headers);
+  assert.deepEqual([source, niji].map(task => task.data.every(item => item.variable)), [true, true]);
+  // Let the 4K job above finish pressing its buttons first.
+  await finished(again.body.id);
+  const before = actions.length;
+  const [varied, panned, clientVaried] = await Promise.all([
+    followUp('vary', { image_id:source.id, index:3 }, { 'Idempotency-Key':'vary-one' }),
+    followUp('pan', { image_id:niji.id, index:1, direction:'down' }),
+    call('POST', '/api/generations/midjourney-action', { sourceGenerationId:picture.id, kind:'vary', requestId:'client-vary-request' }),
+  ]);
+  assert.equal(varied.status, 200, JSON.stringify(varied.body));
+  assert.equal(clientVaried.status, 202, JSON.stringify(clientVaried.body));
+  assert.equal((await followUp('vary', { image_id:source.id, index:3 }, { 'Idempotency-Key':'vary-one' })).body.id, varied.body.id);
+  const repeated = await call('POST', '/api/generations/midjourney-action', { sourceGenerationId:picture.id, kind:'vary', requestId:'client-vary-request' });
+  assert.deepEqual([repeated.body.existing, repeated.body.balance], [true, clientVaried.body.balance], 'the same request is charged once');
+  assert.deepEqual(clientVaried.body.tasks.map(task => task.creditCost), [3, 0, 0, 0]);
+  const [variedDone, pannedDone, clientVariedDone] = await Promise.all([finished(varied.body.id), finished(panned.body.id), clientDone(clientVaried.body.tasks[2].id)]);
+  const shape = task => [task.status, task.model, task.n, task.size, task.resolution, task.action, task.direction, task.source, task.credits, task.data.map(item => [item.upscalable, item.variable])];
+  assert.deepEqual(shape(variedDone), ['completed', 'midjourney', 4, '3:4', '1k', 'vary', undefined, { image_id:source.id, index:3 }, source.credits, Array(4).fill([true, true])]);
+  assert.deepEqual(shape(pannedDone), ['completed', 'midjourney-niji-8', 4, '2:3', '1k', 'pan', 'down', { image_id:niji.id, index:1 }, niji.credits, Array(4).fill([false, true])]);
+  assert.deepEqual([clientVariedDone.status, clientVariedDone.canVary, clientVariedDone.midjourneyAction], ['completed', true, { kind:'vary', sourceGenerationId:picture.id }]);
+  assert.deepEqual(actions.slice(before).map(item => item.customId).filter(id => /^(?:U\d|MJ::)/.test(id)).sort(), ['MJ::JOB::high_variation::1::x::SOLO', 'MJ::JOB::high_variation::1::x::SOLO', 'MJ::JOB::pan_down::1::x::SOLO', 'U2', 'U2', 'U4']);
+  const refused = async (kind, body) => { const reply = await followUp(kind, body); return [reply.status, reply.body.error.code, reply.body.error.param]; };
+  assert.deepEqual(await refused('pan', { image_id:source.id }), [400, 'invalid_parameter', 'direction']);
+  assert.deepEqual(await refused('vary', { image_id:one.body.id }), [400, 'action_not_supported', 'image_id'], 'a 4K picture has no variations');
+  assert.deepEqual(await refused('vary', { image_id:'img_0123456789abcdef' }), [404, 'not_found', null]);
+
   // Once the original is gone the credits come back and the button goes away.
   expired = true;
   const lost = await call('POST', '/api/generations/image-4k', { sourceGenerationId:other });
   const failed = await clientDone(lost.body.tasks[0].id);
   assert.deepEqual([failed.status, failed.creditStatus, failed.failure.message], ['failed', 'refunded', '这张图片已无法超分']);
   assert.equal((await clientTask(other)).canUpscale4k, undefined);
+  assert.equal((await clientTask(other)).canVary, undefined);
+  const lostVary = await finished((await followUp('vary', { image_id:source.id, index:1 })).body.id);
+  assert.deepEqual([lostVary.status, lostVary.error.code, lostVary.credits], ['failed', 'ACTION_SOURCE_EXPIRED', 0]);
 });

@@ -1064,6 +1064,12 @@ dialog::backdrop { background: rgba(24,24,27,.48); backdrop-filter: blur(3px); }
 .detail-next-actions > div.single-action .gradient-button { width: 100%; }
 .detail-next-actions .secondary-button { min-height: 44px; }
 #upscaleGeneration4k { grid-column: 1 / -1; }
+.detail-next-actions > .midjourney-actions { grid-template-columns: 1fr; }
+.detail-next-actions > .midjourney-actions.hidden { display: none; }
+.midjourney-actions .pan-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-top: 5px; }
+.midjourney-actions .pan-actions > span { grid-column: 1 / -1; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+.midjourney-actions .pan-actions .secondary-button { min-height: 38px; padding-inline: 4px; }
+.midjourney-actions-hint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .detail-meta { margin: 0; padding: 8px 0; }
 .detail-meta > div { min-height: 40px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 12px; }
 .detail-meta dt { color: var(--muted); font-size: 10px; }

@@ -107,9 +107,9 @@ async function callLlmWhenBusy(callLlm, request, wait) {
 // Persist the claim BEFORE the network call: a restart must never charge the
 // platform again for the same failed generation attempt. No customer billing calls here.
 export async function repairGenerationPrompt(task, error, { callLlm, config, save, guidance = loadPromptRepairGuidance, now = () => new Date().toISOString(), wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
-  // Upscale tasks only carry the source work's description for display; it
-  // never reaches the upscale service, so there is nothing to repair.
-  if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || task.image4k || !isPromptRejection(error)) return false;
+  // Upscales and variations only carry the source work's description for
+  // display; it is never sent again, so there is nothing to repair.
+  if (!['image', 'video'].includes(task.type) || !task.prompt || task.upscale || task.image4k || task.midjourneyAction || !isPromptRejection(error)) return false;
   // Rewording fixes refused content, not length: another channel may take it as it is.
   if (generationFailureCode({ error: error.message, prompt: task.prompt }) === 'PROMPT_TOO_LONG') return false;
   const previous = task.promptRepair;

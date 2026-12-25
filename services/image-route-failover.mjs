@@ -80,7 +80,8 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
  * Called before the failed attempt is added to task.generationAttempts.
  */
 export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true }) {
-  if (task?.type !== 'image' || !task.imageRouteId) return null;
+  // Only the channel that drew a picture can work on it.
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction) return null;
   const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
   const wordsRefused = !failure && refusedByTtapiWords(task, error);
   if (!failure && !wordsRefused) return null;

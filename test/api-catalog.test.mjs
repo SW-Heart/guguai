@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildApiModelCatalog, normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
+import { buildApiModelCatalog, normalizeImageFollowUpRequest, normalizeImageRequest, normalizeLyricsRequest, normalizeMusicRequest, normalizeVideoRequest, publicModelObject, videoDimensions } from '../lib/api-catalog.mjs';
 import { MUSIC_EXCLUDE_MAX, musicQuote } from '../services/music-generation.mjs';
 import { decodeDataUrl, fetchRemoteMedia, isPublicAddress, sniffMediaType } from '../lib/remote-media.mjs';
 import { generateApiKey, hashApiKey } from '../repositories/api-platform.mjs';
@@ -121,7 +121,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=30'));
+  assert.ok(html.includes('/js/app.js?v=31'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=18'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -148,10 +148,10 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '10');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '18');
-  assert.equal(keys.get('docs-view.js'), '7');
-  assert.equal(keys.get('docs-guides.js'), '7');
-  assert.equal(keys.get('insights.js'), '12');
+  assert.equal(keys.get('docs.js'), '19');
+  assert.equal(keys.get('docs-view.js'), '8');
+  assert.equal(keys.get('docs-guides.js'), '8');
+  assert.equal(keys.get('insights.js'), '13');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
   assert.equal(keys.get('notifications.js'), '8');
@@ -393,6 +393,12 @@ test('every model documents a response that matches its own sample request', asy
     const label = `${item.id} ${scenario}`;
     const body = docs.sampleRequest(item, scenario);
     const count = name => (body[name] || []).length;
+    if (['vary', 'pan'].includes(scenario)) {
+      const response = docs.sampleResponse(item, scenario);
+      const input = normalizeImageFollowUpRequest(body.image_id === 'img_xxx' ? { ...body, image_id:'img_0123456789abcdef' } : body, scenario);
+      assert.deepEqual([response.source, response.action, response.direction, response.data.length], [{ image_id:body.image_id, index:input.index }, scenario, input.direction, 4], label);
+      continue;
+    }
     const { params } = item.type === 'image' ? normalizeImageRequest(item, body)
       : item.type === 'music' ? normalizeMusicRequest(item, body)
         : normalizeVideoRequest(item, scenario === 'file' ? { ...body, mode:'reference' } : body, { referenceCounts:{ image:scenario === 'file' ? 1 : count('input_reference'), video:count('reference_videos'), audio:count('reference_audios') } });
@@ -458,6 +464,10 @@ test('4K upscaling is documented on the Midjourney versions that offer it, not a
   assert.ok(!pages.some(page => /超分/.test(page.title)));
   assert.doesNotMatch(pages.find(page => page.id === 'images').html, /超分/);
   assert.match(pages.find(page => page.id === 'endpoints').html, /\/docs\/models\/midjourney#upscale/);
-  const found = buildSearchIndex(catalog, [], () => null).filter(item => item.title === '4K 超分');
+  const index = buildSearchIndex(catalog, [], () => null);
+  assert.deepEqual(index.filter(item => item.title === '变体与平移').map(item => item.path), ['/docs/models/midjourney#vary-pan', '/docs/models/midjourney-niji-8#vary-pan']);
+  assert.deepEqual(catalog.map(model => sampleScenarios(model).filter(item => ['vary', 'pan'].includes(item.id)).length), [2, 2, 0]);
+  for (const kind of ['vary', 'pan']) for (const code of Object.values(modelSamples(catalog[1], kind))) assert.match(code, new RegExp(`/images/${kind}`));
+  const found = index.filter(item => item.title === '4K 超分');
   assert.deepEqual(found.map(item => item.path), ['/docs/models/midjourney#upscale']);
 });

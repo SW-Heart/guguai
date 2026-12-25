@@ -107,10 +107,10 @@ test('4K picks the chosen picture first, then enlarges it, and survives a restar
   // The saved record is all a restarted server has.
   const saved = JSON.parse(JSON.stringify(task));
   const progress = [];
-  assert.equal((await provider.poll4k(saved, { onSubmitted:item => { saved.providerTaskId = item.taskId; } }, Date.now(), once)).pending, true);
+  assert.equal((await provider.pollFollowUp(saved, { onSubmitted:item => { saved.providerTaskId = item.taskId; } }, Date.now(), once)).pending, true);
   assert.equal(saved.providerTaskId, 'large2');
   assert.deepEqual(actions[1], { taskId:'picked', customId:'MJ::Upscale (Subtle)::0' });
-  assert.deepEqual(await provider.poll4k(saved, { onProgress:item => progress.push(item) }, Date.now(), once), { provider:'tuzi', taskId:'large2', url:'https://cdn.example/large2.png' });
+  assert.deepEqual(await provider.pollFollowUp(saved, { onProgress:item => progress.push(item) }, Date.now(), once), { provider:'tuzi', taskId:'large2', url:'https://cdn.example/large2.png' });
   assert.equal(actions.length, 2);
 });
 

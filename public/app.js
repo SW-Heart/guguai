@@ -18,6 +18,7 @@ import { createTaskPoller } from './features/generation/polling.js?v=5';
 import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
 import { IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, image4kIcon, image4kResultOf, isImage4kTask } from './features/generation/image-4k.js?v=2';
+import { canVaryPicture, isMidjourneyActionTask, midjourneyActionCredits, midjourneyActionLabel } from './features/generation/midjourney-actions.js?v=1';
 import { createCreditPresentation } from './features/credits/presentation.js?v=12';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
 import { createCreditRedemptionController } from './features/credits/redemption.js?v=1';
@@ -279,6 +280,30 @@ async function upscaleImageTo4k(sourceId) {
     if (!isInsufficientCreditsError(error)) toast(error.message);
     if (error.code === 'UPSCALE_NOT_SUPPORTED') void loadTasks({ background:true });
   } finally { image4kPending.delete(sourceId); }
+}
+const midjourneyActionPending = new Set();
+const midjourneyActionText = (label, task, kind) => {
+  const credits = midjourneyActionCredits(state.config?.modelPrices, task, kind);
+  return credits === null ? label : `${label} · ${creditText(credits)} 积分`;
+};
+// Makes four new pictures from one; every click makes another group.
+async function runMidjourneyAction(sourceId, kind, direction = '') {
+  if (!sourceId || midjourneyActionPending.has(sourceId)) return;
+  midjourneyActionPending.add(sourceId);
+  try {
+    const result = await api('/api/generations/midjourney-action', { method:'POST', body:JSON.stringify({ sourceGenerationId:sourceId, kind, direction, requestId:crypto.randomUUID() }) });
+    const ids = new Set(result.tasks.map(task => task.id));
+    state.tasks = [...result.tasks, ...state.tasks.filter(item => !ids.has(item.id))];
+    mergeTasksIntoLoadedHistory(result.tasks);
+    if (result.balance !== undefined) setCreditBalance(result.balance);
+    renderTasks();
+    if (state.detailTaskId) closeGenerationDetail();
+    toast(`已开始生成${midjourneyActionLabel({ kind, direction })}，完成后会得到 4 张新图片`);
+    scheduleTaskPoll(0);
+  } catch (error) {
+    if (!isInsufficientCreditsError(error)) toast(error.message);
+    if (error.code === 'ACTION_NOT_SUPPORTED') void loadTasks({ background:true });
+  } finally { midjourneyActionPending.delete(sourceId); }
 }
 function assetImageMarkup(file, alt = '', attributes = ' loading="lazy" decoding="async"') {
   const preview = imageThumbnailUrl(assetPreviewUrl(file));
@@ -3013,7 +3038,7 @@ function taskCard(task) {
     : '';
   const image4kLabel = canUpscaleTo4k(task) ? (image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText()) : '';
   const image4kAction = image4kLabel ? `<button class="task-action" type="button" data-action="image-4k" data-task-id="${task.id}" data-tooltip="${image4kLabel}" aria-label="${image4kLabel}">${image4kIcon}</button>` : '';
-  const regenerateAction = isVideoUpscaleTask(task) || isImage4kTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
+  const regenerateAction = isVideoUpscaleTask(task) || isImage4kTask(task) || isMidjourneyActionTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
   const completedActions = localReady
     ? `<div class="card-workflow-actions" aria-label="作品操作">
         ${player ? `<button class="task-action music-remix" type="button" data-action="cover" data-task-id="${task.id}">翻唱</button>
@@ -3388,6 +3413,7 @@ function generationParameterRows(task) {
       const styleText = [options.styleReferenceCount ? `${options.styleReferenceCount} 张图片` : '', options.styleCodes ? `编号 ${options.styleCodes}` : ''].filter(Boolean).join('、');
       if (styleText) rows.push(detailRow('风格参考', `${styleText} · 强度 ${options.styleWeight ?? 100}`));
       if (task.styleReferenceSkipped) rows.push(detailRow('风格效果', '本次未能应用风格参考，可重新生成'));
+      if (isMidjourneyActionTask(task)) rows.push(detailRow('制作方式', midjourneyActionLabel(task.midjourneyAction)));
       if (options.profileCodes) rows.push(detailRow('个人风格', options.profileCodes));
       if (options.exp) rows.push(detailRow('实验美感', options.exp));
       if (options.draft) rows.push(detailRow('草稿模式', '已开启'));
@@ -3523,9 +3549,9 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
     if (!source) return toast('原视频已不在作品列表中');
     task = source;
   }
-  // A 4K copy keeps the settings of the picture it was made from.
-  if (isImage4kTask(task) && carryPrompt) {
-    const source = taskById(task.image4k?.sourceGenerationId);
+  // A 4K copy or a variation keeps the settings of the picture it was made from.
+  while ((isImage4kTask(task) || isMidjourneyActionTask(task)) && carryPrompt) {
+    const source = taskById((task.image4k || task.midjourneyAction)?.sourceGenerationId);
     if (!source) return toast('原图已不在作品列表中');
     task = source;
   }
@@ -3696,6 +3722,7 @@ function handleTaskAction(action, id, button = null) {
   if (action === 'upscale') { void videoUpscale.open(task); return; }
   if (action === 'image-4k') { void upscaleImageTo4k(task.id); return; }
   if (isImage4kTask(task) && (action === 'retry' || action === 'continue')) { void upscaleImageTo4k(task.image4k?.sourceGenerationId); return; }
+  if (isMidjourneyActionTask(task) && (action === 'retry' || action === 'continue')) { const { sourceGenerationId, kind, direction } = task.midjourneyAction; void runMidjourneyAction(sourceGenerationId, kind, direction); return; }
   if (isVideoUpscaleTask(task) && (action === 'retry' || action === 'continue')) {
     const source = taskById(task.upscale?.sourceGenerationId);
     if (!source) return toast('原视频已不在作品列表中，无法重新放大');
@@ -3741,6 +3768,9 @@ function openGenerationDetail(id) {
   $('#useGenerationReference').classList.toggle('hidden', !localReady || task.type !== 'image');
   const image4kButton = $('#upscaleGeneration4k'); image4kButton.classList.toggle('hidden', !localReady || !canUpscaleTo4k(task));
   image4kButton.textContent = image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText();
+  const midjourneyActions = $('#midjourneyActions'); midjourneyActions.classList.toggle('hidden', !localReady || !canVaryPicture(task));
+  $('#varyGeneration').textContent = midjourneyActionText('变体', task, 'vary');
+  $('#panGenerationLabel').textContent = midjourneyActionText('平移', task, 'pan');
   const deriveButton = $('#deriveGeneration'); const deriveSame = task.type !== 'image'; deriveButton.classList.toggle('hidden', !localReady); deriveButton.classList.toggle('gradient-button', deriveSame); deriveButton.classList.toggle('secondary-button', !deriveSame); deriveButton.innerHTML = deriveSame ? '<svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>生成同款' : '生成视频'; deriveButton.parentElement.classList.toggle('single-action', deriveSame);
   const deleteButton = $('#deleteGeneration'); const active = localSyncing || ['queued','running'].includes(task.status); deleteButton.disabled = active; deleteButton.title = active ? '作品生成中，完成后才能删除' : '';
   $('#generationDetailDialog').showModal();
@@ -3770,6 +3800,8 @@ deleteGenerationButton.type = 'button';
 deleteGenerationButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>删除作品';
 $('#downloadGeneration').before(deleteGenerationButton);
 $('#upscaleGeneration4k').onclick = () => void upscaleImageTo4k(state.detailTaskId);
+$('#varyGeneration').onclick = () => void runMidjourneyAction(state.detailTaskId, 'vary');
+$$('#midjourneyActions [data-pan]').forEach(button => { button.onclick = () => void runMidjourneyAction(state.detailTaskId, 'pan', button.dataset.pan); });
 $('#useGenerationReference').onclick = () => continueFromTask(taskById(state.detailTaskId), 'image', true, { forceOutput:true, carryPrompt:false });
 $('#deriveGeneration').onclick = () => { const task = taskById(state.detailTaskId); if (task?.musicMode) return regenerateFromTask(task); continueFromTask(task, 'video', true, { forceOutput:task?.type === 'image', carryPrompt:task?.type === 'video' }); };
 $('#deleteGeneration').onclick = async () => { if ($('#deleteGeneration').disabled) return; const task = taskById(state.detailTaskId); if (!task) return; await deleteGenerationTask(task, $('#deleteGeneration')); };

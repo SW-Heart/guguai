@@ -63,6 +63,8 @@ import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
 import { createImage4kService, image4kJob, supports4k } from './services/image-4k.mjs';
+import { createMidjourneyActionService, supportsActions } from './services/midjourney-actions.mjs';
+import { midjourneyActionLabel } from './public/features/generation/midjourney-actions.js';
 import { IMAGE_4K_CREDITS, IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from './public/features/generation/image-4k.js';
 import { createMediaRetentionService } from './services/media-retention.mjs';
 import { createOaiProvider } from './providers/oai.mjs';
@@ -538,6 +540,13 @@ function image4kFailure(task) {
     : /超时|time(?:d )?\s?out/i.test(raw) ? { code:'TIMEOUT', message:'4K 超分超时', suggestion:'请稍后重试。', action:'retry' }
     : { code:'UPSCALE_FAILED', message:'4K 超分失败', suggestion:'请稍后重试；若持续失败，请联系支持。', action:'retry' };
 }
+function midjourneyActionFailure(task) {
+  if (task.creditStatus === 'refund_failed') return { code:'REFUND_PENDING', ...generationFailureCatalog.REFUND_PENDING };
+  const raw = String(task.error || ''), label = midjourneyActionLabel(task.midjourneyAction);
+  return /已无法继续修改/.test(raw) ? { code:'ACTION_SOURCE_EXPIRED', message:'这张图片已无法继续修改', suggestion:'请用同样的描述重新生成一组，再选择满意的图片。', action:'none' }
+    : /超时|time(?:d )?\s?out/i.test(raw) ? { code:'TIMEOUT', message:`${label}超时`, suggestion:'请稍后重试。', action:'retry' }
+    : { code:'ACTION_FAILED', message:`${label}失败`, suggestion:'请稍后重试；若持续失败，请联系支持。', action:'retry' };
+}
 function generationFailure(task) {
   if(task.type==='lyrics'&&task.creditStatus!=='refund_failed')return {code:'LYRICS_FAILED',message:'写词失败',suggestion:'请调整写词要求后重试。',action:'edit_input'};
   if(task.musicAction&&task.creditStatus!=='refund_failed')return {code:'MUSIC_FAILED',message:task.musicAction==='extend'?'音乐续写失败':'翻唱失败',
@@ -546,6 +555,7 @@ function generationFailure(task) {
   if(task.type==='audio'&&task.creditStatus!=='refund_failed')return {code:'SPEECH_FAILED',message:'语音生成失败',suggestion:'请检查文本或更换音色后重新生成。',action:'edit_input'};
   if (task.modelId === VIDEO_UPSCALE_MODEL_ID) return videoUpscaleFailure(task);
   if (isImage4kTask(task)) return image4kFailure(task);
+  if (task.midjourneyAction) return midjourneyActionFailure(task);
   const code = generationFailureCode(task);
   const base = { code, ...(generationFailureCatalog[code] || generationFailureCatalog.UNKNOWN) };
   const raw = String(task.error || '');
@@ -662,6 +672,8 @@ function publicGeneration(task) {
     ...value,
     ...upscale,
     ...(image4k.eligible(task) ? { canUpscale4k:true } : {}),
+    ...(midjourneyActions.eligible(task) ? { canVary:true } : {}),
+    ...(task.midjourneyAction ? { midjourneyAction:{ kind:task.midjourneyAction.kind, ...(task.midjourneyAction.direction ? { direction:task.midjourneyAction.direction } : {}), sourceGenerationId:task.midjourneyAction.sourceGenerationId } } : {}),
     ...(task.image4k ? { image4k:{ sourceGenerationId:task.image4k.sourceGenerationId } } : {}),
     progressStage,
     error: failure ? `${failure.message}。${failure.suggestion}` : '',
@@ -826,6 +838,12 @@ function publicPlatformPrices(pricing, videoCapabilities) {
 // only while its key is set and the switch in the admin console is on.
 function image4kAvailable() {
   const control = modelControl(IMAGE_4K_MODEL_ID);
+  return Boolean(control?.enabled && control.userVisible && routeCredential('tuzi-image'));
+}
+
+// Variations and panning follow the switch of the version that drew the picture.
+function midjourneyActionsAvailable(modelId) {
+  const control = modelControl(modelId);
   return Boolean(control?.enabled && control.userVisible && routeCredential('tuzi-image'));
 }
 
@@ -2222,7 +2240,8 @@ async function archiveGenerationWithRetry(userId, task) {
         if (!asset?.objectKey) throw new Error('Midjourney 切图未完成云端保存');
         outputTask.assetId = asset.id;
         if (current.styleReferenceSkipped !== undefined) outputTask.styleReferenceSkipped = current.styleReferenceSkipped;
-        // Later 4K upscales need the original job and the picture's place in it.
+        // Later variations and 4K upscales need the original job and the picture's place in it.
+        if (current.midjourneyJob) outputTask.midjourneySource = { ...current.midjourneyJob, index:Number(outputTask.midjourneyOutputIndex) || 0 };
         if (current.midjourney4kJob) outputTask.midjourney4kSource = { ...current.midjourney4kJob, index:Number(outputTask.midjourneyOutputIndex) || 0 };
         outputTask.archiveFailureCount = 0;
         outputTask.archivePending = false;
@@ -2272,7 +2291,7 @@ async function archiveGenerationWithRetry(userId, task) {
 async function completeGenerationResult(userId, task, result) {
   assertGenerationJobLease(task);
   trackModelRouteSuccess(task);
-  if (task.imageRouteId) imageRouteHealth.succeeded(task.imageRouteId);
+  if (task.imageRouteId && !task.midjourneyAction) imageRouteHealth.succeeded(task.imageRouteId);
   task.provider = result.provider || task.provider;
   task.providerTaskId = result.taskId || task.providerTaskId;
   task.sourceUrl = result.url;
@@ -2283,6 +2302,7 @@ async function completeGenerationResult(userId, task, result) {
   clearPollFailureState(task);
   if (isMidjourneyGridTask(task)) {
     task.midjourneyImageUrls = Array.isArray(result.urls) && result.urls.length === midjourneyOutputCount ? result.urls : [];
+    if (supportsActions(task, result)) task.midjourneyJob = image4kJob(task);
     if (supports4k(task, result)) task.midjourney4kJob = image4kJob(task);
     task.archivePending = true;
     task.localReadyAt = '';
@@ -2348,9 +2368,10 @@ function trackModelRouteSuccess(task) {
   try { recordModelRouteSuccess(task.routeId, { generationId:task.id }); }
   catch (healthError) { console.error('[model-routes] route success tracking failed', { routeId:task.routeId, generationId:task.id, message:healthError.message }); }
 }
-// Like video channels: one job counts at most once per channel.
+// Like video channels: one job counts at most once per channel. A failed
+// variation says nothing about drawing, so it never pauses the channel.
 function trackImageRouteFailure(task, error) {
-  if (task?.type !== 'image' || !task.imageRouteId || !imageRouteModel(task.modelId)?.failover) return;
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || !imageRouteModel(task.modelId)?.failover) return;
   if ((task.generationAttempts || []).some(attempt => attempt.imageRouteId === task.imageRouteId)) return;
   if (imageChannelFailure(error) === 'fault' && imageRouteHealth.failed(task.imageRouteId)) console.warn('[image-routes] route paused', { routeId:task.imageRouteId, generationId:task.id });
 }
@@ -2742,7 +2763,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     poll:({ pollOnce }) => {
       const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId };
       const provider = imageProviderFor(task), hooks = imagePersistenceHooks(userId, task), startedAt = videoPollStartedAt(task);
-      return isImage4kTask(task) ? provider.poll4k(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
+      return isImage4kTask(task) || task.midjourneyAction ? provider.pollFollowUp(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
     },
     missingUrlMessage:'图片任务完成，但没有返回结果地址',
     logScope:'image',
@@ -3345,6 +3366,24 @@ const image4k = createImage4kService({
   available:image4kAvailable,
   now,
 });
+const midjourneyActions = createMidjourneyActionService({
+  findGeneration,
+  saveGeneration,
+  enqueueGenerationJob: job => { enqueueGenerationJob(job); drainGenerationJobs(); },
+  chargeGenerationBatchMicro,
+  walletOf,
+  currentPricing,
+  pricingSnapshot,
+  creditsToMicro,
+  modelPrice,
+  discountedSnapshot,
+  discountEntryFields,
+  modelDiscountBp:userModelDiscountBp,
+  publicGeneration,
+  safeId,
+  available:midjourneyActionsAvailable,
+  now,
+});
 // enforce (default) shows the check dialog and asks for confirmation on red
 // marks; shadow only records matches; off skips the check entirely.
 const promptPrecheckMode = ['off', 'shadow', 'enforce'].includes(process.env.PROMPT_PRECHECK_MODE) ? process.env.PROMPT_PRECHECK_MODE : 'enforce';
@@ -3421,6 +3460,7 @@ const generationRoute = createGenerationRouteHandler({
   selectImageRoute,
   videoUpscale,
   image4k,
+  midjourneyActions,
   speech,
   bodyJson,
   sendJson,
@@ -3589,6 +3629,7 @@ const openAiRoute = createOpenAiCompatRoute({
   submitGeneration:generationRoute.submit,
   submitLyrics:createLyricsTask,
   submitImage4k:image4k.create,
+  submitMidjourneyAction:midjourneyActions.create,
   findGeneration,
   publicGeneration,
   findAsset,

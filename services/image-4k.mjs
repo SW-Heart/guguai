@@ -1,13 +1,16 @@
 import { parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { visibleGenerationPrompt } from '../lib/drama-style.mjs';
-import { IMAGE_4K_CREDITS, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from '../public/features/generation/image-4k.js';
+import { IMAGE_4K_CREDITS, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY } from '../public/features/generation/image-4k.js';
 
 const maxAttempts = 50;
 
 function httpError(statusCode, message, extra = {}) {
   return Object.assign(new Error(message), { statusCode, ...extra });
 }
+
+/** Draft pictures can only be looked at; the mode may also be typed into the description. */
+export const isMidjourneyDraft = task => Boolean(task?.midjourneyOptions?.draft || parseMidjourneyPrompt(task?.prompt).switches.has('draft'));
 
 /**
  * Whether the pictures of a finished job can be upscaled to 4K. Only the job
@@ -16,8 +19,7 @@ function httpError(statusCode, message, extra = {}) {
  * have them too but never reach 4K.
  */
 export function supports4k(task, result) {
-  return Boolean(result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k
-    && !task.midjourneyOptions?.draft && !parseMidjourneyPrompt(task.prompt).switches.has('draft'));
+  return Boolean(result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k && !isMidjourneyDraft(task));
 }
 
 /** What a later upscale needs to reach the job that drew the picture. */
@@ -118,9 +120,10 @@ export function createImage4kService({
     return { task:saved, existing:false, balance:charged.balance };
   }
 
-  /** The channel no longer has the original: stop offering the button. */
+  /** The channel no longer has the original: stop offering anything that needs it. */
   function markSourceGone(userId, task) {
-    const source = isImage4kTask(task) && findGeneration(userId, task.image4k?.sourceGenerationId);
+    const sourceId = (task.image4k || task.midjourneyAction)?.sourceGenerationId;
+    const source = sourceId && findGeneration(userId, sourceId);
     if (!source || source.midjourney4kGone) return;
     source.midjourney4kGone = true;
     saveGeneration(userId, source);
