@@ -483,7 +483,7 @@ export function createGenerationRouteHandler({
       if (charLength(prompt) > promptLimit) return sendJson(res, 400, { error:`当前模型的描述最多 ${promptLimit} 个字符，请精简后重试，或换用其他模型` }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
-    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', claim:!previewOnly }) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;

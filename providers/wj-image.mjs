@@ -1,3 +1,4 @@
+import { GPT_IMAGE_25_MODEL_ID, GPT_IMAGE_25_WJ_MODELS, gptImage25WjSize } from '../lib/gpt-image-25.mjs';
 import { GPT_IMAGE_26_MODEL_ID, gptImage26RequestSize, gptImage26UpstreamModel } from '../lib/gpt-image-26.mjs';
 import { isPreconnectFailure, transportErrorCodes, transportErrorDiagnostics } from './transport.mjs';
 
@@ -17,9 +18,11 @@ export function createWjImageProvider({
   const authorization = () => `Bearer ${String(apiKey || '').trim()}`;
 
   async function createImage(task, refs = []) {
-    const size = gptImage26RequestSize(task.size || '1:1', task.quality || '1k', refs.length > 0);
-    if (!size) throw Object.assign(new Error('GPT Image 2.6 不支持该画面比例或清晰度'), { provider:'wj', upstreamTerminal:true });
-    const upstreamModel = task.imageUpstreamModelId || gptImage26UpstreamModel(refs.length > 0);
+    const isGptImage25 = task.modelId === GPT_IMAGE_25_MODEL_ID;
+    const label = isGptImage25 ? 'GPT Image 2.5' : 'GPT Image 2.6';
+    const upstreamModel = task.imageUpstreamModelId || (isGptImage25 ? GPT_IMAGE_25_WJ_MODELS[0] : gptImage26UpstreamModel(refs.length > 0));
+    const size = isGptImage25 ? gptImage25WjSize(task.size, upstreamModel) : gptImage26RequestSize(task.size || '1:1', task.quality || '1k', refs.length > 0);
+    if (!size) throw Object.assign(new Error(`${label} 不支持该画面比例或清晰度`), { provider:'wj', upstreamTerminal:true });
     const payload = {
       model:upstreamModel, prompt:task.prompt, size, n:1, response_format:'url',
       ...(refs.length ? { images:refs.slice(0, 16).map(url => ({ image_url:url })) } : {}),
@@ -58,7 +61,7 @@ export function createWjImageProvider({
           const status = Number(error.upstreamStatus);
           const rejected = status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status);
           (rejected ? console.warn : console.error)(`[image] WJ submission ${rejected ? 'rejected' : 'transport failure'}`, {
-            generationId:task.id, model:GPT_IMAGE_26_MODEL_ID, upstreamModel, attempt, phase, safeToRetry, ...diagnostics,
+            generationId:task.id, model:isGptImage25 ? GPT_IMAGE_25_MODEL_ID : GPT_IMAGE_26_MODEL_ID, upstreamModel, attempt, phase, safeToRetry, ...diagnostics,
             detail:upstreamRequestErrorDetail(error),
           });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
@@ -75,7 +78,7 @@ export function createWjImageProvider({
         }
       }
       const url = created?.data?.[0]?.url;
-      if (!url) throw Object.assign(new Error('GPT Image 2.6 没有返回图片地址'), { provider:'wj', submissionUncertain:true });
+      if (!url) throw Object.assign(new Error(`${label} 没有返回图片地址`), { provider:'wj', submissionUncertain:true });
       return { provider:'wj', taskId:'', url };
     })());
   }

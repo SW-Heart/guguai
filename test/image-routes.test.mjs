@@ -30,14 +30,14 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on YK first', () => {
-  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'tuzi', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'yk', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
-    assert.equal(route.upstreamModelId, '');
+    assert.equal(route.upstreamModelId, modelId === 'gpt-image-2.5' ? 'gpt-image-2.5-flare新' : '');
     const fields = imageRouteTaskFields(route);
     assert.equal(fields.provider, provider);
-    assert.equal(fields.imageUpstreamModelId, undefined);
+    assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
   }
   assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
   const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.defaultUpstreamModelId]);
@@ -47,7 +47,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 11);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 15);
 });
 
 test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
@@ -184,7 +184,7 @@ test('a deleted default route is not re-created at startup', () => {
 test('an unseeded database serves images through the built-in defaults', () => {
   resetForTests();
   openDatabase({ file: ':memory:' });
-  assert.equal(selectImageRoute('gpt-image-2.5').provider, 'tuzi');
+  assert.equal(selectImageRoute('gpt-image-2.5').provider, 'wj');
   assert.equal(isImageModelAvailable('gpt-image-2.6', { WJ_IMAGE_KEY: 'x' }), true);
   assert.equal(isImageModelAvailable('gpt-image-2.6', { YK_API_KEY: 'x' }), true);
   assert.equal(isImageModelAvailable('gpt-image-2.6', { TUZI_DEFAULT_API_KEY: 'x' }), false);

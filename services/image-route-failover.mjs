@@ -1,4 +1,5 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { GPT_IMAGE_25_MODEL_ID } from '../lib/gpt-image-25.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
 // A job tries its first channel this many times, then each backup once. A
@@ -29,6 +30,16 @@ export function imageChannelFailure(error) {
 // rules, so a job that only left it for being busy or broken returns to it.
 function refusedByTtapiWords(task, error) {
   return task.provider === 'ttapi' && /banned prompt words/i.test(String(error?.message || ''));
+}
+
+// GPT Image 2.5 goes through several WJ models, each tried once. They now and
+// then refuse a request another one (or the same one later) draws, blaming the
+// prompt, references and size without saying which.
+const triesEachRouteOnce = task => task.modelId === GPT_IMAGE_25_MODEL_ID;
+const VAGUE_REFUSAL_CODES = new Set(['REQUEST_REJECTED', 'INVALID_REFERENCE', 'INVALID_REQUEST', 'UPSTREAM_REJECTED']);
+function vaguelyRefused(task, error) {
+  return triesEachRouteOnce(task) && !error?.submissionUncertain && !isPromptContentRejection(error)
+    && VAGUE_REFUSAL_CODES.has(generationFailureCode({ error:String(error?.message || '') }));
 }
 
 function switchesNow(error) {
@@ -68,14 +79,14 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
  */
 export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true }) {
   if (task?.type !== 'image' || !task.imageRouteId) return null;
-  const failure = imageChannelFailure(error);
+  const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
   const wordsRefused = !failure && refusedByTtapiWords(task, error);
   if (!failure && !wordsRefused) return null;
   const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
   const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
-  const allowed = earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
+  const allowed = triesEachRouteOnce(task) || earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
   if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
-  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', excludeRouteIds:tried, failoverOnly:true });
+  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', excludeRouteIds:tried, failoverOnly:true });
   return wordsRefused && next?.provider !== 'tuzi' ? null : next;
 }
