@@ -437,7 +437,7 @@ export function createMediaController({
     const localBridge = bridge();
     if (!localBridge || !file || file.localOnly || ['saved', 'missing'].includes((fileById(file.id) || file).localStatus)) return;
     if (!requestIsCurrent(requestAccount, requestEpoch)) return null;
-    const result = await localBridge.media.downloadRemote(desktopMediaPayload(file));
+    const result = await downloadDesktopAsset(localBridge, file);
     if (!requestIsCurrent(requestAccount, requestEpoch)) return null;
     if (result?.localMissing) {
       mergeLocalAssets([desktopLocalClientAsset(result)].filter(Boolean));
@@ -451,6 +451,29 @@ export function createMediaController({
     if (!requestIsCurrent(requestAccount, requestEpoch)) return null;
     queueDesktopAcknowledgement(fileById(file.id) || file, result, { requestAccount, requestEpoch });
     return result;
+  }
+
+  // The cloud copy was removed when its storage period ended, so there is
+  // nothing left to download and trying again cannot help.
+  function cloudCopyGoneError(file) {
+    if (!file?.remoteExpiredAt || !['local_only', 'expired'].includes(file.remoteStatus)) return null;
+    const message = file.remoteStatus === 'expired'
+      ? '文件已过保存期限，无法下载'
+      : '云端文件已过保存期限，请在保存过它的电脑上查看';
+    return Object.assign(new Error(message), { unavailable:true, userMessage:message });
+  }
+
+  async function downloadDesktopAsset(localBridge, file) {
+    const gone = cloudCopyGoneError(fileById(file.id) || file);
+    if (gone) throw gone;
+    try { return await localBridge.media.downloadRemote(desktopMediaPayload(file)); }
+    catch (error) {
+      // The record held here may be older than the cleanup. A 410 can also come
+      // from the original source, so only the current record decides.
+      if (!/（410）/.test(String(error?.message || ''))) throw error;
+      const latest = await api(`/api/files/${encodeURIComponent(file.cloudAssetId || file.id)}`).catch(() => null);
+      throw cloudCopyGoneError(latest) || error;
+    }
   }
 
   async function runDesktopHydrationQueue() {

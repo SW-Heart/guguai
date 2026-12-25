@@ -14,7 +14,7 @@ test('speech language popover style fix reaches the versioned stylesheet entry',
 
 test('canvas generation menu fix reaches both versioned workspace entries', async () => {
   const entries = [
-    ['index.html', ['/app.js?v=713', '/styles.css?v=468']],
+    ['index.html', ['/app.js?v=714', '/styles.css?v=468']],
     ['app.js', ['./drama-studio.js?v=364', './features/agent/workspace.js?v=231']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=253']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=253']],
@@ -34,7 +34,7 @@ test('canvas generation menu fix reaches both versioned workspace entries', asyn
 
 test('bounded image drops reach both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=713'],
+    ['index.html', '/app.js?v=714'],
     ['index.html', '/styles.css?v=468'],
     ['app.js', './drama-studio.js?v=364'],
     ['app.js', './features/agent/workspace.js?v=231'],
@@ -53,7 +53,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
     ['features/drama/storyboard-drafts.js', './canvas-links.js?v=7'],
     ['features/agent/workspace.js', '../drama/director-actions.js?v=33'],
     ['features/drama/canvas-generation-references.js', './canvas-generation.js?v=51'],
-    ['app.js', './features/media/controller.js?v=15'],
+    ['app.js', './features/media/controller.js?v=16'],
     ['features/drama/director-workspace.js', './director-mentions.js?v=5'],
     ['features/drama/director-workspace.js', './canvas-media-library.js?v=3'],
     ['features/drama/director-workspace.js', './director-actions.js?v=33'],
@@ -74,7 +74,7 @@ test('bounded image drops reach both workspace entries through fresh cache versi
 
 test('connection endpoint handle fix reaches both workspace entries through fresh cache versions', async () => {
   const entries = [
-    ['index.html', '/app.js?v=713'],
+    ['index.html', '/app.js?v=714'],
     ['app.js', './drama-studio.js?v=364'],
     ['app.js', './features/agent/workspace.js?v=231'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=253'],
@@ -89,7 +89,7 @@ test('connection endpoint handle fix reaches both workspace entries through fres
 
 test('music controls, credit labels and pricing pages all reference their current modules', async () => {
   const entries = [
-    ['index.html', '/app.js?v=713', '/styles.css?v=468'],
+    ['index.html', '/app.js?v=714', '/styles.css?v=468'],
     ['app.js', './features/credits/presentation.js?v=12', './features/agent/workspace.js?v=231', './drama-studio.js?v=364', './features/assistant/workspace.js?v=23'],
     ['features/agent/workspace.js', './welcome.js?v=2', '../drama/director-workspace.js?v=253', '../drama/director-actions.js?v=33'],
     ['features/assistant/presentation.js', '../agent/welcome.js?v=2'],
@@ -111,7 +111,7 @@ test('music controls, credit labels and pricing pages all reference their curren
 
 test('music reference controls, pricing and canvas links use the same current modules', async () => {
   const entries = {
-    'index.html':['/styles.css?v=468','/app.js?v=713'],
+    'index.html':['/styles.css?v=468','/app.js?v=714'],
     'app.js':['./features/music/reference.js?v=4','./features/music/catalog.js?v=7','./features/agent/workspace.js?v=231','./drama-studio.js?v=364'],
     'features/music/reference.js':['./catalog.js?v=7'],
     'features/agent/workspace.js':['./model-preference-picker.js?v=51','../drama/director-workspace.js?v=253','../drama/director-actions.js?v=33'],
@@ -132,7 +132,7 @@ test('music reference controls, pricing and canvas links use the same current mo
 
 test('AI lyrics reaches quick creation and both director canvas entries', async () => {
   const entries = {
-    'index.html':['/app.js?v=713','/styles.css?v=468'],
+    'index.html':['/app.js?v=714','/styles.css?v=468'],
     'app.js':['./features/music/lyrics.js?v=2','./features/credits/presentation.js?v=12','./drama-studio.js?v=364','./features/agent/workspace.js?v=231'],
     'drama-studio.js':['./features/drama/director-workspace.js?v=253'],
     'features/agent/workspace.js':['../drama/director-workspace.js?v=253'],
@@ -149,7 +149,7 @@ test('canvas audio players read metadata so their length shows before playback',
   assert.equal(source.match(/if\(media\.tagName!=='IMG'\)media\.preload='metadata';/g)?.length, 2);
   assert.doesNotMatch(source, /if\(media\.tagName==='VIDEO'\)media\.preload='metadata'/);
   for (const [file, url] of [
-    ['index.html', '/app.js?v=713'],
+    ['index.html', '/app.js?v=714'],
     ['app.js', './drama-studio.js?v=364'],
     ['app.js', './features/agent/workspace.js?v=231'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=253'],

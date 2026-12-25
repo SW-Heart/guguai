@@ -459,7 +459,7 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=713'],
+    ['index.html', '/app.js?v=714'],
     ['app.js', './drama-studio.js?v=364'],
     ['app.js', './features/agent/workspace.js?v=231'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=253'],
@@ -851,7 +851,7 @@ test('the music picker starts a continuation where the sound ends and warns insi
   assert.match(source,/if\(!extend \|\| \(draft\.continueAt!=null && placedFor\.get\(draft\)!==file\.id\)\) return;/);
   const css=readFileSync(new URL('../public/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.music-ref p\.is-warning\{color:var\(--warning\)\}/);
-  for(const [file,url] of [['index.html','/app.js?v=713'],['index.html','/styles.css?v=468'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=253'],['features/agent/workspace.js','../drama/director-workspace.js?v=253'],['app.js','./drama-studio.js?v=364'],['app.js','./features/agent/workspace.js?v=231']]){
+  for(const [file,url] of [['index.html','/app.js?v=714'],['index.html','/styles.css?v=468'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=253'],['features/agent/workspace.js','../drama/director-workspace.js?v=253'],['app.js','./drama-studio.js?v=364'],['app.js','./features/agent/workspace.js?v=231']]){
     assert.ok(readFileSync(new URL('../public/'+file,import.meta.url),'utf8').includes(url),file+': missing '+url);
   }
 });

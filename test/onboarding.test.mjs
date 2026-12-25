@@ -123,7 +123,7 @@ test('introduced entries, menu item and versioned files exist, and the guide nev
   const menu = html.slice(html.indexOf('id="accountMenu"'), html.indexOf('id="logoutButton"'));
   assert.ok(menu.includes('id="onboardingButton"') && menu.includes('id="feedbackButton"'));
   assert.ok(html.includes('/styles/onboarding.css?v=1'));
-  assert.ok(html.includes('/app.js?v=713'));
+  assert.ok(html.includes('/app.js?v=714'));
   assert.ok(app.includes('./features/onboarding/controller.js?v=1'));
   assert.doesNotMatch(source, /navigate|\.click\(\)/);
   assert.doesNotMatch(onboardingWelcomeMarkup() + JSON.stringify(ONBOARDING_STEPS), /提示词|Prompt|[→↗]/);

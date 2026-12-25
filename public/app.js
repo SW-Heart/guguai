@@ -31,7 +31,7 @@ import { createAccountScope } from './state/account-scope.js?v=2';
 import { createNotificationController } from './features/notifications/controller.js?v=12';
 import { emptyHistory, resetAccountState } from './state/account-state.js?v=3';
 import { createAccountLifecycle } from './state/account-lifecycle.js?v=1';
-import { createMediaController } from './features/media/controller.js?v=15';
+import { createMediaController } from './features/media/controller.js?v=16';
 import { createVideoPreviews } from './features/media/video-previews.js?v=6';
 import { createJustifiedFileLayout } from './features/media/justified-layout.js?v=4';
 import { mediaRatio, rememberMediaRatio } from './features/media/media-ratio.js?v=1';
@@ -4336,7 +4336,14 @@ async function registerCanvasFile(file) {
   mediaController.mergeStateFiles([file]);
   notifyUploadSurfaceChanged();
   if(window.guguDesktop&&!file.localOnly&&file.localStatus!=='saved'){
-    await mediaController.hydrateDesktopAsset(file);
+    try{await mediaController.hydrateDesktopAsset(file);}
+    catch(error){
+      // One expired file must not stop the rest of the canvas from being saved,
+      // or be tried again after every canvas change.
+      if(!error.unavailable)throw error;
+      if(accountScope.isCurrent(requestAccount))toast(error.userMessage||error.message);
+      return accountScope.isCurrent(requestAccount)?fileById(file.id)||file:null;
+    }
     if(!accountScope.isCurrent(requestAccount))return null;
   }
   if(!accountScope.isCurrent(requestAccount))return null;

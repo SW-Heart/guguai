@@ -269,6 +269,33 @@ test('repeated download failure requests backup once and eventually stops', asyn
   assert.equal(harness.apiCalls.filter(url => url.endsWith('/archive')).length, 1);
 });
 
+test('a file whose cloud copy has expired says where to find it and is not retried', async () => {
+  const latest = { id:'gone', kind:'video', remoteStatus:'local_only', remoteExpiredAt:'2026-12-25T00:00:00.000Z' };
+  const harness = createHarness({ apiHandler:async () => latest });
+  const file = { id:'gone', kind:'video', deliveryStatus:'awaiting_local', remoteStatus:'pending' };
+  harness.state.files.push(file);
+  let downloads = 0;
+  harness.bridge.media.downloadRemote = async () => { downloads += 1; throw new Error("Error invoking remote method 'media:download-remote': Error: 媒体下载失败（410）"); };
+  harness.controller.queueDesktopHydration([file]);
+  await new Promise(setImmediate);
+  assert.equal(harness.timers.length, 0);
+  assert.deepEqual([harness.controller.downloadState('gone').status, harness.controller.downloadState('gone').error], ['failed', '云端文件已过保存期限，请在保存过它的电脑上查看']);
+  await assert.rejects(harness.controller.hydrateDesktopAsset({ ...latest, id:'known' }), /保存过它的电脑/);
+  await assert.rejects(harness.controller.hydrateDesktopAsset({ ...latest, id:'never-saved', remoteStatus:'expired' }), /无法下载/);
+  assert.equal(downloads, 1);
+});
+
+test('a 410 from the original source keeps retrying while the cloud copy is not expired', async () => {
+  const harness = createHarness({ apiHandler:async () => ({ id:'source', remoteStatus:'pending' }) });
+  const file = { id:'source', kind:'video', deliveryStatus:'awaiting_local', remoteStatus:'pending' };
+  harness.state.files.push(file);
+  harness.bridge.media.downloadRemote = async () => { throw new Error('媒体下载失败（410）'); };
+  harness.controller.queueDesktopHydration([file]);
+  await new Promise(setImmediate);
+  assert.equal(harness.timers.length, 1);
+  assert.equal(harness.controller.downloadState('source').status, 'retrying');
+});
+
 test('startup consumes both change pages and pending delivery pages', async () => {
   const harness = createHarness({ syncPages:[
     { changes:[], deliveries:[], nextCursor:'change-1', hasMore:true, nextDeliveryCursor:'delivery-1', deliveriesHasMore:true },
