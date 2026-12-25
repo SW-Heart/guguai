@@ -286,12 +286,13 @@ test('music reuses the work grid and card actions, with safe, playable audio', (
     taskLocalSyncing:()=>false,taskDisplayStatus:task=>task.status,cloudCopyGone:()=>false,
     videoUpscale:{canUpscale:()=>false,preparationProgress:()=>null},isVideoUpscaleTask:()=>false,
     localFileAction:()=>'<button class="show-in-folder"></button>',generationModelName:()=> 'Suno v6.1',
-    ...image4k,...midjourneyActions,image4kText:()=>'4K 超分 · 2 积分',state:{tasks:[]},assetImageMarkup:()=>'<img>',cardMediaAttributes:()=>'',
+    ...image4k,...midjourneyActions,MASKED_EDIT_LABEL:'局部重画',maskedEditModels:()=>[{id:'midjourney'}],image4kText:()=>'4K 超分 · 2 积分',state:{tasks:[]},assetImageMarkup:()=>'<img>',cardMediaAttributes:()=>'',
     modelIcon:()=>'<span class="model-logo"></span>',esc:value=>String(value).replaceAll('<','&lt;'),
   });
   vm.runInContext(app.slice(app.indexOf('function trackTime('),app.indexOf('function elementFromHtml(')),context);
   const picture={id:'p',type:'image',status:'completed',modelId:'midjourney',assetId:'asset'};
   assert.match(context.taskCard({...picture,canUpscale4k:true}),/data-action="image-4k"[^>]*aria-label="4K 超分 · 2 积分"[^>]*><span class="icon-4k"/);
+  assert.match(context.taskCard({...picture,modelId:'seedream-5.5'}),/data-action="masked-edit"[^>]*aria-label="局部重画"/,'pictures of any model can be redrawn in part');
   assert.doesNotMatch(context.taskCard(picture),/image-4k|card-4k-badge/,'only pictures the server allows get the button');
   const large=context.taskCard({...picture,modelId:'midjourney-4k'});
   assert.match(large,/card-4k-badge/);
@@ -458,7 +459,7 @@ test('playing a second recording pauses the previous one and seeking updates the
 test('speech composer import change reaches users through refreshed cache keys', async () => {
   const { readFile } = await import('node:fs/promises');
   const entries = [
-    ['index.html', '/app.js?v=709'],
+    ['index.html', '/app.js?v=710'],
     ['app.js', './drama-studio.js?v=363'],
     ['app.js', './features/agent/workspace.js?v=230'],
     ['drama-studio.js', './features/drama/director-workspace.js?v=252'],
@@ -850,7 +851,7 @@ test('the music picker starts a continuation where the sound ends and warns insi
   assert.match(source,/if\(!extend \|\| \(draft\.continueAt!=null && placedFor\.get\(draft\)!==file\.id\)\) return;/);
   const css=readFileSync(new URL('../public/styles.css',import.meta.url),'utf8');
   assert.match(css,/\.music-ref p\.is-warning\{color:var\(--warning\)\}/);
-  for(const [file,url] of [['index.html','/app.js?v=709'],['index.html','/styles.css?v=466'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=252'],['features/agent/workspace.js','../drama/director-workspace.js?v=252'],['app.js','./drama-studio.js?v=363'],['app.js','./features/agent/workspace.js?v=230']]){
+  for(const [file,url] of [['index.html','/app.js?v=710'],['index.html','/styles.css?v=467'],['app.js','./features/music/reference.js?v=4'],['features/drama/director-workspace.js','../music/reference.js?v=4'],['drama-studio.js','./features/drama/director-workspace.js?v=252'],['features/agent/workspace.js','../drama/director-workspace.js?v=252'],['app.js','./drama-studio.js?v=363'],['app.js','./features/agent/workspace.js?v=230']]){
     assert.ok(readFileSync(new URL('../public/'+file,import.meta.url),'utf8').includes(url),file+': missing '+url);
   }
 });

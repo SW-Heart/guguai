@@ -1,3 +1,4 @@
+import { MASKED_EDIT_BODY_LIMIT } from '../../services/masked-edit.mjs';
 import { MIDJOURNEY_EDIT_IMAGE_LIMIT, midjourneyEditModelId, midjourneyModel, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
 import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
 import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
@@ -84,6 +85,8 @@ export function createGenerationRouteHandler({
   runtimeMetrics,
   activeGenerations,
   promptPrecheck,
+  // Makes the redraw-an-area service from this route's own submission.
+  createMaskedEdit = null,
 }) {
   function providerReady(provider, type, videoRequest) {
     if (provider === 'duomi') return providerAvailability.duomi;
@@ -284,6 +287,13 @@ export function createGenerationRouteHandler({
         return sendJson(res, 502, { error:'暂时无法处理这张图片，请稍后重试' }), true;
       }
     }
+    if (url.pathname === '/api/generations/masked-edit' && req.method === 'POST' && maskedEdit) {
+      const user = await requireUser(req, res); if (!user) return true;
+      const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
+      const input = await bodyJson(req, MASKED_EDIT_BODY_LIMIT);
+      const result = await maskedEdit({ user, scope, input });
+      return sendJson(res, result.status, result.data), true;
+    }
     const upscaleAction = { '/api/generations/upscale/quote':'quote', '/api/generations/upscale':'create', '/api/generations/upscale/complete':'complete' }[url.pathname];
     if (upscaleAction && req.method === 'POST') {
       const user = await requireUser(req, res); if (!user) return true;
@@ -323,7 +333,7 @@ export function createGenerationRouteHandler({
 
   // precheck is set only by the HTTP submit route; Agent and API callers reach
   // submitGeneration directly and are never checked here.
-  async function submitGeneration({ user, scope, input, headerRequestId = '', previewOnly = false, maxCostMicro = Infinity, taskExtras = {}, precheck = false }) {
+  async function submitGeneration({ user, scope, input, headerRequestId = '', previewOnly = false, maxCostMicro = Infinity, taskExtras = {}, precheck = false, referenceScope = scope }) {
     const res = {};
     const sendJson = (_res, status, data) => { res.result = { status, data }; };
     input = structuredClone(input);
@@ -482,13 +492,13 @@ export function createGenerationRouteHandler({
     let aspectRatio = null; let duration = null; let videoRequest = null;
     if (type === 'video') { videoRequest = validateVideoRequest(input, requestedReferenceCount); aspectRatio = videoRequest.aspectRatio; duration = videoRequest.duration; }
     const referenceLimits = styleReferenceCount ? { image:7 + styleReferenceCount, video:0, audio:0, total:7 + styleReferenceCount } : videoRequest?.referenceLimits;
-    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, referenceLimits, { scope });
-    const referenceCounts = referenceAssetCounts(user.id, referenceAssetIds, scope);
+    const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, referenceLimits, { scope:referenceScope });
+    const referenceCounts = referenceAssetCounts(user.id, referenceAssetIds, referenceScope);
     assertReferenceCountsWithinLimits(referenceCounts, referenceLimits);
     const referenceVideoBilled = type === 'video' && billsReferenceVideoSeconds(videoRequest.modelId) && referenceCounts.video > 0;
     const referenceVideoSeconds = referenceVideoBilled ? await billedReferenceVideoSeconds(user.id, videoRequest.modelId, referenceAssetIds, scope) : 0;
     // Stored files need the reference bucket; public links do not.
-    const stagedImages = stagedReferenceImageCount(user.id, referenceAssetIds, scope);
+    const stagedImages = stagedReferenceImageCount(user.id, referenceAssetIds, referenceScope);
     if (stagedImages && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
     const modelId = type === 'image' ? requestedImageModelId : videoRequest.modelId;
     const pricedModelId = type === 'image' ? drawnModelId : modelId;
@@ -618,6 +628,8 @@ export function createGenerationRouteHandler({
     await execute();
     return res.result;
   }
+
+  const maskedEdit = createMaskedEdit?.({ submitGeneration });
 
   async function handleGenerationSubmit(req, res) {
     const user = await requireUser(req, res); if (!user) return true;

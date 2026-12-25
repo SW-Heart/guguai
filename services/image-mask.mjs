@@ -1,22 +1,15 @@
 import { createCanvas, loadImage } from '@napi-rs/canvas';
-import { MASKED_EDIT_RATIOS } from '../lib/midjourney-models.mjs';
+import { MASKED_EDIT_RATIOS, maskedEditRatio } from '../public/features/generation/masked-edit.js';
 
 // Results are at most 1456 pixels long, so sending a larger picture gains nothing.
 const MAX_EDGE = 1536;
 // Decoding holds every pixel in memory. The largest picture made here is about 19 million.
 const MAX_PIXELS = 20_000_000;
-// Midjourney's own pictures miss their nominal ratio by up to 1.5%.
-const RATIO_TOLERANCE = 0.025;
 // Masks saved as JPEG or resized have soft edges.
 const HALF = 128;
 
 const refuse = (message, param) => { throw Object.assign(new Error(message), { statusCode:400, apiParam:param }); };
 const differs = (a, b) => Math.abs(a / b - 1);
-
-function maskedEditRatio(width, height) {
-  const ratio = width / height;
-  return MASKED_EDIT_RATIOS.find(item => { const [w, h] = item.split(':').map(Number); return differs(ratio, w / h) <= RATIO_TOLERANCE; }) || '';
-}
 
 /** Width and height from the file header, so an oversized picture is refused before it is decoded. */
 function headerSize(buffer) {

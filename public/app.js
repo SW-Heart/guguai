@@ -18,6 +18,8 @@ import { createTaskPoller } from './features/generation/polling.js?v=5';
 import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
 import { IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, image4kIcon, image4kResultOf, isImage4kTask } from './features/generation/image-4k.js?v=2';
+import { MASKED_EDIT_LABEL, isMaskedEditTask } from './features/generation/masked-edit.js?v=1';
+import { createMaskedEditController } from './features/generation/masked-edit-controller.js?v=1';
 import { canVaryPicture, isMidjourneyActionTask, midjourneyActionCredits, midjourneyActionLabel } from './features/generation/midjourney-actions.js?v=1';
 import { createCreditPresentation } from './features/credits/presentation.js?v=12';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
@@ -281,6 +283,43 @@ async function upscaleImageTo4k(sourceId) {
     if (error.code === 'UPSCALE_NOT_SUPPORTED') void loadTasks({ background:true });
   } finally { image4kPending.delete(sourceId); }
 }
+// The versions that can redraw a painted area now, with their price for four pictures.
+const maskedEditModels = () => imageModelOptions().filter(model => isMidjourneyModel(model.id) && midjourneyEditAvailable(model.id, state.config?.modelPrices)).map(model => ({
+  id:model.id, label:model.label.replace(/^Midjourney\s+/, ''),
+  credits:state.config.modelPrices.find(item => item.modelId === midjourneyJobModel(model.id, true) && item.quality === midjourneyPriceQuality('1k', true))?.credits,
+}));
+const maskedEdit = createMaskedEditController({
+  $, api, toast, promptPrecheck, creditText:value => creditText(value), models:maskedEditModels,
+  onCreated:result => {
+    showNewTasks(result);
+    if ($('#previewDialog').open) $('#previewDialog').close();
+  },
+});
+const maskedEditText = () => { const credits = maskedEditModels()[0]?.credits; return credits === undefined ? MASKED_EDIT_LABEL : `${MASKED_EDIT_LABEL} · ${creditText(credits)} 积分`; };
+function openMaskedEdit(asset, options = {}) {
+  if (!asset || asset.kind !== 'image' || !requireDesktopLocalAsset(asset)) return;
+  if (!maskedEditModels().length) return toast('局部重画暂时不可用，请稍后重试');
+  void maskedEdit.open({ asset, ...options });
+}
+const maskTaskPicture = task => openMaskedEdit(fileById(task?.assetId), { sourceGenerationId:task?.id, model:task?.modelId });
+// Trying again opens the original with the same painted area and description.
+async function reopenMaskedEdit(task) {
+  const generationId = task.maskedSource?.generationId || '';
+  const ids = [...new Set([task.referenceAssetIds?.[0], taskById(generationId)?.assetId].filter(Boolean))];
+  if (!ids.some(id => fileById(id))) await loadFilesByIds(ids).catch(error => console.warn('[masked-edit] 原图加载失败', error.message));
+  const asset = ids.map(id => fileById(id)).find(Boolean);
+  if (!asset) return toast('原图已不在作品列表中，请换一张图片');
+  openMaskedEdit(asset, { sourceGenerationId:generationId, prompt:task.prompt || '', model:task.modelId, jobId:String(task.id).replace(/-\d+$/, '') });
+}
+function showNewTasks(result) {
+  const ids = new Set(result.tasks.map(task => task.id));
+  state.tasks = [...result.tasks, ...state.tasks.filter(item => !ids.has(item.id))];
+  mergeTasksIntoLoadedHistory(result.tasks);
+  if (result.balance !== undefined) setCreditBalance(result.balance);
+  renderTasks();
+  if (state.detailTaskId) closeGenerationDetail();
+  scheduleTaskPoll(0);
+}
 const midjourneyActionPending = new Set();
 const midjourneyActionText = (label, task, kind) => {
   const credits = midjourneyActionCredits(state.config?.modelPrices, task, kind);
@@ -292,14 +331,8 @@ async function runMidjourneyAction(sourceId, kind, direction = '') {
   midjourneyActionPending.add(sourceId);
   try {
     const result = await api('/api/generations/midjourney-action', { method:'POST', body:JSON.stringify({ sourceGenerationId:sourceId, kind, direction, requestId:crypto.randomUUID() }) });
-    const ids = new Set(result.tasks.map(task => task.id));
-    state.tasks = [...result.tasks, ...state.tasks.filter(item => !ids.has(item.id))];
-    mergeTasksIntoLoadedHistory(result.tasks);
-    if (result.balance !== undefined) setCreditBalance(result.balance);
-    renderTasks();
-    if (state.detailTaskId) closeGenerationDetail();
+    showNewTasks(result);
     toast(`已开始生成${midjourneyActionLabel({ kind, direction })}，完成后会得到 4 张新图片`);
-    scheduleTaskPoll(0);
   } catch (error) {
     if (!isInsufficientCreditsError(error)) toast(error.message);
     if (error.code === 'ACTION_NOT_SUPPORTED') void loadTasks({ background:true });
@@ -3038,12 +3071,14 @@ function taskCard(task) {
     : '';
   const image4kLabel = canUpscaleTo4k(task) ? (image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText()) : '';
   const image4kAction = image4kLabel ? `<button class="task-action" type="button" data-action="image-4k" data-task-id="${task.id}" data-tooltip="${image4kLabel}" aria-label="${image4kLabel}">${image4kIcon}</button>` : '';
+  const maskedEditAction = task.type === 'image' && maskedEditModels().length ? `<button class="task-action" type="button" data-action="masked-edit" data-task-id="${task.id}" data-tooltip="${MASKED_EDIT_LABEL}" aria-label="${MASKED_EDIT_LABEL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 10 3 3"/><path d="M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z"/><path d="M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031"/></svg></button>` : '';
   const regenerateAction = isVideoUpscaleTask(task) || isImage4kTask(task) || isMidjourneyActionTask(task) ? '' : `<button class="task-action" type="button" data-action="regenerate" data-task-id="${task.id}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button>`;
   const completedActions = localReady
     ? `<div class="card-workflow-actions" aria-label="作品操作">
         ${player ? `<button class="task-action music-remix" type="button" data-action="cover" data-task-id="${task.id}">翻唱</button>
         <button class="task-action music-remix" type="button" data-action="extend" data-task-id="${task.id}">续写</button>` : ''}
         ${image4kAction}
+        ${maskedEditAction}
         ${imageActions}
         ${upscaleAction}
         ${regenerateAction}
@@ -3414,7 +3449,7 @@ function generationParameterRows(task) {
       if (styleText) rows.push(detailRow('风格参考', `${styleText} · 强度 ${options.styleWeight ?? 100}`));
       if (task.styleReferenceSkipped) rows.push(detailRow('风格效果', '本次未能应用风格参考，可重新生成'));
       if (isMidjourneyActionTask(task)) rows.push(detailRow('制作方式', midjourneyActionLabel(task.midjourneyAction)));
-      if (options.edit) rows.push(detailRow('制作方式', '改图'));
+      if (options.edit) rows.push(detailRow('制作方式', options.masked ? MASKED_EDIT_LABEL : '改图'));
       if (options.profileCodes) rows.push(detailRow('个人风格', options.profileCodes));
       if (options.exp) rows.push(detailRow('实验美感', options.exp));
       if (options.draft) rows.push(detailRow('草稿模式', '已开启'));
@@ -3652,6 +3687,7 @@ async function regenerateFromTask(task) {
     $('#musicPrompt').focus();
     return;
   }
+  if (isMaskedEditTask(task)) return reopenMaskedEdit(task);
   const ids = taskReferenceIds(task);
   if (ids.some(id => !fileById(id))) await loadFilesByIds(ids).catch(error => console.warn('[generation] 参考素材加载失败', error.message));
   continueFromTask(task, task.type, true, { replaceReferences:true, restoreMentions:true });
@@ -3724,6 +3760,7 @@ function handleTaskAction(action, id, button = null) {
   if (action === 'regenerate') { void regenerateFromTask(task); return; }
   if (action === 'copy') { void copyTaskAsset(task, button); return; }
   if (action === 'upscale') { void videoUpscale.open(task); return; }
+  if (action === 'masked-edit') return maskTaskPicture(task);
   if (action === 'image-4k') { void upscaleImageTo4k(task.id); return; }
   if (isImage4kTask(task) && (action === 'retry' || action === 'continue')) { void upscaleImageTo4k(task.image4k?.sourceGenerationId); return; }
   if (isMidjourneyActionTask(task) && (action === 'retry' || action === 'continue')) { const { sourceGenerationId, kind, direction } = task.midjourneyAction; void runMidjourneyAction(sourceGenerationId, kind, direction); return; }
@@ -3772,6 +3809,8 @@ function openGenerationDetail(id) {
   $('#useGenerationReference').classList.toggle('hidden', !localReady || task.type !== 'image');
   const image4kButton = $('#upscaleGeneration4k'); image4kButton.classList.toggle('hidden', !localReady || !canUpscaleTo4k(task));
   image4kButton.textContent = image4kResultOf(state.tasks, task.id)?.status === 'completed' ? '查看 4K 图片' : image4kText();
+  const maskButton = $('#maskGeneration'); maskButton.classList.toggle('hidden', !localReady || task.type !== 'image' || !maskedEditModels().length);
+  maskButton.textContent = maskedEditText();
   const midjourneyActions = $('#midjourneyActions'); midjourneyActions.classList.toggle('hidden', !localReady || !canVaryPicture(task));
   $('#varyGeneration').textContent = midjourneyActionText('变体', task, 'vary');
   $('#panGenerationLabel').textContent = midjourneyActionText('平移', task, 'pan');
@@ -3804,6 +3843,7 @@ deleteGenerationButton.type = 'button';
 deleteGenerationButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>删除作品';
 $('#downloadGeneration').before(deleteGenerationButton);
 $('#upscaleGeneration4k').onclick = () => void upscaleImageTo4k(state.detailTaskId);
+$('#maskGeneration').onclick = () => maskTaskPicture(taskById(state.detailTaskId));
 $('#varyGeneration').onclick = () => void runMidjourneyAction(state.detailTaskId, 'vary');
 $$('#midjourneyActions [data-pan]').forEach(button => { button.onclick = () => void runMidjourneyAction(state.detailTaskId, 'pan', button.dataset.pan); });
 $('#useGenerationReference').onclick = () => continueFromTask(taskById(state.detailTaskId), 'image', true, { forceOutput:true, carryPrompt:false });
@@ -5863,8 +5903,9 @@ async function savePreviewName({ close = false } = {}) {
     if (previewNameEditing) $('#editPreviewName').disabled = false;
   }
 }
-function openPreview(id) { const file = state.files.find(item => item.id === id); if (!file || !requireDesktopLocalAsset(file)) return; resetPreviewNameEditing(); const displayName = assetDisplayName(file); state.previewFileId = id; $('#deletePreview').disabled = false; $('#deletePreview').textContent = '删除素材'; $('#previewMedia').innerHTML = file.kind === 'image' ? `<img src="${file.url}" alt="${esc(displayName)}">` : file.kind === 'audio' ? `<div class="asset-audio-preview">${musicCoverImage(musicCoverForAsset(file))}<audio src="${file.url}" controls autoplay></audio></div>` : `<video src="${file.url}" controls autoplay></video>`; $('#previewName').textContent = displayName; $('#previewUseActions').classList.toggle('hidden', file.kind !== 'image'); renderPreviewMeta(file); if (file.kind === 'image') { const image = $('#previewMedia img'); const syncImage = () => { file.width = image.naturalWidth; file.height = image.naturalHeight; fitDetailMedia(image, file.width, file.height); renderPreviewMeta(file, file.width, file.height); }; if (image.complete) syncImage(); else image.onload = syncImage; } else if (file.kind === 'video') { const video = $('#previewMedia video'); video.onloadedmetadata = () => { file.width = video.videoWidth; file.height = video.videoHeight; fitDetailMedia(video, file.width, file.height); renderPreviewMeta(file, file.width, file.height); }; } configureLocalFileAction($('#previewDownload'), file); $('#previewDialog').showModal(); }
+function openPreview(id) { const file = state.files.find(item => item.id === id); if (!file || !requireDesktopLocalAsset(file)) return; resetPreviewNameEditing(); const displayName = assetDisplayName(file); state.previewFileId = id; $('#deletePreview').disabled = false; $('#deletePreview').textContent = '删除素材'; $('#previewMedia').innerHTML = file.kind === 'image' ? `<img src="${file.url}" alt="${esc(displayName)}">` : file.kind === 'audio' ? `<div class="asset-audio-preview">${musicCoverImage(musicCoverForAsset(file))}<audio src="${file.url}" controls autoplay></audio></div>` : `<video src="${file.url}" controls autoplay></video>`; $('#previewName').textContent = displayName; $('#previewUseActions').classList.toggle('hidden', file.kind !== 'image'); $('#maskPreview').classList.toggle('hidden', !maskedEditModels().length); $('#maskPreview').textContent = maskedEditText(); renderPreviewMeta(file); if (file.kind === 'image') { const image = $('#previewMedia img'); const syncImage = () => { file.width = image.naturalWidth; file.height = image.naturalHeight; fitDetailMedia(image, file.width, file.height); renderPreviewMeta(file, file.width, file.height); }; if (image.complete) syncImage(); else image.onload = syncImage; } else if (file.kind === 'video') { const video = $('#previewMedia video'); video.onloadedmetadata = () => { file.width = video.videoWidth; file.height = video.videoHeight; fitDetailMedia(video, file.width, file.height); renderPreviewMeta(file, file.width, file.height); }; } configureLocalFileAction($('#previewDownload'), file); $('#previewDialog').showModal(); }
 $('#usePreviewForImage').onclick = () => usePreviewAsset('image');
+$('#maskPreview').onclick = () => { const file = fileById(state.previewFileId); openMaskedEdit(file, { sourceGenerationId:taskForAsset(file)?.id }); };
 $('#usePreviewForVideo').onclick = () => usePreviewAsset('video');
 $('#editPreviewName').onclick = event => { event.stopPropagation(); if (previewNameEditing) void savePreviewName(); else beginPreviewNameEditing(); };
 $('#previewNameInput').addEventListener('click', event => event.stopPropagation());

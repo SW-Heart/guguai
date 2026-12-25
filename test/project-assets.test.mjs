@@ -130,7 +130,7 @@ test('project inventory inherits entity types for results and merges imported an
 test('asset drawer and persistence changes are connected through fresh cache versions',()=>{
   const read=file=>readFileSync(new URL(`../public/${file}`,import.meta.url),'utf8');
   for(const [file,urls] of [
-    ['index.html',['/app.js?v=709','/styles.css?v=466']],
+    ['index.html',['/app.js?v=710','/styles.css?v=467']],
     ['app.js',['./drama-studio.js?v=363','./features/agent/workspace.js?v=230']],
     ['drama-studio.js',['./features/drama/director-workspace.js?v=252']],
     ['features/agent/workspace.js',['../drama/director-workspace.js?v=252','../drama/director-actions.js?v=33']],

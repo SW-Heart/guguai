@@ -94,9 +94,9 @@ test('a masked picture travels from the open platform to the redrawing channel w
   });
   await waitForServer(child, base);
   let cookie = '';
-  const call = async (pathname, body, { bearer, headers = {}, method = 'POST' } = {}) => {
+  const call = async (pathname, body, { bearer, headers = {}, method = 'POST', host = base } = {}) => {
     const form = body instanceof FormData;
-    const response = await fetch(`${base}${pathname}`, { method, headers:{ ...(form || !body ? {} : { 'Content-Type':'application/json' }), ...(bearer ? { Authorization:`Bearer ${bearer}` } : { Cookie:cookie }), ...headers }, ...(body ? { body:form ? body : JSON.stringify(body) } : {}) });
+    const response = await fetch(`${host}${pathname}`, { method, headers:{ ...(form || !body ? {} : { 'Content-Type':'application/json' }), ...(bearer ? { Authorization:`Bearer ${bearer}` } : { Cookie:cookie }), ...headers }, ...(body ? { body:form ? body : JSON.stringify(body) } : {}) });
     cookie ||= (response.headers.getSetCookie?.() || []).find(value => value.startsWith('studio_session='))?.split(';')[0] || '';
     return { status:response.status, body:await response.json() };
   };
@@ -133,6 +133,28 @@ test('a masked picture travels from the open platform to the redrawing channel w
   assert.equal(await refused('/v1/images/edits', { image:[inline(photo), inline(photo)] }), 'image');
   assert.equal(await refused('/v1/images/edits', { mask:[inline(mask), inline(mask)] }), 'mask');
   assert.equal(await refused('/v1/images/generations', { image:undefined }), 'mask');
+  // The client sends the painted picture through the signed-in route.
+  const desktop = { host:`http://localhost:${port}`, headers:{ 'X-GuGu-Desktop':'1', 'X-GuGu-Device-Id':'device-mask-1', 'X-GuGu-Workspace-Id':'workspace-mask-1' } };
+  const painted = { modelId:'midjourney', prompt:'yellow dress', image:inline(photo), mask:inline(mask), sourceAssetId:'local-1', sourceGenerationId:'work-1', requestId:'client-mask-request' };
+  const before = jobs.length;
+  const made = await call('/api/generations/masked-edit', painted, desktop);
+  assert.equal(made.status, 202, JSON.stringify(made.body));
+  assert.equal(made.body.tasks.length, 4);
+  const [task] = made.body.tasks;
+  assert.deepEqual({ modelId:task.modelId, size:task.size, masked:task.midjourneyOptions.masked, version:task.midjourneyOptions.version, references:task.referenceAssetIds, source:task.maskedSource, cost:task.creditCost },
+    { modelId:'midjourney', size:'3:4', masked:true, version:'9', references:['local-1'], source:{ generationId:'work-1' }, cost:5 });
+  const again = await call('/api/generations/masked-edit', painted, desktop);
+  assert.deepEqual(again.body.tasks.map(item => item.id), made.body.tasks.map(item => item.id), 'a repeat makes nothing new');
+  assert.equal((await call('/api/generations/masked-edit', { ...painted, prompt:'green dress' }, desktop)).status, 409);
+  const refusal = async body => { const reply = await call('/api/generations/masked-edit', { ...painted, requestId:'client-mask-refused', ...body }, desktop); assert.equal(reply.status, 400, JSON.stringify(reply.body)); return reply.body.error; };
+  assert.match(await refusal({ mask:inline(picture('#000')) }), /涂出/);
+  assert.match(await refusal({ prompt:' ' }), /想改成什么/);
+  assert.match(await refusal({ modelId:'seedream-5.5' }), /模型/);
+  assert.match(await refusal({ image:'' }), /换一张图片/);
+  for (let i = 0; i < 150 && !jobs.some(job => job.prompt.startsWith('yellow')); i++) await new Promise(resolve => setTimeout(resolve, 100));
+  const sentByClient = jobs.slice(before).filter(job => job.prompt.startsWith('yellow'));
+  assert.equal(sentByClient.length, 1, 'the stored picture reached the channel once');
+  assert.deepEqual((await call('/api/files', null, { ...desktop, method:'GET' })).body, [], 'the cut-out copy never shows up in the library');
   const balance = (await call('/api/auth/me', null, { method:'GET' })).body;
-  assert.match(JSON.stringify(balance), /"(?:balance|credits)":90\b/, 'only the two accepted requests were charged');
+  assert.match(JSON.stringify(balance), /"(?:balance|credits)":85\b/, 'only the three accepted requests were charged');
 });

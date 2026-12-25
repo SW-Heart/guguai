@@ -63,6 +63,7 @@ import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
 import { createImage4kService, image4kJob, supports4k } from './services/image-4k.mjs';
+import { createMaskedEditService } from './services/masked-edit.mjs';
 import { createMidjourneyActionService, supportsActions } from './services/midjourney-actions.mjs';
 import { midjourneyActionLabel } from './public/features/generation/midjourney-actions.js';
 import { IMAGE_4K_CREDITS, IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from './public/features/generation/image-4k.js';
@@ -640,6 +641,8 @@ function publicGeneration(task) {
   const value = Object.fromEntries(publicGenerationFields
     .filter(field => Object.hasOwn(task, field))
     .map(field => [field, field === 'prompt' ? visibleGenerationPrompt(task) : task[field]]));
+  // The picture that was painted on, not the cut-out copy made for the job.
+  if (task.maskedSource) value.referenceAssetIds = [task.maskedSource.assetId].filter(Boolean);
   if (task.musicMode) {
     const cover = sunoCoverUrl(task.musicCoverUrl, task.musicClipId);
     if (cover) value.musicCoverUrl = cover;
@@ -674,6 +677,7 @@ function publicGeneration(task) {
     ...(image4k.eligible(task) ? { canUpscale4k:true } : {}),
     ...(midjourneyActions.eligible(task) ? { canVary:true } : {}),
     ...(task.midjourneyAction ? { midjourneyAction:{ kind:task.midjourneyAction.kind, ...(task.midjourneyAction.direction ? { direction:task.midjourneyAction.direction } : {}), sourceGenerationId:task.midjourneyAction.sourceGenerationId } } : {}),
+    ...(task.maskedSource ? { maskedSource:{ generationId:task.maskedSource.generationId } } : {}),
     ...(task.image4k ? { image4k:{ sourceGenerationId:task.image4k.sourceGenerationId } } : {}),
     progressStage,
     error: failure ? `${failure.message}。${failure.suggestion}` : '',
@@ -1758,7 +1762,7 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes:ch
 async function resolveImageRefs(userId, ids, task = {}) {
   const styleCount = Number(task.midjourneyOptions?.styleReferenceCount) || 0;
   const referenceIds = ids.slice(0, (task.referenceLimits?.image || 7) + styleCount);
-  const scope = { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
+  const scope = task.referenceScope || { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId };
   if (!referenceIds.length) return [];
   // Image providers may fetch the reference after submission. Always stage a
   // short-lived copy in the dedicated reference bucket.
@@ -2478,7 +2482,7 @@ const generationAdminControl = createGenerationAdminControl({
   saveGenerationRecord: (userId, task) => saveGenerationRecord(userId, { ...task, updatedAt:now() }),
   revokeGenerationJobs, enqueueGenerationJob, drainGenerationJobs, clearProviderTaskIdTimeout,
   refundGenerationMicro, creditsToMicro, listSwitchableModelRoutes, modelRoute,
-  referenceCounts: (userId, task) => referenceAssetCounts(userId, task.referenceAssetIds, { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId }),
+  referenceCounts: (userId, task) => referenceAssetCounts(userId, task.referenceAssetIds, task.referenceScope || { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId }),
   relatedOutputs: (userId, task) => findMidjourneyGridTasks(userId, task),
   now,
 });
@@ -3464,6 +3468,7 @@ async function createLyricsTask({ user, scope, id, prompt, maxCostMicro = Infini
 }
 
 const generationRoute = createGenerationRouteHandler({
+  createMaskedEdit:({ submitGeneration }) => createMaskedEditService({ submitGeneration, saveAsset, deleteAssetRecord, ensureUserDirs, assetFilesDir, findGenerationRequest, safeId, now }),
   selectImageRoute,
   videoUpscale,
   image4k,
