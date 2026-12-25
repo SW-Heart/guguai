@@ -132,6 +132,13 @@ test('parameters typed with a single dash work like the ones with two', () => {
   assert.deepEqual([parsed.text, parsed.negative, parsed.numbers, parsed.profiles, [...parsed.switches]], ['a cat', ['text, logo'], { c:20 }, ['5eshz4d'], ['raw', 'tile']]);
 });
 
+test('extra dashes in front of a parameter are read as two', () => {
+  assert.equal(build('midjourney', 'cream jar, negative space above ---no text, logo, label', { quality:'1' }), 'cream jar, negative space above --ar 1:1 --c 0 --q 1 --s 100 --w 0 --no text, logo, label --v 9');
+  const parsed = parseMidjourneyPrompt('a cat ---raw ----s 250 —-c 20 ——no text ---ar 16:9');
+  assert.deepEqual([parsed.text, parsed.negative, parsed.numbers, [...parsed.switches], parsed.other], ['a cat', ['text'], { s:250, c:20 }, ['raw'], []]);
+  for (const text of ['a cat --- raw wood', 'a cat ---draft', 'part one --- part two']) assert.equal(parseMidjourneyPrompt(text).text, text);
+});
+
 test('a single dash in ordinary text stays part of the description', () => {
   for (const text of ['close-up of a blue-grey cat', 'a cat - raw wood table', 'menu: -raw fish -fast food stall', '-tile floor -soft light', 'a -s shaped river', 'a cat -p portrait', 'minus -5 degrees', 'a cat -draft', 'a cat -edit https://a.example/x.png']) {
     const parsed = parseMidjourneyPrompt(text);

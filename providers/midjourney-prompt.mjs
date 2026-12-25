@@ -4,7 +4,7 @@ import { midjourneyEditModelId, midjourneyModel } from '../lib/midjourney-models
 
 // Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
 // 用户可以把参数手写在描述里：能用的和表单设置合并成一份，当前模型用不了
-// 或由系统决定的去掉，不认识的原样提交。兼容输入法把 -- 变成破折号，以及只写了一个减号的情况。
+// 或由系统决定的去掉，不认识的原样提交。兼容输入法把 -- 变成破折号，以及少写或多写减号的情况。
 const PARAM = /(?:^|\s)(?:--|[—–])([a-z]+)(?=\s|$)/gi;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 const URL_VALUE = /^https?:\/\/\S+$/i;

@@ -187,7 +187,11 @@ test('clothing listed to be left out is marked for Midjourney, while describing 
   assert.equal(hit.start, prompt.indexOf('modern clothes') + 'modern '.length);
   // The rule ends at the next parameter and needs a real --no.
   assert.deepEqual(marks('portrait --no text --ar 16:9 clothes', midjourney), []);
-  assert.deepEqual(marks(prompt.replaceAll('--', '-'), midjourney), marks(prompt, midjourney), 'one dash reads the same');
+  for (const dashes of ['-', '---']) {
+    const typed = prompt.replaceAll('--', dashes);
+    assert.deepEqual(marks(typed, midjourney), marks(prompt, midjourney), dashes);
+    assert.equal(scanPromptRisk(typed, midjourney).hits[0].start, typed.indexOf('modern clothes') + 'modern '.length, dashes);
+  }
   assert.deepEqual(marks('there is no modern clothing here', midjourney), []);
   // The separate box lists only things to leave out.
   assert.deepEqual(marks('modern clothing, text', { ...midjourney, excluded:true }), [['clothing', 'suspect']]);
