@@ -1,5 +1,5 @@
 // Code samples and sample responses, generated from the live model catalog.
-import { isMidjourney, $, $$, escapeHtml, state } from './core.js?v=10';
+import { isMidjourney, $, $$, escapeHtml, state } from './core.js?v=11';
 import { icon } from './icons.js?v=2';
 
 // ---------------------------------------------------------------- samples
@@ -289,7 +289,7 @@ function responseNote(model, scenario) {
   const created = `创建成功时先返回同样结构的任务：status 为 queued，${model.type === 'video' ? 'url 为 null' : 'data 为空数组'}；完成后再查询，返回如上。`;
   if (scenario === 'upscale') return `${created}结果是一张新的图片，原图保留；source 是被超分的那张图片。`;
   if (scenario === 'vary' || scenario === 'pan') return `${created}结果是 4 张新的图片，原图保留；source 是所选的那张图片。`;
-  if (isMidjourney(model)) return `${created}四张图是四个独立的图片链接，不是一张四宫格拼图。n 为 8 时返回 index 0–7，按 2 组计费；其中一组失败时只返回另一组的 4 张，失败的一组退回积分。`;
+  if (isMidjourney(model)) return `${created}四张图是四个独立的图片链接，不是一张四宫格拼图。n 为 8 时返回 index 0–7，按 2 组计费；其中一组失败时只返回另一组的 4 张，失败的一组退回积分。草稿模式（draft 为 true）每组返回 24 张，index 从 0 到 23。`;
   if (model.type === 'image') return `${created}n 大于 1 时，data 中每张图片一项。`;
   if (scenario === 'url' && model.id.startsWith('happywan')) return `${created}参考视频的时长也会计费，实际 credits 会高于示例。`;
   return created;

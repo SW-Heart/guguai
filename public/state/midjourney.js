@@ -33,6 +33,10 @@ export const midjourneyPriceQuality = (resolution, editing = false) => {
   const large = resolution === '2k';
   return editing ? large ? '2K 改图' : '改图' : large ? '2K' : '标准';
 };
+/** Pictures in one group of drafts; any other group has four. */
+export const MIDJOURNEY_DRAFT_SIZE = 24;
+/** Typing --draft in the description asks for drafts too. */
+export const typesMidjourneyDraft = prompt => /(?:^|\s)(?:--|[—–])draft(?=\s|$)/i.test(String(prompt || ''));
 export const midjourneyEditImageLimit = 2;
 /** Whether editing is on sale for the model right now. */
 export const midjourneyEditAvailable = (modelId, prices) => Boolean(midjourneyModel(modelId)

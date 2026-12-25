@@ -1,5 +1,19 @@
 import path from 'node:path';
 
+// Four at a time, results in order. Work already started ends before an error is passed on.
+async function inParallel(items, work) {
+  const results = new Array(items.length);
+  let next = 0, failure = null;
+  await Promise.all(Array.from({ length:Math.min(4, items.length) }, async () => {
+    while (!failure && next < items.length) {
+      const index = next++;
+      try { results[index] = await work(items[index], index); } catch (error) { failure ||= error; }
+    }
+  }));
+  if (failure) throw failure;
+  return results;
+}
+
 export function createMediaArchiveService({
   assertGenerationJobLease,
   findAsset,
@@ -119,7 +133,7 @@ export function createMediaArchiveService({
       .filter(task => task?.id)
       .sort((left, right) => Number(left.midjourneyOutputIndex || 0) - Number(right.midjourneyOutputIndex || 0));
     const leadTask = orderedTasks[0];
-    if (!leadTask || orderedTasks.length !== 4) throw new Error('Midjourney 输出任务不完整，无法拆分图片');
+    if (!leadTask || orderedTasks.length < 4) throw new Error('Midjourney 输出任务不完整，无法拆分图片');
     if (typeof splitImage !== 'function') throw new Error('当前环境未配置 Midjourney 图片拆分组件');
     if (typeof statFile !== 'function') throw new Error('当前环境未配置图片文件信息读取组件');
     const downloadFile = overrides.download || download;
@@ -135,27 +149,26 @@ export function createMediaArchiveService({
       if (imageUrls.length) {
         // 单图是原始分辨率（高清模式为 2K），拼图只是缩略预览；单图拿不到时再退回切拼图。
         try {
-          for (const [index, imageUrl] of imageUrls.entries()) {
-            await downloadFile(imageUrl, outputFiles[index], 3, { headers:generationSourceHeaders(leadTask, imageUrl), kind:'image' });
-          }
+          await inParallel(imageUrls, (imageUrl, index) => downloadFile(imageUrl, outputFiles[index], 3, { headers:generationSourceHeaders(leadTask, imageUrl), kind:'image' }));
           singlesReady = true;
         } catch (error) {
+          // Only a group of four has a grid to fall back on.
+          if (orderedTasks.length !== 4) throw error;
           console.warn('[generation] Midjourney 单图下载失败，改为拆分拼图', { generationId:leadTask.id, message:error.message });
         }
       }
       if (!singlesReady) {
+        if (orderedTasks.length !== 4) throw new Error('图片任务返回的图片不完整');
         const compositeFile = path.join(jobDir, `${leadTask.id}-composite`);
         await downloadFile(resultUrl, compositeFile, 4, { headers:generationSourceHeaders(leadTask, resultUrl), kind:'image' });
         await splitImage(compositeFile, outputFiles);
       }
-      const assets = [];
-      for (const [index, outputTask] of orderedTasks.entries()) {
+      return inParallel(orderedTasks, async (outputTask, index) => {
         assertGenerationJobLease(leadTask, leaseGuard);
         const assetId = outputTask.assetId || `generation-${outputTask.id}`;
         const existing = findAsset(userId, assetId);
         if (existing?.sourceGenerationId === outputTask.id && existing.objectKey) {
-          assets.push(existing);
-          continue;
+          return existing;
         }
         const storageName = `${assetId}.png`;
         const objectKey = existing?.objectKey || assetObjectKey(userId, storageName);
@@ -195,9 +208,8 @@ export function createMediaArchiveService({
           if (error.code === 'GENERATION_JOB_LEASE_LOST' && !existing?.objectKey) await removeFile(objectKey).catch(cleanupError => console.warn('[generation] 清理失效租约对象失败', { generationId:outputTask.id, message:cleanupError.message }));
           throw error;
         }
-        assets.push(asset);
-      }
-      return assets;
+        return asset;
+      });
     });
   }
 

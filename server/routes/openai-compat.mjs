@@ -416,6 +416,7 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
+      ...(task.params.draft ? { draft:true } : {}),
       ...(task.params.edit ? { edit:true } : {}),
       ...(task.params.mask ? { mask:true } : {}),
       ...(task.params.action ? { action:task.params.action } : {}),

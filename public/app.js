@@ -5,7 +5,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=26'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { isMidjourneyModel, midjourneyCredits, midjourneyEditAvailable, midjourneyEditProblem, midjourneyJobModel, midjourneyModel, midjourneyPriceQuality, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from './state/midjourney.js?v=4';
+import { MIDJOURNEY_DRAFT_SIZE, typesMidjourneyDraft, isMidjourneyModel, midjourneyCredits, midjourneyEditAvailable, midjourneyEditProblem, midjourneyJobModel, midjourneyModel, midjourneyPriceQuality, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from './state/midjourney.js?v=5';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -18,6 +18,7 @@ import { createTaskPoller } from './features/generation/polling.js?v=5';
 import { createGenerationPresentation } from './features/generation/presentation.js?v=7';
 import { createVideoUpscaleController, isVideoUpscaleTask } from './features/generation/upscale-controller.js?v=3';
 import { IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, image4kIcon, image4kResultOf, isImage4kTask } from './features/generation/image-4k.js?v=2';
+import { collapseDraftGroups, draftsOf, isDraftGroup } from './features/generation/draft-groups.js?v=1';
 import { MASKED_EDIT_LABEL, isMaskedEditTask } from './features/generation/masked-edit.js?v=1';
 import { createMaskedEditController } from './features/generation/masked-edit-controller.js?v=1';
 import { canVaryPicture, isMidjourneyActionTask, midjourneyActionCredits, midjourneyActionLabel } from './features/generation/midjourney-actions.js?v=1';
@@ -60,6 +61,7 @@ const recordIndexes = createRecordIndexes({ getFiles: () => state.files, getTask
 const fileById = recordIndexes.fileById;
 const taskById = recordIndexes.taskById;
 const taskForAsset = recordIndexes.taskForAsset;
+let openDraftGroupId = '';
 let lastTaskRender = { route:'', tab:'', ready:null, tasks:null, preparations:null, files:null };
 const failedWorkRetentionMs = 5 * 60 * 1000;
 const transientFailureDeadlines = new Map();
@@ -312,6 +314,7 @@ async function reopenMaskedEdit(task) {
   openMaskedEdit(asset, { sourceGenerationId:generationId, prompt:task.prompt || '', model:task.modelId, jobId:String(task.id).replace(/-\d+$/, '') });
 }
 function showNewTasks(result) {
+  closeDraftGroup();
   const ids = new Set(result.tasks.map(task => task.id));
   state.tasks = [...result.tasks, ...state.tasks.filter(item => !ids.has(item.id))];
   mergeTasksIntoLoadedHistory(result.tasks);
@@ -1839,6 +1842,7 @@ function clearDesktopAccountState() {
     if (job.revokePreview && job.previewUrl) URL.revokeObjectURL(job.previewUrl);
   });
   dramaCreateDialog.close();
+  closeDraftGroup();
   onboardingController.reset();
   dramaController?.resetForAccount?.();
   assistantController?.dispose();assistantController=null;
@@ -2433,8 +2437,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=230');
-const importDramaStudio = () => import('./drama-studio.js?v=363');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=231');
+const importDramaStudio = () => import('./drama-studio.js?v=364');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -2799,6 +2803,18 @@ function canvasGenerationIds() {
   if (state.route === 'drama') return dramaProjectGenerationIds(state.dramaProject);
   return new Set(agentController?.generationIds?.() || []);
 }
+// A group of drafts counts as one work, so that a few of them do not push the rest off the list.
+async function loadWorks() {
+  const items = [];
+  let cursor = '';
+  for (let pages = 0; pages < 4; pages++) {
+    const page = await apiPage(`/api/generations?view=works&limit=200${cursor ? `&includeTotal=0&cursor=${encodeURIComponent(cursor)}` : ''}`);
+    items.push(...page.items);
+    cursor = page.nextCursor || '';
+    if (!cursor || !items.some(task => task.draftGroupId) || collapseDraftGroups(items).length >= 200) break;
+  }
+  return items;
+}
 async function loadTasks({ background=false, activeOnly=false, projectOnly=false }={}) {
   if (tasksRequest) {
     const pending = tasksRequest;
@@ -2817,7 +2833,7 @@ async function loadTasks({ background=false, activeOnly=false, projectOnly=false
         ? (targetedIds.length
           ? (await Promise.all(Array.from({ length:Math.ceil(targetedIds.length / 200) }, (_, index) => api(`/api/generations?ids=${encodeURIComponent(targetedIds.slice(index * 200, index * 200 + 200).join(','))}`)))).flat()
           : [])
-          : await api('/api/generations?view=works&limit=200');
+          : await loadWorks();
       if (!accountScope.isCurrent(requestAccount)) return state.tasks;
       // The global list is ordered/paginated for the gallery. A project must
       // never use that list as the authority for one of its versions: the
@@ -3170,7 +3186,85 @@ function reconcileCards(container, records, { card, signature, bind, empty, pres
   [...container.children].forEach(node => { if (!desiredNodes.has(node)) node.remove(); });
   desired.forEach((node, index) => { const position=index+preserved.length; if (container.children[position] !== node) container.insertBefore(node, container.children[position] || null); });
 }
+function draftGroupCard(group) {
+  const id = esc(group.draftGroupId), count = group.draftMembers.length;
+  const cells = group.draftMembers.slice(0, 9).map(task => {
+    const asset = fileById(task.assetId);
+    return `<span>${asset?.localStatus === 'saved' && !taskLocalSyncing(task, asset) ? assetImageMarkup(asset, '') : ''}</span>`;
+  }).join('');
+  return `<article class="task-card draft-group-card" data-record-id="${esc(group.id)}"><div class="card-visual"><div class="draft-mosaic">${cells}</div><span class="draft-group-badge">草稿 ${count} 张</span><button class="media-open open-drafts" type="button" data-group-id="${id}" aria-label="查看这组草稿，共 ${count} 张"></button><div class="card-workflow-actions" aria-label="草稿操作"><button class="task-action" type="button" data-action="regenerate" data-task-id="${esc(group.draftMembers[0].id)}" data-tooltip="再次生成" aria-label="再次生成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg></button><button class="task-action danger-action delete-drafts" type="button" data-group-id="${id}" data-tooltip="删除整组" aria-label="删除整组草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div></div></article>`;
+}
+const recordCard = record => (isDraftGroup(record) ? draftGroupCard(record) : taskCard(record));
+function bindDraftGroupActions(node) {
+  node.querySelector('.open-drafts')?.addEventListener('click', event => { void openDraftGroup(event.currentTarget.dataset.groupId); });
+  node.querySelector('.delete-drafts')?.addEventListener('click', event => { event.stopPropagation(); void deleteDraftGroup(event.currentTarget.dataset.groupId); });
+}
+// Every picture of the group that is loaded, from the works and the history.
+function knownDrafts(groupId) {
+  const tasks = new Map([...(state.generationHistory.image?.items || []), ...state.tasks].map(task => [task.id, task]));
+  return draftsOf([...tasks.values()], groupId);
+}
+// Lists come in pages, so a group can arrive in part.
+async function loadDraftGroup(groupId) {
+  const known = knownDrafts(groupId);
+  let ids = known.find(task => task.draftIds)?.draftIds;
+  if (ids?.every(id => known.some(task => task.id === id))) return;
+  const read = list => api(`/api/generations?ids=${encodeURIComponent(list.join(','))}`);
+  ids ||= (await read([groupId]))[0]?.draftIds || [];
+  const missing = ids.filter(id => !known.some(task => task.id === id));
+  if (!missing.length) return;
+  const tasks = await read(missing);
+  state.tasks = [...state.tasks, ...tasks.filter(task => !state.tasks.some(item => item.id === task.id))];
+  const assetIds = tasks.map(task => task.assetId).filter(id => id && !fileById(id));
+  if (assetIds.length) await loadFilesByIds(assetIds);
+}
+function renderDraftGroup() {
+  if (!openDraftGroupId) return;
+  const tasks = knownDrafts(openDraftGroupId).filter(task => task.status === 'completed' && fileById(task.assetId)?.localStatus !== 'missing');
+  if (!tasks.length) return closeDraftGroup();
+  $('#draftGroupCount').textContent = `共 ${tasks.length} 张，点开满意的一张，可以用作参考图继续创作`;
+  reconcileCards($('#draftGroupGrid'), tasks, { card:taskCard, signature:taskRenderSignature, bind:bindTaskCard, empty:'' });
+}
+function closeDraftGroup() { if ($('#draftGroupDialog').open) $('#draftGroupDialog').close(); }
+async function openDraftGroup(groupId) {
+  openDraftGroupId = groupId;
+  renderDraftGroup();
+  if (!openDraftGroupId) return;
+  if (!$('#draftGroupDialog').open) $('#draftGroupDialog').showModal();
+  try { await loadDraftGroup(groupId); }
+  catch (error) { toast(error.message); }
+  if (openDraftGroupId === groupId) renderDraftGroup();
+}
+async function deleteDraftGroup(groupId) {
+  try { await loadDraftGroup(groupId); } catch (error) { toast(error.message); return; }
+  const tasks = knownDrafts(groupId);
+  if (tasks.some(task => ['queued', 'running'].includes(task.status) || taskLocalSyncing(task))) { toast('草稿还在生成或保存，完成后才能删除'); return; }
+  const failed = tasks.every(task => task.status === 'failed');
+  if (!await confirmGenerationDeletion({ status:failed ? 'failed' : 'completed' }, { title:failed ? '确认删除作品' : `确认删除这组草稿（${tasks.filter(task => task.status === 'completed').length} 张）` })) return;
+  const deleted = new Set(), assetIds = [], waiting = [...tasks];
+  let problem = null;
+  await Promise.all(Array.from({ length:4 }, async () => {
+    while (waiting.length && !problem) {
+      const task = waiting.shift();
+      try {
+        const result = await api(`/api/generations/${task.id}`, { method:'DELETE', body:'{}' });
+        deleted.add(task.id);
+        if (result.deletedAssetId || task.assetId) assetIds.push(result.deletedAssetId || task.assetId);
+      } catch (error) { problem ||= error; }
+    }
+  }));
+  try {
+    if (assetIds.length) await removeDesktopCloudAssets(assetIds);
+    state.tasks = state.tasks.filter(task => !deleted.has(task.id));
+    for (const entry of Object.values(state.generationHistory)) entry.items = entry.items.filter(item => !deleted.has(item.id));
+    deleted.forEach(id => { clearTransientFailureTimer(id); transientFailureDeadlines.delete(id); });
+    renderTasks();
+    await Promise.all([loadTasks(), loadFiles()]);
+  } catch (error) { problem ||= error; }
+  toast(problem ? problem.message : failed ? '失败记录已删除' : '这组草稿已删除');
+}
 function bindTaskCard(card) {
+  bindDraftGroupActions(card);
   const audio = card.querySelector('audio[data-seconds]');
   if (audio) bindTrackPlayer(card,audio);
   card.querySelector('.retry-local-download')?.addEventListener('click', event => {
@@ -3185,6 +3279,7 @@ function bindTaskCard(card) {
   });
 }
 function taskRenderSignature(task) {
+  if (isDraftGroup(task)) return `drafts:${task.draftMembers.map(taskRenderSignature).join('||')}`;
   const asset = fileById(task.assetId);
   return `${recordSignature(task, taskCardSignatureFields)}|asset:${asset ? recordSignature(asset, fileCardSignatureFields) : ''}|delivery:${JSON.stringify(mediaController.downloadState(task.assetId))}`;
 }
@@ -3262,6 +3357,11 @@ function historyTaskCredit(task) {
   return `${cost} 积分`;
 }
 function historyTaskRow(task) {
+  if (isDraftGroup(task)) {
+    const lead = task.draftMembers.find(item => fileById(item.assetId)?.localStatus === 'saved') || task.draftMembers[0], id = esc(task.draftGroupId), summary = historyTaskSummary(task);
+    const credit = historyTaskCredit(knownDrafts(task.draftGroupId)[0] || lead);
+    return `<article class="generation-history-row" data-record-id="${esc(task.id)}"><button class="history-open open-drafts" type="button" data-group-id="${id}" aria-label="查看这组草稿：${esc(summary)}"><span class="history-thumb completed">${historyTaskThumbnail(lead)}</span><span class="history-copy"><b title="${esc(summary)}">${esc(summary)}</b><small>${esc(historyTaskMeta(task))} · 草稿 ${task.midjourneyOutputCount} 张</small></span><span class="history-status completed"><i aria-hidden="true"></i>${esc(statusText('completed'))}</span><time datetime="${esc(taskRecency(task))}">${esc(fullDateText(taskRecency(task)))}</time><em class="history-credit${credit ? '' : ' is-empty'}"${credit ? '' : ' aria-hidden="true"'}>${esc(credit)}</em></button><span class="history-actions"><button class="history-action" type="button" data-action="continue" data-task-id="${esc(lead.id)}">再创作</button><button class="history-action history-delete delete-drafts" type="button" data-group-id="${id}">删除</button></span></article>`;
+  }
   const status = taskDisplayStatus(task);
   const summary = historyTaskSummary(task);
   const credit = historyTaskCredit(task);
@@ -3274,7 +3374,8 @@ function historyTaskRow(task) {
   return `<article class="generation-history-row${remix?' music-history-row':''}" data-record-id="${esc(task.id)}"><button class="history-open" type="button" data-task-id="${esc(task.id)}" aria-label="查看${esc(summary)}"><span class="history-thumb ${status}">${historyTaskThumbnail(task)}</span><span class="history-copy"><b title="${esc(summary)}">${esc(summary)}</b><small>${esc(historyTaskMeta(task))}</small></span><span class="history-status ${status}"><i aria-hidden="true"></i>${esc(statusText(status))}</span><time datetime="${esc(taskRecency(task))}">${esc(fullDateText(taskRecency(task)))}</time>${creditMarkup}</button><span class="history-actions">${remix}${action}${deletable ? `<button class="history-action history-delete" type="button" data-action="delete" data-task-id="${esc(task.id)}">删除</button>` : ''}</span></article>`;
 }
 function bindHistoryRow(row) {
-  row.querySelector('.history-open')?.addEventListener('click', event => openGenerationDetail(event.currentTarget.dataset.taskId));
+  bindDraftGroupActions(row);
+  row.querySelector('.history-open:not(.open-drafts)')?.addEventListener('click', event => openGenerationDetail(event.currentTarget.dataset.taskId));
   row.querySelectorAll('.history-action[data-action]').forEach(button => button.addEventListener('click', event => { event.stopPropagation(); void handleTaskAction(button.dataset.action, button.dataset.taskId, button); }));
 }
 function renderGenerationHistory() {
@@ -3282,7 +3383,7 @@ function renderGenerationHistory() {
   const entry = state.generationHistory[state.route];
   const container = $('#generationHistory');
   if (!container || !entry) return;
-  const tasks = [...entry.items].sort(compareTasksByRecency);
+  const tasks = collapseDraftGroups([...entry.items].sort(compareTasksByRecency));
   const empty = entry.error
     ? emptyState('历史记录加载失败', entry.error, '<button class="secondary-button history-retry" type="button">重试</button>')
     : entry.loaded
@@ -3345,6 +3446,7 @@ function setGenerationTab(tab) {
   else void loadTasks({background:true});
 }
 function renderTasks() {
+  renderDraftGroup();
   if (!['image','video','music'].includes(state.route)) return;
   syncGenerationTab();
   if (state.generationTab === 'history') {
@@ -3371,7 +3473,8 @@ function renderTasks() {
     ? state.route === 'music' ? emptyState('还没有音乐作品', '写下音乐描述或歌词，生成后就能在这里试听。')
     : emptyState(`还没有${state.route === 'image' ? '图像' : '视频'}作品`, state.route === 'image' ? '写下想法或添加参考图，生成第一张图像。' : '用文字、图片或首尾帧，生成第一段视频。')
     : generationLoadingSkeleton();
-  reconcileCards($('#generationGrid'), hasInitialData ? tasks : [], { card:taskCard, signature:taskRenderSignature, bind:bindTaskCard, empty });
+  tasks = collapseDraftGroups(tasks);
+  reconcileCards($('#generationGrid'), hasInitialData ? tasks : [], { card:recordCard, signature:taskRenderSignature, bind:bindTaskCard, empty });
   scheduleGenerationLayout();
   lastTaskRender = renderState;
 }
@@ -3592,6 +3695,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
     task = source;
   }
   if ($('#generationDetailDialog').open) closeGenerationDetail();
+  closeDraftGroup();
   if (includeReference && replaceReferences) {
     state.refs[target] = [];
     if (target === 'video') state.videoFrames = { first:'', last:'' };
@@ -3652,6 +3756,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       if (task.quality) { $('#imageQuality').value = task.quality; syncSegmentedControl('imageQuality'); }
     }
   }
+  if (carryPrompt && target === 'image') syncImageQuantityControl();
   if (carryPrompt && target === 'image' && task.batchSize) commitImageQuantity(task.batchSize);
   if (target === 'video' && task.type === 'video') {
     const taskModelId = task.videoModelId || task.modelId;
@@ -3694,6 +3799,8 @@ async function regenerateFromTask(task) {
 }
 async function deleteGenerationTask(task, button = null) {
   if (!task) return false;
+  // A failed group is shown as one card, so it goes as a whole.
+  if (task.draftGroupId && task.status === 'failed') { await deleteDraftGroup(task.draftGroupId); return true; }
   const active = taskLocalSyncing(task) || ['queued','running'].includes(task.status);
   if (active) { toast('作品生成中，完成后才能删除'); return false; }
   if (!await confirmGenerationDeletion(task)) return false;
@@ -3832,6 +3939,9 @@ function openGenerationDetail(id) {
 function copyTextFallback(text) { const textarea = document.createElement('textarea'); textarea.value = text; textarea.setAttribute('readonly', ''); textarea.style.position = 'fixed'; textarea.style.opacity = '0'; document.body.append(textarea); textarea.select(); const copied = document.execCommand('copy'); textarea.remove(); return copied; }
 async function copyGenerationPrompt() { const task = taskById(state.detailTaskId); const prompt = task?.prompt || ''; if (!prompt) return toast('暂无可复制的创作描述'); try { if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(prompt); else if (!copyTextFallback(prompt)) throw new Error('copy failed'); toast('创作描述已复制'); } catch { toast('复制失败，请手动选择文字复制'); const text = $('#generationDetailPrompt'); const selection = window.getSelection(); const range = document.createRange(); range.selectNodeContents(text); selection.removeAllRanges(); selection.addRange(range); } }
 $('#closeGenerationDetail').onclick = closeGenerationDetail;
+$('#closeDraftGroup').onclick = closeDraftGroup;
+$('#draftGroupDialog').addEventListener('click', event => { if (event.target === event.currentTarget) closeDraftGroup(); });
+$('#draftGroupDialog').addEventListener('close', () => { openDraftGroupId = ''; $('#draftGroupGrid').replaceChildren(); });
 $('#generationDetailDialog').addEventListener('click', event => { if (event.target === event.currentTarget) closeGenerationDetail(); });
 $('#generationDetailDialog').addEventListener('close', () => { $('#generationDetailMedia').innerHTML = ''; $('#generationDetailPrompt').classList.remove('expanded'); $('#generationDetailPromptToggle').classList.add('hidden'); state.detailTaskId = null; });
 $('#generationDetailPromptToggle').onclick = () => { const prompt = $('#generationDetailPrompt'); const toggle = $('#generationDetailPromptToggle'); const expanded = prompt.classList.toggle('expanded'); toggle.setAttribute('aria-expanded', String(expanded)); toggle.textContent = expanded ? '收起描述' : '展开全部'; };
@@ -4588,6 +4698,7 @@ $$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').
 $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').forEach(button => button.onclick = () => { const select = $(`#${group.dataset.select}`); if (!select) return; select.value = button.dataset.value; syncRatioGridSelection(group, button.dataset.value); }));
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
+$('#imageMjDraft').addEventListener('change', () => updateImageCost());
 $('.segmented[data-select="imageMjReferenceUse"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) { syncMidjourneyEdit(); updateImageCost(); } });
 ['imageQuality', 'imageMjResolution'].forEach(name => $(`.segmented[data-select="${name}"]`)?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); }));
 function bindRatioMoreToggle(toggle, extras) {
@@ -4834,7 +4945,7 @@ function currentMidjourneyOptions() {
     imageWeight:Number($('#imageMjImageWeight').value),
     raw:$('#imageMjRaw').checked,
     tile:!edit && $('#imageMjTile').checked,
-    draft:!edit && $('#imageMjDraft').checked,
+    draft:imageDrafting(),
     styleCodes:styleCodesFromText($('#imageMjStyleCodes').value),
     styleWeight:styleWeightValue(),
     styleReferenceCount:state.refs.style.length,
@@ -5060,7 +5171,7 @@ const videoPromptMaxLength = 10000;
 function videoPromptLimit() { return videoPromptMaxLength; }
 const promptMaxHeight = 200;
 function autoResizePrompt(prompt) { if (!prompt) return; prompt.style.height = 'auto'; prompt.style.height = `${Math.min(prompt.scrollHeight, promptMaxHeight)}px`; }
-function syncImagePromptState() { const prompt = imagePromptEditor(); autoResizePrompt(prompt); const count = Array.from(imagePromptText()).length; const countElement = $('#imagePromptCount'); const overLimit = count > imagePromptMaxLength; countElement.textContent = count; countElement.classList.toggle('over-limit', overLimit); prompt.setAttribute('aria-invalid', String(overLimit)); prompt.dataset.maxLength = String(imagePromptMaxLength); $('#imageForm .generate').disabled = overLimit || !$('#imageModel')?.value; }
+function syncImagePromptState() { const prompt = imagePromptEditor(); autoResizePrompt(prompt); const count = Array.from(imagePromptText()).length; const countElement = $('#imagePromptCount'); const overLimit = count > imagePromptMaxLength; countElement.textContent = count; countElement.classList.toggle('over-limit', overLimit); prompt.setAttribute('aria-invalid', String(overLimit)); prompt.dataset.maxLength = String(imagePromptMaxLength); $('#imageForm .generate').disabled = overLimit || !$('#imageModel')?.value; if (isMidjourneyModel($('#imageModel')?.value)) updateImageCost(); }
 function syncVideoPromptState() {
   const prompt = videoPromptEditor();
   autoResizePrompt(prompt);
@@ -5442,7 +5553,7 @@ $('#imageForm').onsubmit = async event => {
   const mentions = state.imagePromptMentions;
   const size = midjourneyOptions ? midjourneyOptions.aspectRatio : modelId === 'gpt-image-2.5' ? tuziImageSize() : $('#imageSize').value;
   const quality = midjourneyOptions ? midjourneyOptions.quality : modelId === 'gpt-image-2.5' ? tuziQuality : $('#imageQuality').value;
-  const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:quantity, referenceIds });
+  const preparation = startGenerationPreparation('image', form, { prompt:replaceAssetMentions(prompt, mentions), count:midjourneyOptions && imageDrafting() ? quantity / MIDJOURNEY_DRAFT_SIZE : quantity, referenceIds });
   // Edits made in the check dialog apply to this submission only; @mentions in the text still resolve.
   const negativePrompt = midjourneyOptions?.negativePrompt || '';
   const checked = await checkPromptBeforeGeneration(preparation, { modelId, source:'image',
@@ -5484,7 +5595,13 @@ $('#videoForm').onsubmit = async event => {
 };
 const imageQuantityMin = 1;
 const imageQuantityMax = 10;
-function imageQuantityConfig(modelId=$('#imageModel')?.value) { return isMidjourneyModel(modelId) ? { min:4, max:8, step:4 } : { min:imageQuantityMin, max:imageQuantityMax, step:1 }; }
+// Functions, because prices are first shown while this file is still loading.
+function imageDrafting(modelId = $('#imageModel')?.value) {
+  return isMidjourneyModel(modelId) && midjourneyModel(modelId).draft && !midjourneyEditing(modelId)
+  && ($('#imageMjDraft').checked || typesMidjourneyDraft(imagePromptText()) && $('#imageMjResolution')?.value !== '2k');
+}
+function imageGroupSize() { return imageDrafting() ? MIDJOURNEY_DRAFT_SIZE : 4; }
+function imageQuantityConfig(modelId=$('#imageModel')?.value) { const size = imageGroupSize(); return isMidjourneyModel(modelId) ? { min:size, max:2 * size, step:size } : { min:imageQuantityMin, max:imageQuantityMax, step:1 }; }
 function imageQuantityValue(value, modelId=$('#imageModel')?.value) {
   const text = String(value ?? '').trim();
   if (!text) return null;
@@ -5502,8 +5619,10 @@ function syncImageQuantityControl() {
   input.min = String(config.min);
   input.max = String(config.max);
   input.step = String(config.step);
-  if (input.dataset.modelId && input.dataset.modelId !== modelId) input.value = String(config.min);
-  input.dataset.modelId = modelId;
+  // Drafts come in larger groups: switching keeps the number of groups at one.
+  const kind = `${modelId}:${config.step}`;
+  if (input.dataset.kind && input.dataset.kind !== kind) input.value = String(config.min);
+  input.dataset.kind = kind;
   const quantity = imageQuantityValue(input.value);
   if (quantity !== null) input.value = String(quantity);
 }
@@ -5517,13 +5636,14 @@ function updateImageCost() {
   const cost = $('#imageCost');
   const quantity = $('#imageQuantity');
   if (!cost || !quantity) return;
+  syncImageQuantityControl();
   const count = imageQuantityValue(quantity.value) ?? imageQuantityConfig().min;
   const isMidjourney = isMidjourneyModel($('#imageModel')?.value);
   const selectedModel = $('#imageModel')?.value;
   const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : isMidjourney ? midjourneyPriceQuality($('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : '标准';
   const configuredPrice = state.config.modelPrices?.find(item => item.modelId === (isMidjourney ? midjourneyJobModel(selectedModel, midjourneyEditing(selectedModel)) : selectedModel) && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
   const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyCredits(selectedModel, $('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
-  cost.textContent = creditText((isMidjourney ? count / 4 : count) * unitPrice);
+  cost.textContent = creditText((isMidjourney ? count / imageGroupSize() : count) * unitPrice);
   updateImageQuantityButtons(count);
 }
 function commitImageQuantity(value) {

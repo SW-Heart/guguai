@@ -129,7 +129,8 @@ test('an edit is charged by its own price, retried on its channel and refunded w
     const read = () => findGeneration(user.id, made.data.tasks[0].id, scope);
     assert.deepEqual([read().modelId, read().midjourneyOptions.version, read().midjourneyOptions.quality], ['midjourney', '9', ''], 'the job shows the version that was chosen');
     assert.deepEqual([made.data.tasks[0].modelId, made.data.tasks[0].midjourneyOptions.version], ['midjourney', '9']);
-    assert.doesNotMatch(JSON.stringify(made.data), /8\.2/);
+    // Times such as 58.279Z also hold "8.2".
+    assert.doesNotMatch(JSON.stringify(made.data).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, ''), /8\.2/);
     assert.deepEqual([read().provider, read().imageRouteId, read().midjourneyOptions.edit], ['ttapi', 'img-midjourney-edit', true]);
     for (let index = 0; index < 8 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
     assert.equal(read().status, 'failed');

@@ -183,7 +183,7 @@ function billingText(model, row) {
     return '按次：每个视频固定价格，与时长无关';
   }
   if (model.type === 'music') return '每首歌单独计费，n 首即 n 倍';
-  if (isMidjourney(model)) return '每 4 张为一组，n 为 8 时按 2 组计费';
+  if (isMidjourney(model)) return '每 4 张为一组，n 为 8 时按 2 组计费；草稿模式每组 24 张';
   return '每张单独计费，n 张即 n 倍';
 }
 

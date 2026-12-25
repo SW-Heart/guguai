@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canvasGenerationFrameSize, canvasGenerationPayload, canvasGenerationOptions, reconcileCanvasGenerationDraft } from '../public/features/drama/canvas-generation.js';
+import { canvasMidjourneyGroupSize, canvasGenerationFrameSize, canvasGenerationPayload, canvasGenerationOptions, reconcileCanvasGenerationDraft } from '../public/features/drama/canvas-generation.js';
 import { normalizeDirectorWorkspace } from '../public/features/drama/director-actions.js';
 
 const config={
@@ -33,12 +33,17 @@ test('canvas Midjourney V8.2 has no quality choice, and V9 starts at the normal 
 test('canvas Midjourney request preserves advanced controls and batch size',()=>{
   const draft={type:'image',modelId:'midjourney',prompt:'电影感海岸',aspect:'16:9',quality:'2',quantity:8,attachments:[],midjourney:{version:'8.2',stylize:250,chaos:8,weird:13,seed:'42',negativePrompt:'文字',imageWeight:1.5,raw:true,tile:false,draft:true}};
   const payload=canvasGenerationPayload(draft,config);
-  assert.equal(payload.quantity,8);
+  assert.equal(payload.quantity,48,'two groups of drafts');
   assert.deepEqual(payload.midjourneyOptions,{...draft.midjourney,resolution:'1k',aspectRatio:'16:9',quality:'2'});
   draft.midjourney.resolution='2k';
   assert.throws(()=>canvasGenerationPayload(draft,config),/草稿模式只能生成标准 1K/);
   draft.midjourney.draft=false;
   assert.equal(canvasGenerationPayload(draft,config).midjourneyOptions.resolution,'2k','canvas HD choice reaches the request');
+  assert.equal(draft.quantity,8,'two groups stay two groups');
+  draft.quantity=4;draft.midjourney.resolution='1k';draft.prompt='海岸 --draft';
+  const typed=canvasGenerationPayload(draft,config);
+  assert.deepEqual([typed.quantity,typed.midjourneyOptions.draft],[24,true],'drafts can be typed');
+  draft.midjourney.edit=true;assert.equal(canvasMidjourneyGroupSize(draft),4,'an edit is never a draft');
 });
 
 test('canvas video request follows the selected mode and checks its reference limit',()=>{

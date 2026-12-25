@@ -1,6 +1,6 @@
 import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=7';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
-import { isMidjourneyModel, midjourneyEditProblem, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from '../../state/midjourney.js?v=4';
+import { MIDJOURNEY_DRAFT_SIZE, typesMidjourneyDraft, isMidjourneyModel, midjourneyEditProblem, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from '../../state/midjourney.js?v=5';
 import { modelLogoUrl } from '../../components/model-logo.js?v=26';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=12';
 import { replaceAssetMentions } from '../../video-prompt.js?v=8';
@@ -60,6 +60,16 @@ export function canvasGenerationOptions(draft,config={}){
   return {model,modes,parameters,aspects:parameters?.aspectRatios||[],qualities:parameters?.qualityOptions||[]};
 }
 
+const promptText=draft=>draft.promptSegments?.length?draft.promptSegments.map(segment=>typeof segment==='string'?segment:` ${segment.label} `).join(''):draft.prompt;
+/** How many pictures one Midjourney group has with these settings. */
+export function canvasMidjourneyGroupSize(draft){
+  const settings=draft.midjourney||{},text=promptText(draft);
+  const drafting=isMidjourneyModel(draft.modelId)&&midjourneyModel(draft.modelId).draft&&!settings.edit&&!typesMidjourneyEdit(text)&&(settings.draft||settings.resolution!=='2k'&&typesMidjourneyDraft(text));
+  return drafting?MIDJOURNEY_DRAFT_SIZE:4;
+}
+// 24 is one group of drafts, 48 two; four and eight mean the same for other pictures.
+const midjourneyGroups=quantity=>quantity===8||quantity>8&&quantity!==MIDJOURNEY_DRAFT_SIZE?2:1;
+
 export function reconcileCanvasGenerationDraft(draft,config={}, {resetDuration=false}={}){
   if(draft.type==='audio'&&draft.musicMode){
     if(!validMusicQuantity(draft.quantity))draft.quantity=2;
@@ -76,7 +86,7 @@ export function reconcileCanvasGenerationDraft(draft,config={}, {resetDuration=f
     if(!options.aspects.includes(draft.aspect))draft.aspect='1:1';
     if(!options.qualities.includes(draft.quality))draft.quality=options.qualities.includes('medium')?'medium':options.qualities.includes('1k')?'1k':isMidjourneyModel(draft.modelId)&&options.qualities.length?'1':options.qualities[0]||'';
     const midjourney=isMidjourneyModel(draft.modelId);
-    draft.quantity=midjourney?(Number(draft.quantity)>=8?8:4):Math.max(1,Math.min(10,Math.round(Number(draft.quantity)||1)));
+    draft.quantity=midjourney?midjourneyGroups(Number(draft.quantity))*canvasMidjourneyGroupSize(draft):Math.max(1,Math.min(10,Math.round(Number(draft.quantity)||1)));
   }else{
     if(!options.modes.some(item=>item.generationType===draft.mode))draft.mode=options.modes.find(item=>item.generationType==='TEXT')?.generationType||options.modes[0]?.generationType||'';
     const mode=canvasGenerationOptions(draft,config).parameters;
@@ -108,6 +118,7 @@ export function canvasGenerationPayload(draft,config={}){
     if(referenceAssetIds.length-styleReferenceCount>7)throw new Error('参考图片最多添加 7 张');
     if(isMidjourneyModel(draft.modelId)){
       const {styleIds,styleReferenceCount:_count,styleCodes:codesText,profileCodes:profileText,exp,edit,...settings}=draft.midjourney||{};
+      if(canvasMidjourneyGroupSize(draft)===MIDJOURNEY_DRAFT_SIZE)settings.draft=true;
       const styleCodes=styleCodesFromText(codesText);
       if(styleCodes===null)throw new Error('风格编号只能填写数字，最多 4 个，用空格分开');
       const profileCodes=profileCodesFromText(profileText);

@@ -133,9 +133,9 @@ export function createTuziMidjourneyProvider({
 
   function groupResult(taskId, state) {
     const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
-    // A draft job returns 24 single images and no grid; the first four are kept.
+    // A draft job returns 24 single images and no grid.
     return {
-      provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls:urls.slice(0, 4) } : {}),
+      provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls } : {}),
       ...(urls.length === 4 && [1, 2, 3, 4].every(number => buttonOf(state, `U${number}`)) ? { upscalable:true } : {}),
     };
   }

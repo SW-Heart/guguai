@@ -1,12 +1,12 @@
 // GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=10';
-import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=22';
-import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=11';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=11';
+import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=23';
+import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=12';
 import { hydrateIcons, icon } from './icons.js?v=2';
-import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=14';
+import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=15';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
-import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=8';
+import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=9';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({

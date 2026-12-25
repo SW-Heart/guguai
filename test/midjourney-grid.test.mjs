@@ -97,7 +97,7 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
     input.midjourneyOptions = { ...input.midjourneyOptions, version:'9', resolution, quality:'2', draft:resolution === '1k' };
     const cheaper = {};
     await handler({ method:'POST', headers:{} }, cheaper, new URL('http://localhost/api/generations'));
-    assert.deepEqual(cheaper.body.tasks.map(task => task.creditCost), [cost, 0, 0, 0], `V8.2 ${resolution} has its own price`);
+    assert.deepEqual(cheaper.body.tasks.map(task => task.creditCost), Array.from({ length:resolution === '1k' ? 24 : 4 }, (_, index) => index ? 0 : cost), `V8.2 ${resolution} has its own price`);
     assert.ok(cheaper.body.tasks.every(task => task.modelId === 'midjourney-v8.2' && task.midjourneyOptions.version === '8.2'), 'the chosen model decides the version');
     assert.ok(cheaper.body.tasks.every(task => task.midjourneyOptions.quality === '' && task.midjourneyOptions.draft === (resolution === '1k')), 'V8.2 ignores quality');
   }
@@ -112,6 +112,20 @@ test('Midjourney quantity creates four output tasks but charges and submits one 
     input.midjourneyOptions = { ...style, ...change };
     await assert.rejects(handler({ method:'POST', headers:{} }, {}, new URL('http://localhost/api/generations')), error => error.statusCode === 400);
   }
+  const drafts = async (quantity, options = {}) => {
+    input.midjourneyOptions = { aspectRatio:'1:1', resolution:'1k', draft:true, ...options };
+    input.quantity = quantity;
+    const reply = {};
+    await handler({ method:'POST', headers:{} }, reply, new URL('http://localhost/api/generations'));
+    return reply;
+  };
+  for (const [quantity, groups] of [[undefined, 1], [4, 1], [24, 1], [8, 2], [48, 2]]) {
+    const { tasks } = (await drafts(quantity)).body;
+    assert.deepEqual([tasks.length, tasks.filter(task => task.creditCost).length, new Set(tasks.map(task => task.midjourneyPrimaryId)).size], [groups * 24, groups, groups], `${quantity}`);
+    assert.ok(tasks.every(task => task.midjourneyOutputIds.length === 24));
+  }
+  assert.match((await drafts(12)).body.error, /24 或 48/);
+  assert.equal((await drafts(24, { draft:false })).statusCode, 400);
   input.midjourneyOptions = style;
   input.quantity = 2;
   const invalidResponse = {};
@@ -153,9 +167,9 @@ test('Midjourney grid archive creates four independent image assets', async () =
   }
 });
 
-function gridArchiveHarness({ download }) {
+function gridArchiveHarness({ download, count = 4 }) {
   const assets = new Map();
-  const tasks = Array.from({ length:4 }, (_, index) => ({ id:`task-${index + 1}`, type:'image', modelId:'midjourney', midjourneyOutputIndex:index, createdAt:'2026-09-09T00:00:00.000Z', assetId:'' }));
+  const tasks = Array.from({ length:count }, (_, index) => ({ id:`task-${index + 1}`, type:'image', modelId:'midjourney', midjourneyOutputIndex:index, createdAt:'2026-09-09T00:00:00.000Z', assetId:'' }));
   const splits = [];
   return { tasks, splits, assets, makeService:tempRoot => createMediaArchiveService({
     assertGenerationJobLease:() => {}, findAsset:(_userId, assetId) => assets.get(assetId) || null, findGeneration:() => null,
@@ -178,6 +192,30 @@ test('Midjourney archive keeps the original single images instead of cutting the
     assert.equal(result.length, 4);
     assert.deepEqual(downloaded, harness.tasks[0].midjourneyImageUrls);
     assert.equal(harness.splits.length, 0, 'the grid is not downloaded or cut');
+  } finally { await rm(tempRoot, { recursive:true, force:true }); }
+});
+
+test('24 drafts are saved in order, a few at a time, and are never cut from a picture', async () => {
+  let running = 0, most = 0, broken = false;
+  const harness = gridArchiveHarness({ count:24, download:async (url, target) => {
+    most = Math.max(most, ++running);
+    await new Promise(resolve => setTimeout(resolve, 24 - Number(url.match(/_(\d+)/)[1])));
+    running--;
+    if (broken && url.endsWith('_9.png')) throw new Error('HTTP 404');
+    await writeFile(target, url);
+    return { contentType:'image/png' };
+  } });
+  harness.tasks[0].midjourneyImageUrls = Array.from({ length:24 }, (_, index) => `https://storage.example/0_${index}.png`);
+  const tempRoot = await mkdtemp(path.join(tmpdir(), 'gugu-mj-drafts-'));
+  try {
+    const archive = () => harness.makeService(tempRoot).archiveMidjourneyGridResult('user-1', harness.tasks, 'https://storage.example/0_0.png');
+    broken = true;
+    await assert.rejects(archive(), /404/);
+    assert.equal(running, 0, 'nothing is still being written when the folder goes away');
+    broken = false;
+    assert.deepEqual((await archive()).map(asset => asset.sourceGenerationId), harness.tasks.map(task => task.id));
+    assert.equal(most, 4);
+    assert.equal(harness.splits.length, 0);
   } finally { await rm(tempRoot, { recursive:true, force:true }); }
 });
 

@@ -53,7 +53,7 @@ test('only finished V9 and V8.2 groups qualify for 4K, never drafts, Niji 8 or o
 test('a Midjourney picture is upscaled to 4K once, from the client and the open platform', { timeout:90_000 }, async t => {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'image-4k-'));
   const jobs = {}, actions = [];
-  let expired = false, next = 0;
+  let expired = false, next = 0, draftCount = 24;
   const buttons = labels => labels.map(label => ({ label, customId:label }));
   let upstreamBase = '';
   const upstream = createServer(async (req, res) => {
@@ -64,7 +64,8 @@ test('a Midjourney picture is upscaled to 4K once, from the client and the open 
     res.writeHead(200, { 'Content-Type':'application/json' });
     if (body) {
       const id = String(++next), url = name => `${upstreamBase}/${id}-${name}.png`;
-      if (body.prompt) jobs[id] = { imageUrl:url('grid'), imageUrls:[1, 2, 3, 4].map(index => ({ url:url(index) })), buttons:buttons(['U1', 'U2', 'U3', 'U4', 'V1']) };
+      if (/--draft/.test(body.prompt || '')) jobs[id] = { imageUrl:url(1), imageUrls:Array.from({ length:draftCount }, (_, index) => ({ url:url(index + 1) })), buttons:buttons(['U1', 'U2', 'U3', 'U4']) };
+      else if (body.prompt) jobs[id] = { imageUrl:url('grid'), imageUrls:[1, 2, 3, 4].map(index => ({ url:url(index) })), buttons:buttons(['U1', 'U2', 'U3', 'U4', 'V1']) };
       else {
         actions.push(body);
         if (body.customId.startsWith('MJ::')) jobs[id] = { imageUrl:url('grid'), imageUrls:[1, 2, 3, 4].map(index => ({ url:url(index) })), buttons:buttons(['U1', 'U2', 'U3', 'U4']) };
@@ -217,6 +218,21 @@ test('a Midjourney picture is upscaled to 4K once, from the client and the open 
   assert.deepEqual(await refused('pan', { image_id:source.id }), [400, 'invalid_parameter', 'direction']);
   assert.deepEqual(await refused('vary', { image_id:one.body.id }), [400, 'action_not_supported', 'image_id'], 'a 4K picture has no variations');
   assert.deepEqual(await refused('vary', { image_id:'img_0123456789abcdef' }), [404, 'not_found', null]);
+
+  // A draft group is 24 pictures for the price of one group, in the API and in the client.
+  const drafted = await generate('midjourney-v8.2', { draft:true });
+  assert.deepEqual([drafted.status, drafted.n, drafted.draft, drafted.data.length, new Set(drafted.data.map(item => item.url)).size], ['completed', 24, true, 24, 24], JSON.stringify(drafted).slice(0, 600));
+  assert.deepEqual([drafted.data.map(item => item.index).at(-1), drafted.data.some(item => item.upscalable || item.variable)], [23, false]);
+  assert.equal(drafted.credits, (await generate('midjourney-v8.2')).credits);
+  const clientDrafts = (await call('POST', '/api/generations', { type:'image', modelId:'midjourney', prompt:'a fox', midjourneyOptions:{ resolution:'1k', aspectRatio:'1:1', draft:true }, requestId:'client-drafts' })).body.tasks;
+  await clientDone(clientDrafts[23].id);
+  const [leadDraft, lastDraft] = await Promise.all([clientTask(clientDrafts[0].id), clientTask(clientDrafts[23].id)]);
+  assert.deepEqual(leadDraft.draftIds, clientDrafts.map(task => task.id));
+  assert.deepEqual([lastDraft.draftGroupId, lastDraft.draftIds, lastDraft.creditStatus], [leadDraft.id, undefined, 'included']);
+  assert.equal((await clientTask(picture.id)).draftGroupId, undefined);
+  draftCount = 4;
+  const short = await generate('midjourney-v8.2', { draft:true });
+  assert.deepEqual([short.status, short.credits], ['failed', 0], 'a group with pictures missing is not charged');
 
   // Once the original is gone the credits come back and the button goes away.
   expired = true;

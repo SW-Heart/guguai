@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { collapseDraftGroups, isDraftGroup } from '../public/features/generation/draft-groups.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -23,7 +24,7 @@ function fixture(route = 'image') {
   const events = [];
   const context = vm.createContext({
     state:{ route, generationTab:'works', initialSyncReady:true, tasks:[image, video], generationPreparations:[], files:[] },
-    lastTaskRender:{}, $:() => grid, syncGenerationTab() {},
+    lastTaskRender:{}, collapseDraftGroups, isDraftGroup, openDraftGroupId:'', $:() => grid, syncGenerationTab() {},
     fileById:() => ({ localStatus:'saved' }), transientFailureVisible:() => false,
     compareTasksByRecency:() => 0, emptyState:() => '', generationLoadingSkeleton:() => '',
     taskCard:task => task.id, taskRenderSignature:task => task.id, bindTaskCard() {},
@@ -77,7 +78,7 @@ test('returning to loaded history does not clear records or reset pagination', (
 
 test('generation navigation fix uses the current versioned application entry', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(html.includes('/app.js?v=710'));
+  assert.ok(html.includes('/app.js?v=711'));
   assert.ok(!html.includes('/app.js?v=512'));
 });
 

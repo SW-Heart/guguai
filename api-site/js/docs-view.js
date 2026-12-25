@@ -1,8 +1,8 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
-import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=10';
-import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=22';
-import { guidePages } from './docs-guides.js?v=11';
+import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=11';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=23';
+import { guidePages } from './docs-guides.js?v=12';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];

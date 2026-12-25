@@ -90,6 +90,6 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const allowed = triesEachRouteOnce(task) || earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
   if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
-  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true });
+  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true });
   return wordsRefused && next?.provider !== 'tuzi' ? null : next;
 }

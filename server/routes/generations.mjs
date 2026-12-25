@@ -1,5 +1,5 @@
 import { MASKED_EDIT_BODY_LIMIT } from '../../services/masked-edit.mjs';
-import { MIDJOURNEY_EDIT_IMAGE_LIMIT, midjourneyEditModelId, midjourneyModel, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
+import { MIDJOURNEY_DRAFT_SIZE, MIDJOURNEY_EDIT_IMAGE_LIMIT, MIDJOURNEY_GROUP_SIZE, midjourneyEditModelId, midjourneyModel, midjourneyQuantity, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
 import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
 import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
@@ -106,7 +106,6 @@ export function createGenerationRouteHandler({
     fixedModels?.image,
     ...(imageModelIds ? [...imageModelIds] : []),
   ].filter(Boolean));
-  const midjourneyOutputCount = 4;
   const imageQualities = new Set(['low', 'medium', 'high']);
   // 版本由所选模型决定；旧客户端或缓存页面仍可能带其他版本号，忽略即可，不报错。
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
@@ -154,7 +153,7 @@ export function createGenerationRouteHandler({
     const exp = expOption ? integerOption('exp', 0, 0, 100) : 0;
     const profileCodes = normalizeProfileCodes(input.profileCodes);
     if (profileCodes === null) throw Object.assign(new Error(`个人风格编号只能包含字母和数字，最多 ${MIDJOURNEY_PROFILE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
-    const draft = draftOption && !edit && Boolean(input.draft);
+    const draft = draftOption && !edit && (Boolean(input.draft) || typed.switches.has('draft') && resolution !== '2k');
     if (draft && resolution === '2k') throw Object.assign(new Error('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'), { statusCode:400 });
     return {
       // 该版本不支持的选项仍可传入，但不会生效。
@@ -525,7 +524,7 @@ export function createGenerationRouteHandler({
       if (charLength(prompt) > promptLimit) return sendJson(res, 400, { error:`当前模型的描述最多 ${promptLimit} 个字符，请精简后重试，或换用其他模型` }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
-    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, claim:!previewOnly }) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;
@@ -546,11 +545,11 @@ export function createGenerationRouteHandler({
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(tuziImageCredits[imageQuality]) }
         : pricing;
     const imagePriceQuality = isMidjourney ? midjourneyPriceTier(pricedModelId, midjourneyOptions.resolution, { edit:editing }).quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
-    const quantity = input.quantity === undefined ? (isMidjourney ? midjourneyOutputCount : 1) : Number(input.quantity);
-    const maxQuantity = type === 'image' ? (isMidjourney ? 8 : 10) : 4;
-    const invalidMidjourneyQuantity = isMidjourney && quantity % midjourneyOutputCount !== 0;
-    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > maxQuantity || invalidMidjourneyQuantity) {
-      const message = isMidjourney ? 'Midjourney 生成数量需为 4 的倍数（4–8）' : `${type === 'image' ? '图片' : '视频'}生成数量需为 1–${maxQuantity} 的整数`;
+    const midjourneyOutputCount = midjourneyOptions?.draft ? MIDJOURNEY_DRAFT_SIZE : MIDJOURNEY_GROUP_SIZE;
+    const quantity = isMidjourney ? midjourneyQuantity(input.quantity ?? midjourneyOutputCount, midjourneyOptions.draft) : input.quantity === undefined ? 1 : Number(input.quantity);
+    const maxQuantity = type === 'image' ? 10 : 4;
+    if (!Number.isSafeInteger(quantity) || quantity < 1 || !isMidjourney && quantity > maxQuantity) {
+      const message = isMidjourney ? midjourneyOptions.draft ? '草稿模式的生成数量需为 24 或 48' : 'Midjourney 生成数量需为 4 的倍数（4–8）' : `${type === 'image' ? '图片' : '视频'}生成数量需为 1–${maxQuantity} 的整数`;
       return sendJson(res, 400, { error:message }), true;
     }
     const taskIds = generationRequestId ? Array.from({ length:quantity }, (_, index) => quantity === 1 ? generationRequestId : `${generationRequestId}-${index + 1}`) : Array.from({ length:quantity }, () => randomId());

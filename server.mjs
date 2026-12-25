@@ -79,7 +79,7 @@ import { createGenerationLifecycleService } from './services/generations.mjs';
 import { uploadReferenceFileWithRetry } from './services/reference-upload.mjs';
 import { createGenerationRecoveryService } from './services/generation-recovery.mjs';
 import { createMediaArchiveService } from './services/media-archive.mjs';
-import { MIDJOURNEY_MODELS, midjourneyModel } from './lib/midjourney-models.mjs';
+import { MIDJOURNEY_GROUP_SIZE, MIDJOURNEY_MODELS, midjourneyModel } from './lib/midjourney-models.mjs';
 import { createMidjourneyGridService } from './services/midjourney-grid.mjs';
 import { createRuntimeLifecycle } from './services/runtime-lifecycle.mjs';
 import { bodyBuffer, bodyForm, bodyJson, mutationAllowed, publicHttpErrorBody, publicHttpErrorMessage, requestTraceId, requestUrl, sendJson, sendText } from './server/http-protocol.mjs';
@@ -329,7 +329,6 @@ const imageSizes = new Set(['1:1', '3:2', '2:3', '16:9', '9:16', '1:2', '2:1', '
 const tuziImageSizes = new Set(['1024x1024', '2048x2048', '2880x2880', '816x1232', '1360x2048', '2352x3520', '1232x816', '2048x1360', '3520x2352', '880x1184', '1552x2080', '2336x3120', '1184x880', '2080x1552', '3120x2336', '1360x768', '2048x1152', '3536x1984', '768x1360', '1152x2048', '1984x3536', '720x1440', '1024x2048', '1920x3840', '1440x720', '2048x1024', '3840x1920', '1120x896', '1920x1536', '3200x2560', '896x1120', '1536x1920', '2560x3200', 'auto']);
 const tuziImageTiers = new Set(['1k', '2k', '4k']);
 const tuziImageCredits = Object.freeze({ '1k':1, '2k':2, '4k':4 });
-const midjourneyOutputCount = 4;
 // This is the persistence envelope shared by every configured video model.
 // Model-specific validation still happens in validateVideoRequest; keeping the
 // union here prevents a valid professional-workbench choice from being silently
@@ -641,6 +640,11 @@ function publicGeneration(task) {
   const value = Object.fromEntries(publicGenerationFields
     .filter(field => Object.hasOwn(task, field))
     .map(field => [field, field === 'prompt' ? visibleGenerationPrompt(task) : task[field]]));
+  // Drafts of one job are shown together. The first one lists them all.
+  if (task.midjourneyOptions?.draft && task.midjourneyOutputCount > 4) {
+    value.draftGroupId = task.midjourneyPrimaryId;
+    if (task.id === task.midjourneyPrimaryId) value.draftIds = task.midjourneyOutputIds;
+  }
   // The picture that was painted on, not the cut-out copy made for the job.
   if (task.maskedSource) value.referenceAssetIds = [task.maskedSource.assetId].filter(Boolean);
   if (task.musicMode) {
@@ -822,7 +826,7 @@ function publicPlatformPrices(pricing, videoCapabilities) {
       const credits = modelPrice(pricing, imageModel.id, quality, imageModel.id === imageModelIds.gptImage25
         ? tuziImageCredits[quality.toLowerCase()]
         : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : midjourneyModel(imageModel.id) ? midjourneyPrices(imageModel.id).find(item => item.quality === quality).credits : pricing.imagePerRequest);
-      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(midjourneyModel(imageModel.id) ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
+      items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(midjourneyModel(imageModel.id) ? { imagesPerRequest:MIDJOURNEY_GROUP_SIZE } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
   if (image4kAvailable()) {
@@ -2197,7 +2201,7 @@ function scheduleGenerationArchive(userId, task) {
 function isMidjourneyGridTask(task) {
   return Boolean(midjourneyModel(task?.modelId))
     && Array.isArray(task.midjourneyOutputIds)
-    && task.midjourneyOutputIds.length === midjourneyOutputCount;
+    && task.midjourneyOutputIds.length > 1;
 }
 function isMidjourneyGridChild(task) {
   return isMidjourneyGridTask(task) && Number(task.midjourneyOutputIndex) > 0;
@@ -2312,7 +2316,10 @@ async function completeGenerationResult(userId, task, result) {
   // carry a stale retry indicator into a later client refresh.
   clearPollFailureState(task);
   if (isMidjourneyGridTask(task)) {
-    task.midjourneyImageUrls = Array.isArray(result.urls) && result.urls.length === midjourneyOutputCount ? result.urls : [];
+    const urls = Array.isArray(result.urls) ? result.urls : [], expected = task.midjourneyOutputIds.length;
+    // Drafts come as single pictures only; there is no grid to cut them from.
+    if (task.midjourneyOptions?.draft && urls.length < expected) throw Object.assign(new Error('图片任务返回的图片不完整'), { provider:task.provider, providerTaskId:task.providerTaskId, upstreamTerminal:true });
+    task.midjourneyImageUrls = urls.length >= expected ? urls.slice(0, expected) : [];
     if (supportsActions(task, result)) task.midjourneyJob = image4kJob(task);
     if (supports4k(task, result)) task.midjourney4kJob = image4kJob(task);
     task.archivePending = true;

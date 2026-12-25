@@ -40,12 +40,12 @@ test('Niji 8 is its own model and leaves out what it cannot use', () => {
   }
 });
 
-test('a draft job keeps the first four of its single images', async () => {
+test('a draft job returns all 24 of its single images', async () => {
   const urls = Array.from({ length:24 }, (_, index) => ({ url:`https://cdn.example/${index}.png` }));
   const provider = createTuziMidjourneyProvider({ baseUrl:'https://tuzi.example', apiKey:'k', fetchJson:async () => ({ status:'SUCCESS', imageUrl:urls[0].url, imageUrls:urls }),
     sleep:async () => {}, trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 1000, videoPollRequestSignal:() => undefined, videoPollTimeoutError:() => new Error('timeout'),
     videoPollStartedAt:() => 0, imageMaxPollDurationMs:1000, upstreamRequestErrorDetail:error => error.message, errorMessage:value => value });
-  assert.deepEqual((await provider.pollImage('j', {}, 0, { immediate:true })).urls, urls.slice(0, 4).map(item => item.url));
+  assert.deepEqual((await provider.pollImage('j', {}, 0, { immediate:true })).urls, urls.map(item => item.url));
 });
 
 test('a refused parameter is reported as such and no other channel is tried', () => {
