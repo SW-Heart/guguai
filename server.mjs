@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { conservativeInputTokenUpperBound, creditsToMicro, llmRatesFromEnv, llmReservationMicro, normalizeWallet } from './lib/billing.mjs';
 import { closeDatabase, openDatabase, resolveDbFile, sql, tx } from './lib/db.mjs';
 import { chargeGenerationBatchMicro, chargeGenerationMicro, configureLedger, markLlmBillingReconcile, recentCreditEntries, refundGenerationMicro, releaseLlmCredits, reserveLlmCredits, settleLlmCredits, walletOf } from './lib/ledger.mjs';
+import { onboardingPending } from './lib/onboarding.mjs';
 import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listLyricsGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
 import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
 import { STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
@@ -458,7 +459,7 @@ const publicUser = user => ({
   nickname: user.nickname || '',
   displayName: user.nickname || user.username,
   phoneNumber: user.phoneNumber || '',
-  preferences: { autoPromptRepair: autoPromptRepairEnabled(user) },
+  preferences: { autoPromptRepair: autoPromptRepairEnabled(user), onboarding: onboardingPending(user) },
   role: user.role || 'user',
   status: user.status || 'active',
   credits: normalizeWallet(user).balance,

@@ -47,6 +47,8 @@ export function createAccountRepository({ sql, tx, parseUserRow } = {}) {
 
   function insertUser(user) {
     const username = String(user.username).toLowerCase();
+    // 短信注册、后台建号都走这里，新用户首次进入客户端时会看到功能介绍。
+    const preferences = (user.role ?? 'user') === 'user' ? { onboarding:true, ...user.preferences } : user.preferences;
     const nickname = user.nickname === null || user.nickname === undefined
       ? null
       : String(user.nickname).trim() || null;
@@ -73,7 +75,7 @@ export function createAccountRepository({ sql, tx, parseUserRow } = {}) {
       balanceMicro: user.creditBalanceMicro ?? 0,
       heldMicro: user.creditHeldMicro ?? 0,
       createdAt: user.createdAt,
-      docJson: JSON.stringify({ ...user, username, nickname }),
+      docJson: JSON.stringify({ ...user, username, nickname, preferences }),
     });
     return user;
   }

@@ -275,6 +275,11 @@ try {
   r = await call('PATCH', '/api/auth/profile', { nickname: '烟火用户', password: 'newpassword1234' });
   check('登录后可以设置昵称和密码', () => { assert.equal(r.status, 200); assert.equal(r.body.user.nickname, '烟火用户'); });
   check('违禁词自动优化默认开启', () => assert.equal(r.body.user.preferences.autoPromptRepair, true));
+  check('新注册用户会看到功能介绍', () => assert.equal(r.body.user.preferences.onboarding, true));
+  r = await call('PATCH', '/api/auth/profile', { preferences: { onboarding: true } });
+  check('功能介绍不能被重新标记为未看', () => assert.equal(r.status, 400));
+  r = await call('PATCH', '/api/auth/profile', { preferences: { onboarding: false } });
+  check('看过功能介绍后会记住', () => assert.equal(r.body.user.preferences.onboarding, false));
   r = await call('PATCH', '/api/auth/profile', { preferences: { autoPromptRepair: false } });
   check('可以单独关闭违禁词自动优化', () => { assert.equal(r.status, 200); assert.equal(r.body.user.preferences.autoPromptRepair, false); assert.equal(r.body.user.nickname, '烟火用户'); });
   r = await call('PATCH', '/api/auth/profile', { preferences: { autoPromptRepair: 'no' } });

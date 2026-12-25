@@ -98,7 +98,7 @@ test('late startup completions cannot overwrite a startup failure', async () => 
   assert.equal(updates.length, count);
 });
 
-function startupDialogsHarness({ unread = true } = {}) {
+function startupDialogsHarness({ unread = true, newUser = false } = {}) {
   const timers = [];
   const events = [];
   let current = true;
@@ -127,6 +127,7 @@ function startupDialogsHarness({ unread = true } = {}) {
       if (unread) { notification.open = true; activeDialog = notification; }
       return unread;
     } },
+    onboardingController:{ openForNewUser:() => { if (newUser) events.push('welcome'); return newUser; } },
     openModelPriceDialog:options => {
       assert.equal(options.auto, true);
       events.push('price');
@@ -141,6 +142,13 @@ function startupDialogsHarness({ unread = true } = {}) {
     block:() => { const blocker = dialog(); blocker.open = true; activeDialog = blocker; return blocker; },
   };
 }
+
+test('a new user sees the welcome guide instead of messages and prices', () => {
+  const h = startupDialogsHarness({ newUser:true });
+  h.tick();
+  h.tick();
+  assert.deepEqual(h.events, ['welcome']);
+});
 
 test('startup shows unread messages before the daily price dialog', () => {
   const h = startupDialogsHarness();
@@ -220,7 +228,7 @@ test('the workspace opens after configuration while other data loads, and messag
 test('notification startup changes update both the module and HTML cache keys', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(source.includes('./features/notifications/controller.js?v=12'));
-  assert.ok(html.includes('/app.js?v=705'));
+  assert.ok(html.includes('/app.js?v=706'));
   assert.doesNotMatch(source, /notifications\/controller\.js\?v=[67]\b/);
   assert.doesNotMatch(html, /app\.js\?v=467\b/);
 });

@@ -40,6 +40,7 @@ import { createProjectLibrary, openProjectTypeDialog } from './features/projects
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';
 import { createPromptPrecheck } from './features/prompt-precheck/guard.js?v=4';
 import { createErrorReporter } from './features/errors/reporter.js?v=1';
+import { createOnboardingController } from './features/onboarding/controller.js?v=1';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -218,6 +219,22 @@ const dramaCreateDialog = createDramaStyleDialog({ api, esc, toast, isCurrent:re
 const { load:loadNotifications, render:renderNotifications, setPanelOpen:setNotificationPanelOpen, schedulePanelClose:scheduleNotificationPanelClose, markRead:markNotificationRead, markAllRead:markAllNotificationsRead } = notificationController;
 const feedbackController = createFeedbackController({ api, toast, closeNotifications:() => setNotificationPanelOpen(false), getClientInfo:() => desktopClientInfo });
 feedbackController.init();
+const setAccountMenuOpen = open => {
+  $('#accountMenu').classList.toggle('hidden', !open);
+  $('#accountButton').setAttribute('aria-expanded', String(open));
+  if (!open) setNotificationPanelOpen(false);
+};
+const onboardingController = createOnboardingController({
+  api, getUser:() => state.user, setMenuOpen:setAccountMenuOpen,
+  // 看到欢迎弹窗的当天不再自动弹出模型价格。
+  onWelcome:() => markModelPricesAutoOpened(),
+  openHelp:() => window.open('/help#quick-start', '_blank', 'noopener'),
+});
+$('#onboardingButton').onclick = event => {
+  event.stopPropagation();
+  setAccountMenuOpen(false);
+  onboardingController.openWelcome();
+};
 const supportLogController = createSupportLogController({ api, toast, closeNotifications:() => setNotificationPanelOpen(false), getClientInfo:() => desktopClientInfo, getSyncInfo:() => desktopSyncInfo });
 const generationPresentation = createGenerationPresentation({ escapeHtml:esc });
 const { taskProgress, videoProgressLabel, videoProgressMarkup, generationPreparationMarkup } = generationPresentation;
@@ -1764,6 +1781,7 @@ function clearDesktopAccountState() {
     if (job.revokePreview && job.previewUrl) URL.revokeObjectURL(job.previewUrl);
   });
   dramaCreateDialog.close();
+  onboardingController.reset();
   dramaController?.resetForAccount?.();
   assistantController?.dispose();assistantController=null;
   projectLibrary.reset();
@@ -2053,6 +2071,8 @@ function scheduleStartupDialogs(isStartupCurrent) {
       activeDialog.addEventListener('close', scheduleNext, { once:true });
       return;
     }
+    // 新用户先看功能介绍；未读消息仍可在账户菜单里查看。
+    if (!notificationChecked && onboardingController.openForNewUser()) return;
     if (!notificationChecked) {
       notificationChecked = true;
       if (notificationController.openLatestUnread()) {

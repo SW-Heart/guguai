@@ -151,8 +151,9 @@ export function createAuthRouteHandler({
       let preferences;
       if (hasPreferences) {
         if (!input.preferences || typeof input.preferences !== 'object' || Array.isArray(input.preferences)
-          || Object.keys(input.preferences).some(key => key !== 'autoPromptRepair')
-          || (input.preferences.autoPromptRepair !== undefined && typeof input.preferences.autoPromptRepair !== 'boolean')) {
+          || Object.keys(input.preferences).some(key => !['autoPromptRepair', 'onboarding'].includes(key))
+          || (input.preferences.autoPromptRepair !== undefined && typeof input.preferences.autoPromptRepair !== 'boolean')
+          || (input.preferences.onboarding !== undefined && input.preferences.onboarding !== false)) {
           sendJson(res, 400, { error:'设置格式不正确' }); return true;
         }
         preferences = { ...input.preferences };

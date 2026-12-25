@@ -1,0 +1,24 @@
+/* 新手介绍：欢迎弹窗与功能位置说明。 */
+.onboarding-welcome { width: min(420px, calc(100% - 32px)); border: 1px solid rgb(var(--theme-line-rgb, 223 221 239) / .8); border-radius: 24px; background: linear-gradient(145deg, rgb(var(--theme-panel-rgb, 255 255 255) / .98), var(--theme-panel, #f8f7ff)); box-shadow: 0 30px 80px rgba(33,31,64,.22), inset 0 1px 0 rgb(var(--theme-highlight-rgb, 255 255 255) / .9); -webkit-app-region: no-drag; }
+.onboarding-welcome::backdrop { background: rgba(24,27,46,.36); backdrop-filter: blur(8px); }
+.onboarding-welcome-card { display: grid; justify-items: center; gap: 8px; padding: 36px 28px 28px; text-align: center; }
+.onboarding-welcome .brand-gem { width: 52px; height: 52px; margin-bottom: 10px; border-radius: 15px; }
+.onboarding-welcome .brand-gem::before { width: 22px; height: 7px; left: 9px; top: 14px; }
+.onboarding-welcome .brand-gem::after { width: 22px; height: 7px; right: 9px; bottom: 14px; }
+.onboarding-welcome h2 { margin: 0; font-size: 21px; font-weight: 600; line-height: 1.4; }
+.onboarding-welcome p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+.onboarding-welcome footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 22px; }
+.onboarding-welcome footer button { min-width: 96px; min-height: 40px; padding: 0 18px; }
+.onboarding-welcome button:focus-visible, .onboarding-tour button:focus-visible { outline: 3px solid var(--brand-line); outline-offset: 2px; }
+
+.onboarding-tour { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-app-region: no-drag; }
+.onboarding-tour::backdrop { background: transparent; backdrop-filter: none; }
+.onboarding-spot { position: fixed; border: 2px solid var(--brand-line); border-radius: 12px; box-shadow: 0 0 0 200vmax rgba(24,27,46,.46); pointer-events: none; transition: left var(--ease), top var(--ease), width var(--ease), height var(--ease); }
+.onboarding-tip { position: fixed; width: min(340px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--glass-line); border-radius: 18px; color: var(--ink); background: rgb(var(--theme-panel-rgb, 255 255 255) / .97); box-shadow: var(--shadow-float); }
+.onboarding-tip h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
+.onboarding-tip p { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.75; }
+.onboarding-tip footer { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.onboarding-tip footer button { min-height: 36px; padding: 0 13px; font-size: 13px; }
+.onboarding-tip [hidden] { display: none; }
+.onboarding-count { margin-right: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .onboarding-spot { transition: none; } }
