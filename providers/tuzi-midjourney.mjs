@@ -1,4 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
+import { causedByUserInput } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
@@ -150,7 +151,8 @@ export function createTuziMidjourneyProvider({
             generationAttempt:(Number(task.generationRetryCount) || 0) + 1,
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
-          console.error('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          // Only errors reach the issue center; a refusal of the user's own input is not one.
+          console[causedByUserInput(error, task) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;
