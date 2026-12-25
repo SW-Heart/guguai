@@ -19,7 +19,7 @@ const VIEWS = Object.freeze({
   '/logs':{ title:'调用日志', render:() => loadLogs({ reset:true }) },
   '/billing':{ title:'充值', render:() => renderBilling() },
 });
-Object.assign(state, { logCursor:null, loginMode:'sms', payOrder:null, payTimer:null, editingKeyId:null });
+Object.assign(state, { logCursor:null, loginMode:'sms', payOrder:null, replacedPayOrders:[], payTimer:null, editingKeyId:null });
 
 // ---------------------------------------------------------------- screens
 
@@ -33,6 +33,8 @@ function showScreen(name) {
 
 function showGuest() {
   stopPayPolling();
+  state.payOrder = null;
+  state.replacedPayOrders = [];
   stopTaskPolling();
   closeAccountMenu();
   closeClientMenu();
@@ -566,38 +568,62 @@ function setPayState(mode) {
   $('#payResultText').textContent = result.text;
 }
 
-function finishPayment(mode) {
-  stopPayPolling();
-  state.payOrder = null;
-  setPayState(mode);
+// A buyer can start a new order and still pay the previous QR code, so replaced
+// orders stay under watch until they settle or the polling window ends.
+function replacePayOrder(orderId) {
+  if (state.payOrder && state.payOrder !== orderId) state.replacedPayOrders = [state.payOrder, ...state.replacedPayOrders].slice(0, 3);
+  state.payOrder = orderId;
+}
+
+// A stalled connection must not hold up the next check.
+async function queryPayOrder(orderId) {
+  let timer;
+  try {
+    return await Promise.race([
+      api(`/api/payments/wechat/orders/${orderId}/query`, { method:'POST' }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('网络连接较慢，请稍后再试')), 20_000); }),
+    ]);
+  } finally { clearTimeout(timer); }
 }
 
 async function checkPayment({ manual = false } = {}) {
-  const orderId = state.payOrder;
-  if (!orderId) return;
-  try {
-    const data = await api(`/api/payments/wechat/orders/${orderId}/query`, { method:'POST' });
-    if (state.payOrder !== orderId) return;
-    if (data.order?.status === 'PAID') {
-      finishPayment('paid');
-      state.wallet = null;
-      await refreshWallet();
-      loadLedger();
-      if (!$('#payDialog').open) toast('充值成功，积分已到账');
-    } else if (data.order?.status === 'CLOSED') {
-      finishPayment('closed');
-    } else if (manual) toast('暂未查到支付结果，请稍候');
-  } catch (error) { if (manual) toast(error.message); }
+  const orderIds = [state.payOrder, ...state.replacedPayOrders].filter(Boolean);
+  if (!orderIds.length) return;
+  const results = await Promise.allSettled(orderIds.map(queryPayOrder));
+  const orders = results.map((result, index) => ({ id:orderIds[index], status:result.value?.order?.status, error:result.reason }))
+    .filter(item => item.id === state.payOrder || state.replacedPayOrders.includes(item.id));
+  const paid = orders.some(item => item.status === 'PAID');
+  const ended = orders.filter(item => ['PAID', 'CLOSED', 'REFUNDED', 'REFUNDING'].includes(item.status)).map(item => item.id);
+  const current = orders.find(item => item.id === state.payOrder);
+  state.replacedPayOrders = state.replacedPayOrders.filter(id => !ended.includes(id));
+  if (paid) {
+    // The unpaid QR code may still be paid later; keep watching it quietly.
+    if (ended.includes(state.payOrder)) state.payOrder = null;
+    replacePayOrder(null);
+    setPayState('paid');
+    if (!$('#payDialog').open) toast('充值成功，积分已到账');
+    state.wallet = null;
+    try { await refreshWallet(); } catch {}
+    loadLedger();
+  } else if (current && ended.includes(current.id)) {
+    state.payOrder = null;
+    setPayState('closed');
+  } else if (manual && current) toast(current.error?.message || '暂未查到支付结果，请稍候');
 }
 
 function schedulePayPolling(startedAt = Date.now()) {
   stopPayPolling();
-  state.payTimer = setTimeout(async () => {
+  const timer = setTimeout(async () => {
     await checkPayment();
-    if (!state.payOrder) return;
-    if (Date.now() - startedAt > 10 * 60_000) { $('#payStatus').textContent = '如已完成支付，请点击“我已支付”'; return; }
+    // A newer order or a sign-out has taken over the schedule.
+    if (state.payTimer !== timer || (!state.payOrder && !state.replacedPayOrders.length)) return;
+    if (Date.now() - startedAt > 10 * 60_000) {
+      if (state.payOrder) $('#payStatus').textContent = '如已完成支付，请点击“我已支付”';
+      return;
+    }
     schedulePayPolling(startedAt);
   }, 3000);
+  state.payTimer = timer;
 }
 
 async function submitRecharge(event) {
@@ -608,10 +634,9 @@ async function submitRecharge(event) {
   if (!Number.isInteger(amount) || amount < 1 || amount > 10000) { error.textContent = '请输入 1–10000 的整数金额'; error.hidden = false; return; }
   const submit = $('#rechargeSubmit');
   submit.disabled = true;
-  stopPayPolling();
   try {
     const data = await api('/api/payments/wechat/orders', { method:'POST', body:{ amount:String(amount) } });
-    state.payOrder = data.order.outTradeNo;
+    replacePayOrder(data.order.outTradeNo);
     const qr = $('#payQr');
     qr.hidden = !data.qrCodeUrl;
     if (data.qrCodeUrl) qr.src = data.qrCodeUrl; else qr.removeAttribute('src');

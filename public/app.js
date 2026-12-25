@@ -828,6 +828,10 @@ let toastCloseTimer;
 let alipayPaymentPollTimer = 0;
 const orderPaymentProvider = orderNo => String(orderNo).startsWith('WX') ? 'wechat' : 'alipay';
 let paymentPollingStartedAt = 0;
+// A buyer can start a new order and still pay the previous QR code, so replaced
+// orders stay under watch until they settle or the polling window ends.
+const maxReplacedPaymentOrders = 3;
+let replacedPaymentOrders = [];
 let wechatPayCountdownTimer = 0;
 let wechatPayExpiresAt = 0;
 let paymentSuccessCountFrame = 0;
@@ -1227,47 +1231,76 @@ function closeWechatPayDialog({ restoreFocus = true } = {}) {
 function stopAlipayPaymentPolling() { clearTimeout(alipayPaymentPollTimer); alipayPaymentPollTimer = 0; }
 function scheduleAlipayPaymentPolling() {
   stopAlipayPaymentPolling();
-  if (!state.alipayOrderNo) return;
+  if (!state.alipayOrderNo && !replacedPaymentOrders.length) return;
   paymentPollingStartedAt ||= Date.now();
-  if (Date.now() - paymentPollingStartedAt > 600000) { setAlipayStatus('自动查询已暂停，请点击刷新支付状态。'); return; }
+  if (Date.now() - paymentPollingStartedAt > 600000) {
+    if (state.alipayOrderNo) setAlipayStatus('自动查询已暂停，请点击刷新支付状态。');
+    return;
+  }
   alipayPaymentPollTimer = window.setTimeout(() => { void refreshAlipayPayment({ polling:true }); }, 5000);
 }
+function trackPaymentOrder(orderNo) {
+  if (state.alipayOrderNo && state.alipayOrderNo !== orderNo) {
+    replacedPaymentOrders = [state.alipayOrderNo, ...replacedPaymentOrders].slice(0, maxReplacedPaymentOrders);
+  }
+  state.alipayOrderNo = orderNo;
+  sessionStorage.setItem(alipayOrderStorageKey(state.user), orderNo);
+}
 async function refreshAlipayPayment({ polling = false } = {}) {
-  if (!state.alipayOrderNo) return;
-  const requestAccount = accountScope.snapshot();
   const requestedOrderNo = state.alipayOrderNo;
+  const orderNos = [requestedOrderNo, ...replacedPaymentOrders].filter(Boolean);
+  if (!orderNos.length) return;
+  const requestAccount = accountScope.snapshot();
   const button = $('#alipayRefreshPayment');
   const checkButton = $('#wechatPayCheck');
   button.disabled = true;
   if (!polling) { checkButton.disabled = true; checkButton.setAttribute('aria-busy', 'true'); setAlipayStatus('正在确认付款结果…'); }
   try {
-    const result = await api(`/api/payments/${orderPaymentProvider(state.alipayOrderNo)}/orders/${encodeURIComponent(state.alipayOrderNo)}/query`, { method:'POST', body:'{}' });
-    if (!accountScope.isCurrent(requestAccount) || state.alipayOrderNo !== requestedOrderNo) return;
-    if (result.order?.status === 'PAID') {
-      stopAlipayPaymentPolling();
-      closeWechatPayDialog({ restoreFocus:false });
-      sessionStorage.removeItem(alipayOrderStorageKey(state.user));
+    const results = await Promise.allSettled(orderNos.map(orderNo =>
+      api(`/api/payments/${orderPaymentProvider(orderNo)}/orders/${encodeURIComponent(orderNo)}/query`, { method:'POST', body:'{}' })));
+    if (!accountScope.isCurrent(requestAccount)) return;
+    const isTracked = orderNo => orderNo === state.alipayOrderNo || replacedPaymentOrders.includes(orderNo);
+    const orders = results.map((result, index) => ({ orderNo:orderNos[index], order:result.value?.order, error:result.reason }))
+      .filter(item => isTracked(item.orderNo));
+    const paid = orders.filter(item => item.order?.status === 'PAID');
+    const ended = orders.filter(item => ['PAID', 'CLOSED', 'REFUNDED', 'REFUNDING'].includes(item.order?.status)).map(item => item.orderNo);
+    replacedPaymentOrders = replacedPaymentOrders.filter(orderNo => !ended.includes(orderNo));
+    if (paid.length) {
+      // The unpaid QR code may still be paid later; keep watching it quietly.
+      if (state.alipayOrderNo && !ended.includes(state.alipayOrderNo)) replacedPaymentOrders = [state.alipayOrderNo, ...replacedPaymentOrders].slice(0, maxReplacedPaymentOrders);
       state.alipayOrderNo = '';
-      paymentPollingStartedAt = 0;
+      sessionStorage.removeItem(alipayOrderStorageKey(state.user));
+      closeWechatPayDialog({ restoreFocus:false });
+      scheduleAlipayPaymentPolling();
       await loadCredits();
+      if (!accountScope.isCurrent(requestAccount)) return;
       setCreditBalance(state.creditWallet.balance);
-      const bonusCredits = Number(result.order.bonusGrantedCredits) || 0;
-      setAlipayStatus(`${creditText(result.order.credits)} 积分已到账${bonusCredits > 0 ? `，活动赠送 ${creditText(bonusCredits)} 积分` : ''}`, 'success');
+      const credits = paid.reduce((sum, item) => sum + (Number(item.order.credits) || 0), 0);
+      const bonusCredits = paid.reduce((sum, item) => sum + (Number(item.order.bonusGrantedCredits) || 0), 0);
+      setAlipayStatus(`${creditText(credits)} 积分已到账${bonusCredits > 0 ? `，活动赠送 ${creditText(bonusCredits)} 积分` : ''}`, 'success');
       renderCreditPurchase();
       if (window.guguDesktop?.payments?.complete) {
         try { await window.guguDesktop.payments.complete(); } catch {}
       }
-      showPaymentSuccess(result.order.credits, state.creditWallet.balance, bonusCredits);
-    } else if (['CLOSED', 'REFUNDED', 'REFUNDING'].includes(result.order?.status)) {
-      stopAlipayPaymentPolling();
+      showPaymentSuccess(credits, state.creditWallet.balance, bonusCredits);
+      return;
+    }
+    const current = orders.find(item => item.orderNo === state.alipayOrderNo);
+    if (current && ended.includes(current.orderNo)) {
+      state.alipayOrderNo = '';
+      sessionStorage.removeItem(alipayOrderStorageKey(state.user));
       markWechatPayExpired();
-      setAlipayStatus(result.order.status === 'CLOSED' ? '订单已关闭，请重新购买。' : result.order.status === 'REFUNDED' ? '订单已退款。' : '退款处理中，请稍后刷新。');
-    } else {
+      setAlipayStatus(current.order.status === 'CLOSED' ? '订单已关闭，请重新购买。' : current.order.status === 'REFUNDED' ? '订单已退款。' : '退款处理中，请稍后刷新。');
+      renderCreditPurchase();
+    } else if (current?.error) {
+      // One failed check must not end the automatic checks.
+      if (!polling) setAlipayStatus(current.error.message || '暂时无法确认支付状态', 'error');
+    } else if (current) {
       if (!polling) setAlipayStatus('暂未收到付款，完成支付后请再试一次。');
       else if ($('#wechatPayQr')?.dataset.state !== 'expired') setAlipayStatus('等待扫码付款…');
-      scheduleAlipayPaymentPolling();
     }
-  } catch (error) { if (accountScope.isCurrent(requestAccount)) setAlipayStatus(error.message || '暂时无法确认支付状态', 'error'); }
+    scheduleAlipayPaymentPolling();
+  }
   finally { button.disabled = false; checkButton.disabled = false; checkButton.removeAttribute('aria-busy'); }
 }
 async function startAlipayTopup() {
@@ -1288,8 +1321,7 @@ async function startAlipayTopup() {
     const input = provider === 'wechat' ? { amount } : { credits:state.alipayTopupCredits };
     const result = await api(`/api/payments/${provider}/orders`, { method:'POST', body:JSON.stringify(input) });
     if (!accountScope.isCurrent(requestAccount)) return;
-    state.alipayOrderNo = result.order.outTradeNo;
-    sessionStorage.setItem(alipayOrderStorageKey(state.user), state.alipayOrderNo);
+    trackPaymentOrder(result.order.outTradeNo);
     renderCreditPurchase();
     paymentPollingStartedAt = Date.now();
     if (provider === 'wechat') {
@@ -1826,6 +1858,7 @@ function clearDesktopAccountState() {
   syncMusicForm();
   tasksRequest = null;
   state.alipayOrderNo = '';
+  replacedPaymentOrders = [];
   paymentPollingStartedAt = 0;
   closeWechatPayDialog({ restoreFocus:false });
   stopAlipayPaymentPolling();

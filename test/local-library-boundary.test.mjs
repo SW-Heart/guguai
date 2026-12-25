@@ -68,7 +68,7 @@ test('frontend entrypoints use the current immutable cache keys', async () => {
   assert.ok(admin.includes('/guguadmin.css?v=43'));
   assert.ok(admin.includes('/guguadmin-routes.css?v=10'));
   assert.doesNotMatch(admin, /guguadmin(?:\.js\?v=30|\.css\?v=19|-routes\.css\?v=7)\b/);
-  assert.match(index, /\/app\.js\?v=711\b/);
+  assert.match(index, /\/app\.js\?v=713\b/);
   assert.doesNotMatch(index, /\/app\.js\?v=260\b/);
   assert.match(index, /\/styles\.css\?v=468/);
   assert.doesNotMatch(index, /reference-canvas\.css/, 'canvas styles load with the canvas workspaces');
@@ -102,8 +102,8 @@ test('account-scoped loaders ignore responses from an older session', () => {
   marketingPages.forEach(page => assert.match(page, /\/marketing\.js\?v=51/));
   assert.match(app, /const requestAccount = accountScope\.snapshot\(\);\n  const button = \$\('#alipayTopupButton'\)/);
   const refreshPaymentSource = app.slice(app.indexOf('async function refreshAlipayPayment'), app.indexOf('async function startAlipayTopup'));
-  assert.ok(refreshPaymentSource.includes('orderPaymentProvider(state.alipayOrderNo)'));
-  assert.ok(refreshPaymentSource.includes('if (!accountScope.isCurrent(requestAccount) || state.alipayOrderNo !== requestedOrderNo) return;'));
+  assert.ok(refreshPaymentSource.includes('orderPaymentProvider(orderNo)'));
+  assert.ok(refreshPaymentSource.includes('if (!accountScope.isCurrent(requestAccount)) return;'));
   const loadTasksStart = app.indexOf('async function loadTasks(');
   const loadTasksEnd = app.indexOf('\nfunction localFileAction', loadTasksStart);
   assert.match(app.slice(loadTasksStart, loadTasksEnd), /const requestAccount = accountScope\.snapshot\(\)/);
