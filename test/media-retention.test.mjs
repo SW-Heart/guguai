@@ -9,11 +9,11 @@ const day = 24 * 3600_000;
 const at = Date.parse('2026-10-20T00:00:00Z');
 const iso = offsetDays => new Date(at + offsetDays * day).toISOString();
 
-test('cloud copies count down from local save, upload, or a long fallback for undelivered output', () => {
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', localReadyAt:iso(-1), createdAt:iso(-20) }), at + 5 * day);
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:iso(-2) }), at + 4 * day);
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:iso(-2) }), at + 28 * day);
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'agent-edited-video', createdAt:iso(-31) }), at - day);
+test('cloud copies count down one day from local save or upload, and seven days for undelivered output', () => {
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', localReadyAt:iso(-0.5), createdAt:iso(-20) }), at + 0.5 * day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:iso(-2) }), at - day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:iso(-2) }), at + 5 * day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'agent-edited-video', createdAt:iso(-8) }), at - day);
   assert.equal(cloudCopyExpiresAt({ localReadyAt:iso(-10) }), null);
 });
 
@@ -38,10 +38,10 @@ const row = (id, asset) => ({ userId:'u1', id, asset:{ id, storageName:`${id}.mp
 
 test('expired copies are deleted and the record becomes local-only or expired', async () => {
   const rows = [
-    row('a1', { objectKey:'model-studio/u1/a1.mp4', localReadyAt:iso(-7) }),
-    row('a2', { objectKey:'model-studio/u1/a2.mp4', localReadyAt:iso(-1) }),
-    row('a3', { objectKey:'model-studio/u1/a3.mp4', source:'generation', objectUploadedAt:iso(-31) }),
-    row('a4', { objectKey:'model-studio/assets/u1/a4.png', source:'upload', objectUploadedAt:iso(-7) }),
+    row('a1', { objectKey:'model-studio/u1/a1.mp4', localReadyAt:iso(-1.1) }),
+    row('a2', { objectKey:'model-studio/u1/a2.mp4', localReadyAt:iso(-0.9) }),
+    row('a3', { objectKey:'model-studio/u1/a3.mp4', source:'generation', objectUploadedAt:iso(-7.1) }),
+    row('a4', { objectKey:'model-studio/assets/u1/a4.png', source:'upload', objectUploadedAt:iso(-1.1) }),
   ];
   const { service, deletedObjects, removedFiles } = harness(rows);
   const result = await service.sweepExpiredAssets();
@@ -58,9 +58,9 @@ test('expired copies are deleted and the record becomes local-only or expired', 
 
 test('dry runs change nothing, active tasks protect their files, and a cutoff clears old data', async () => {
   const rows = [
-    row('b1', { objectKey:'oline/u1/b1.mp4', localReadyAt:iso(-1), createdAt:iso(-40) }),
+    row('b1', { objectKey:'oline/u1/b1.mp4', localReadyAt:iso(-0.5), createdAt:iso(-40) }),
     row('b2', { objectKey:'model-studio/u1/b2.mp4', localReadyAt:iso(-8) }),
-    row('b3', { objectKey:'model-studio/u1/b3.mp4', localReadyAt:iso(-1), objectUploadedAt:iso(-1) }),
+    row('b3', { objectKey:'model-studio/u1/b3.mp4', localReadyAt:iso(-0.5), objectUploadedAt:iso(-0.5) }),
   ];
   const dry = harness(rows, { active:['b2'] });
   const preview = await dry.service.sweepExpiredAssets({ dryRun:true, before:at - 6 * day });

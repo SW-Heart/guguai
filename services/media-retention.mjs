@@ -1,13 +1,13 @@
 // Cloud copies of media are transfer buffers, not storage. Users keep their
-// files locally, so a cloud copy is deleted a few days after any device has
-// saved it. Diagnostic logs and desktop installers live outside these rules.
+// files locally, so a cloud copy is deleted a day after any device has saved
+// it. Diagnostic logs and desktop installers live outside these rules.
 import { API_DEVICE_ID } from '../repositories/api-platform.mjs';
 
 const dayMs = 24 * 3600_000;
 
 export const MEDIA_RETENTION_DEFAULTS = Object.freeze({
-  localCopyMs: 6 * dayMs,
-  undeliveredMs: 30 * dayMs,
+  localCopyMs: dayMs,
+  undeliveredMs: 7 * dayMs,
   // API callers download results themselves, so API output is kept briefly.
   apiResultMs: dayMs,
   referenceMs: dayMs,
@@ -21,7 +21,8 @@ function timestamp(value) {
 // Returns when the cloud copy of an asset may be deleted (ms since epoch).
 // - Files the user uploaded came from their own computer: countdown starts at upload.
 // - Anything the platform produced starts counting once a device saved it.
-// - Output no device ever saved is kept longer, for that rare case only.
+// - Output no device ever saved is kept longer, so a paid result is not lost
+//   when the app stays closed for a few days.
 export function cloudCopyExpiresAt(asset, { localCopyMs = MEDIA_RETENTION_DEFAULTS.localCopyMs, undeliveredMs = MEDIA_RETENTION_DEFAULTS.undeliveredMs, apiResultMs = MEDIA_RETENTION_DEFAULTS.apiResultMs } = {}) {
   if (!asset?.objectKey) return null;
   if (asset.originDeviceId === API_DEVICE_ID) {

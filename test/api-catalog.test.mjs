@@ -170,8 +170,8 @@ test('cloud copies of API results are kept for 24 hours', async () => {
   const day = 24 * 3600_000;
   assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:API_DEVICE_ID }), Date.parse(uploadedAt) + day);
   assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:uploadedAt, originDeviceId:API_DEVICE_ID }), Date.parse(uploadedAt) + day);
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + 6 * day);
-  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + 30 * day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'upload', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + day);
+  assert.equal(cloudCopyExpiresAt({ objectKey:'k', source:'generation', objectUploadedAt:uploadedAt, originDeviceId:'desktop' }), Date.parse(uploadedAt) + 7 * day);
 });
 
 test('Nano Banana API exposes and validates three resolution tiers', () => {

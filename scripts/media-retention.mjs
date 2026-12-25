@@ -3,9 +3,9 @@
 //
 //   node --env-file=.env scripts/media-retention.mjs [--before=2026-10-01T00:00:00Z] [--execute]
 //
-// --before defaults to six days ago: every cloud copy uploaded earlier is
-// removed regardless of delivery. Diagnostic logs and database backups are
-// never touched.
+// Without --before only copies past their normal countdown are removed. With it,
+// every cloud copy uploaded earlier goes too, regardless of delivery.
+// Diagnostic logs and database backups are never touched.
 import { appendFileSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -17,8 +17,8 @@ import { isDbBackupObjectKey } from '../lib/db-backup-offsite.mjs';
 
 const execute = process.argv.includes('--execute');
 const beforeArg = process.argv.find(arg => arg.startsWith('--before='))?.slice('--before='.length);
-const before = beforeArg ? Date.parse(beforeArg) : Date.now() - MEDIA_RETENTION_DEFAULTS.localCopyMs;
-if (!Number.isFinite(before)) throw new Error('--before 必须是有效时间');
+const before = beforeArg ? Date.parse(beforeArg) : null;
+if (before !== null && !Number.isFinite(before)) throw new Error('--before 必须是有效时间');
 const manifest = process.argv.find(arg => arg.startsWith('--manifest='))?.slice('--manifest='.length) || '';
 const record = (bucket, key) => { if (execute && manifest) appendFileSync(manifest, `${bucket}\t${key}\n`); };
 const gb = bytes => `${(bytes / 1024 ** 3).toFixed(2)}GB`;
@@ -49,7 +49,7 @@ async function* listObjects(target, targetBucket, prefix = '') {
 openDatabase({ file:null });
 const usersDir = path.join(resolveDataDir(), 'users');
 console.log(execute ? '模式：EXECUTE（将删除对象）' : '模式：DRY-RUN（不会删除任何对象；加 --execute 执行）');
-console.log(`强制到期：${new Date(before).toISOString()} 之前上传的云端副本`);
+if (before !== null) console.log(`强制到期：${new Date(before).toISOString()} 之前上传的云端副本`);
 
 const retention = createMediaRetentionService({
   listAssetsWithObjects,
@@ -75,11 +75,13 @@ for (const row of sql(`SELECT temporary_object_key AS temporaryKey, final_object
   referenced.add(row.temporaryKey);
   referenced.add(row.finalKey);
 }
+const orphanCutoff = before ?? Date.now() - MEDIA_RETENTION_DEFAULTS.localCopyMs;
 let orphans = 0;
 let orphanBytes = 0;
 for await (const object of listObjects(r2, bucket)) {
-  if (object.key.includes('/support-logs/') || isDbBackupObjectKey(object.key) || referenced.has(object.key)) continue;
-  if (object.lastModified.getTime() > before) continue;
+  // experiments/ holds the team's own finished videos, not user media.
+  if (object.key.startsWith('experiments/') || object.key.includes('/support-logs/') || isDbBackupObjectKey(object.key) || referenced.has(object.key)) continue;
+  if (object.lastModified.getTime() > orphanCutoff) continue;
   orphans++;
   orphanBytes += object.size;
   if (execute) { await r2.send(new DeleteObjectCommand({ Bucket:bucket, Key:object.key })); record(`r2:${bucket}`, object.key); }
