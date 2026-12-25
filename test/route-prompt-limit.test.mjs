@@ -68,6 +68,8 @@ test('a refusal for length is recognised by the actual length', () => {
   assert.equal(code(refusal, '字'.repeat(200)), 'INVALID_REQUEST', 'the same message also covers references that do not match');
   assert.equal(code('400 提示词最多 12000 个字符', '字'.repeat(13000)), 'PROMPT_TOO_LONG');
   assert.equal(code('Prompt length exceeds the maximum allowed length of 4096'), 'PROMPT_TOO_LONG');
+  assert.equal(code('Prompts must be 4096 or fewer in length.', 'a'.repeat(4990)), 'PROMPT_TOO_LONG');
+  assert.equal(code('Prompts must be 4096 or fewer in length.', 'a'.repeat(4050)), 'PROMPT_TOO_LONG', 'added links and parameters count as well');
   assert.equal(code('400 提示词包含违规内容'), 'CONTENT_REJECTED');
   assert.ok(!routeAvailabilityFailure(Object.assign(new Error(refusal), { routeAttempt:true, upstreamStatus:400 })), 'a long description says nothing about the channel');
 });

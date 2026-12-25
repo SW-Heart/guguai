@@ -14,8 +14,8 @@ export const IMAGE_ROUTE_PAUSE_MS = 10 * 60_000;
 // and references are left out: another channel would refuse them as well.
 const CHANNEL_FAILURE_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED', 'UPSTREAM_BILLING', 'NETWORK_ERROR', 'TIMEOUT', 'RESULT_INVALID']);
 // Trying the same channel again cannot help (no balance, no access, model
-// gone) or would cost the user another long wait (timeout).
-const SWITCH_NOW_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED', 'UPSTREAM_BILLING', 'TIMEOUT']);
+// gone, description too long for it) or would cost the user another long wait (timeout).
+const SWITCH_NOW_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED', 'UPSTREAM_BILLING', 'TIMEOUT', 'PROMPT_TOO_LONG']);
 
 /** 'fault' counts against the channel; 'busy' and 'unknown' only move the job elsewhere. */
 export function imageChannelFailure(error) {
@@ -24,7 +24,8 @@ export function imageChannelFailure(error) {
   if (['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED'].includes(code)) return '';
   if (code === 'RATE_LIMITED' || [429, 499].includes(Number(error.upstreamStatus))) return 'busy';
   if (error.pollTimedOut || CHANNEL_FAILURE_CODES.has(code)) return 'fault';
-  return code === 'UNKNOWN' ? 'unknown' : '';
+  // Each channel has a length limit of its own, so another one may take it.
+  return ['UNKNOWN', 'PROMPT_TOO_LONG'].includes(code) ? 'unknown' : '';
 }
 
 // TTAPI refuses descriptions by a word list of its own. Tuzi goes by other

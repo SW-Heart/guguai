@@ -91,6 +91,21 @@ test('with TTAPI switched on by hand, a description its word list refuses goes b
   assert.equal(nextImageRoute(noTurbo, refused, { selectImageRoute }), null);
 });
 
+test('a description too long for TTAPI skips it, and a refusal for length moves on at once', () => {
+  sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE id WHEN 'img-midjourney-ttapi' THEN 1 ELSE priority + 5 END WHERE model_id = 'midjourney' AND id <> 'img-midjourney-default'").run();
+  assert.equal(selectImageRoute('midjourney', { promptLength:4000 }).provider, 'ttapi');
+  assert.equal(selectImageRoute('midjourney', { promptLength:4001 }).provider, 'tuzi');
+  const tooLong = Object.assign(new Error('400 Prompts must be 4096 or fewer in length.'), { upstreamStatus:400 });
+  const task = { ...job(), prompt:'a'.repeat(3990) };
+  assert.equal(task.provider, 'ttapi');
+  assert.equal(fail(task, tooLong), 'tuzi', 'reference links can still push it over the limit');
+  assert.equal(imageRouteHealth.paused(ttapi.id), false);
+  const last = { ...job(), prompt:'a'.repeat(4990), ...imageRouteTaskFields(selectImageRoute('midjourney', { promptLength:4990 })) };
+  for (let index = 0; index < 6; index++) fail(last, limited());
+  assert.equal(last.imageRouteId, v82.id);
+  assert.equal(nextImageRoute(last, limited(), { selectImageRoute })?.provider === 'ttapi', false, 'busy stays the reported reason');
+});
+
 test('an unknown parameter is refused once and not sent again', () => {
   for (const message of ['400 Unrecognized parameter(s): `--zzzfoo` (request id: a)', '400 Invalid request, check the prompt parameters (request id: a)']) {
     assert.equal(prepareGenerationRetry(job(), Object.assign(new Error(message), { upstreamStatus:400 })), false, message);
