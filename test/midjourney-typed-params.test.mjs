@@ -123,3 +123,21 @@ test('styled clothing is dropped from what to leave out only when the job allows
     assert.ok(midjourneyPrompt({ modelId:'midjourney', prompt:'a scholar', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:text } }, []).includes(`--no ${text} `), text);
   }
 });
+
+test('parameters typed with a single dash work like the ones with two', () => {
+  const refused = 'plain dark blue background, close-up portrait, 85mm lens, negative space above -raw -s 250 -sw 200';
+  assert.equal(build('midjourney', refused, { quality:'1', negativePrompt:'text' }), 'plain dark blue background, close-up portrait, 85mm lens, negative space above --ar 1:1 --c 0 --q 1 --s 250 --w 0 --no text --v 9 --raw');
+  assert.match(build('midjourney', `${refused} -sref 123`), /--sref 123 --sw 200 /);
+  const parsed = parseMidjourneyPrompt('a cat -ar 16:9 -v 7 -p 5eshz4d -style raw -no text, logo -c 20 --tile');
+  assert.deepEqual([parsed.text, parsed.negative, parsed.numbers, parsed.profiles, [...parsed.switches]], ['a cat', ['text, logo'], { c:20 }, ['5eshz4d'], ['raw', 'tile']]);
+});
+
+test('a single dash in ordinary text stays part of the description', () => {
+  for (const text of ['close-up of a blue-grey cat', 'a cat - raw wood table', 'menu: -raw fish -fast food stall', '-tile floor -soft light', 'a -s shaped river', 'a cat -p portrait', 'minus -5 degrees', 'a cat -draft', 'a cat -edit https://a.example/x.png']) {
+    const parsed = parseMidjourneyPrompt(text);
+    assert.equal(parsed.text, text);
+    assert.deepEqual([parsed.edit, parsed.switches.size, parsed.negative.length], [false, 0, 0], text);
+  }
+  const list = parseMidjourneyPrompt('a beach\n-no people\n-soft light');
+  assert.deepEqual([list.text, list.negative], ['a beach -no people -soft light', []]);
+});

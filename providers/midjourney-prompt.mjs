@@ -1,9 +1,10 @@
 import { withoutStyledClothing } from '../lib/midjourney-exclusions.mjs';
+import { withParameterDashes } from '../lib/midjourney-dashes.mjs';
 import { midjourneyEditModelId, midjourneyModel } from '../lib/midjourney-models.mjs';
 
 // Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
 // 用户可以把参数手写在描述里：能用的和表单设置合并成一份，当前模型用不了
-// 或由系统决定的去掉，不认识的原样提交。兼容输入法把 -- 变成破折号。
+// 或由系统决定的去掉，不认识的原样提交。兼容输入法把 -- 变成破折号，以及只写了一个减号的情况。
 const PARAM = /(?:^|\s)(?:--|[—–])([a-z]+)(?=\s|$)/gi;
 const NUMBER = /^\d+(?:\.\d+)?$/;
 const URL_VALUE = /^https?:\/\/\S+$/i;
@@ -38,7 +39,7 @@ const SWITCHES = new Set(['tile', 'raw', 'draft']);
 
 /** Splits a description into its text and the Midjourney parameters typed into it. */
 export function parseMidjourneyPrompt(value) {
-  const source = String(value || '');
+  const source = withParameterDashes(value);
   const matches = [...source.matchAll(PARAM)];
   const words = [source.slice(0, matches[0]?.index ?? source.length)];
   const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], edit:false, edits:[], negative:[], thinking:[], other:[] };
