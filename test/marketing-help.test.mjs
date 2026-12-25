@@ -107,10 +107,10 @@ test('all changed marketing entries and help imports use consistent current cach
     assert.doesNotMatch(html, /marketing\.(?:js\?v=(?:1[6789]|2[0-7])|css\?v=(?:[789]|1[0-9]|20))\b/);
   }
   const help = await read('public/help.html');
-  assert.ok(help.includes('/help.js?v=16'));
+  assert.ok(help.includes('/help.js?v=17'));
   assert.doesNotMatch(help, /help\.js\?v=(?:[1-9]|10)\b/);
   const script = await read('public/help.js');
-  assert.ok(script.includes('./help-content.js?v=15'));
+  assert.ok(script.includes('./help-content.js?v=16'));
   assert.ok(script.includes('./help-copy.js?v=2'));
   assert.doesNotMatch(script, /help-copy\.js\?v=1\b/);
   await access(new URL('../public/help-copy.js', import.meta.url));
@@ -429,4 +429,12 @@ test('the product film waits for the viewer and a chapter starts it at the right
   assert.equal(video.playing, undefined);
   chapters[1].fire('click');
   assert.deepEqual([video.currentTime, video.playing, button.hidden, chapters[1].classList.contains('is-active')], [24, true, true, true]);
+});
+
+test('tutorials match the current product and cover music, voice and the general assistant', () => {
+  const text = JSON.stringify(helpArticles);
+  for (const outdated of ['锁定编辑', '已锁定', 'Veo', 'Omni Flash', '账号设置', '还没有通用的文字转配音', '当前没有通用独立']) assert.ok(!text.includes(outdated), outdated);
+  for (const [query, id] of [['翻唱', 'music-create'], ['语音生成', 'speech-create'], ['通用助手', 'assistant-start'], ['兑换码', 'credits'], ['Seedream', 'image-model-guide'], ['HappyWan', 'video-model-guide'], ['特价', 'pricing-rules']]) {
+    assert.ok(searchHelp(helpArticles, query).some(result => result.article.id === id), `${query}: ${id}`);
+  }
 });
