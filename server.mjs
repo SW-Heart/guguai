@@ -52,7 +52,7 @@ import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
-import { createTuziMidjourneyProvider, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -2779,7 +2779,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
     poll:({ pollOnce }) => {
-      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.midjourneyOptions?.edit ? '' : task.modelId, masked:Boolean(task.midjourneyOptions?.masked) };
+      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.midjourneyOptions?.edit ? '' : task.modelId, masked:Boolean(task.midjourneyOptions?.masked), ...(task.imageRouteAdapter === 'tuzi-image' && midjourneyModel(task.modelId) ? { maxPollMs:tuziMidjourneyMaxPollMs(task) } : {}) };
       const provider = imageProviderFor(task), hooks = imagePersistenceHooks(userId, task), startedAt = videoPollStartedAt(task);
       return isImage4kTask(task) || task.midjourneyAction ? provider.pollFollowUp(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
     },

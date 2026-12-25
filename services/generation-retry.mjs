@@ -96,12 +96,16 @@ export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsabl
 }
 
 // An image the provider never finishes within the wait limit is submitted
-// again once instead of failing outright; a second timeout still fails.
+// again once instead of failing outright. After that it only goes on to a
+// channel it has not tried, and only while the user has not waited too long.
 export const imagePollTimeoutRetries = 1;
+export const imageTimeoutTotalWaitMs = 10 * 60_000;
 
-function pollTimeoutRetryAllowed(task) {
-  return task.type === 'image'
-    && (task.generationAttempts || []).filter(attempt => attempt.pollTimedOut).length < imagePollTimeoutRetries;
+function pollTimeoutRetryAllowed(task, at, hasNextRoute) {
+  if (task.type !== 'image') return false;
+  const attempts = task.generationAttempts || [];
+  if (attempts.filter(attempt => attempt.pollTimedOut).length < imagePollTimeoutRetries) return true;
+  return hasNextRoute && Date.parse(at) - Date.parse(attempts[0].startedAt) < imageTimeoutTotalWaitMs;
 }
 
 // The model does not take a parameter typed into the description, or a link in
@@ -114,7 +118,7 @@ function refusedForDescription(task, error) {
 /** hasNextRoute: another image channel is waiting, so the job goes on past the usual number of retries. */
 export function generationRetryAllowed(task, error, at = new Date().toISOString(), { hasNextRoute = false } = {}) {
   return !(refusedForDescription(task, error) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
-    || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
+    || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task, at, hasNextRoute)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
     || !(error.upstreamTerminal || Number(error.upstreamStatus) >= 400)
     || (task.routeId ? !routedRetryAllowed(task, at) : !hasNextRoute && (Number(task.generationRetryCount) || 0) >= maxGenerationRetries));
 }

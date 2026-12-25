@@ -43,6 +43,17 @@ test('an image that times out waiting is submitted again once', () => {
   assert.equal(prepareGenerationRetry(JSON.parse(JSON.stringify(task)), Object.assign(new Error('failed'), { upstreamTerminal:true })), true);
 });
 
+test('an image that keeps timing out goes on to unused channels, for ten minutes in total', () => {
+  const timeout = () => Object.assign(new Error('图片任务等待超时'), { upstreamTerminal:true, pollTimedOut:true });
+  const minute = value => new Date(Date.UTC(2026, 0, 1, 0, value)).toISOString();
+  const task = { id:'g', type:'image', status:'running', imageRouteId:'a', attemptStartedAt:minute(0) };
+  assert.equal(prepareGenerationRetry(task, timeout(), minute(3), { hasNextRoute:true }), true);
+  assert.equal(prepareGenerationRetry(structuredClone(task), timeout(), minute(6)), false, 'no channel left');
+  assert.equal(prepareGenerationRetry(task, timeout(), minute(6), { hasNextRoute:true }), true);
+  assert.equal(prepareGenerationRetry(task, timeout(), minute(9), { hasNextRoute:true }), true);
+  assert.equal(prepareGenerationRetry(task, timeout(), minute(12), { hasNextRoute:true }), false);
+});
+
 for (const type of ['image', 'video']) test(`${type}: content review failures receive up to three retries without another charge`, () => {
   for (const error of [
     Object.assign(new Error('request rejected'), { upstreamStatus:451 }),

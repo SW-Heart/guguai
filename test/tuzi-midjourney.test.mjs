@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTuziMidjourneyProvider, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
@@ -52,6 +52,30 @@ test('Tuzi polling waits on an empty status and returns the grid with its four s
   assert.deepEqual(await setup(async () => done).pollImage('j', {}, Date.now(), once), { provider:'tuzi', taskId:'j', url:done.imageUrl, urls });
   assert.equal((await setup(async () => ({ ...done, imageUrls:null })).pollImage('j', {}, Date.now(), once)).urls, undefined);
   await assert.rejects(setup(async () => ({ status:'FAILURE', failReason:'Task timeout' })).pollImage('j', {}, Date.now(), once), error => error.upstreamTerminal && error.pollTimedOut && error.providerTaskId === 'j');
+});
+
+test('a stuck job is given up after 3 minutes, or 4 in 2K, and its last state is logged; follow-ups wait longer', async () => {
+  assert.equal(tuziMidjourneyMaxPollMs({ midjourneyOptions:{ resolution:'1k' } }), 180_000);
+  assert.equal(tuziMidjourneyMaxPollMs(task()), 240_000);
+  for (const followUp of [{ image4k:{} }, { midjourneyAction:{ kind:'vary' } }]) assert.equal(tuziMidjourneyMaxPollMs({ ...task(), ...followUp }), undefined);
+  const provider = createTuziMidjourneyProvider({
+    baseUrl:'https://tuzi.example', apiKey:'key', fetchJson:async () => ({ status:'', progress:'0%', description:'waiting' }), sleep:async () => {},
+    trackProviderSubmission:promise => promise, videoPollRemainingMs:(startedAt, limit) => Math.max(0, limit - (Date.now() - startedAt)), videoPollRequestSignal:() => AbortSignal.timeout(1_000),
+    videoPollTimeoutError:() => Object.assign(new Error('timeout'), { pollTimedOut:true }), videoPollStartedAt:() => Date.now(), imageMaxPollDurationMs:600_000,
+    upstreamRequestErrorDetail:error => error.message, errorMessage:(value, fallback) => value || fallback,
+  });
+  const options = { ...once, allowExpiredFinalCheck:true };
+  const after = (seconds, maxPollMs) => provider.pollImage('j', {}, Date.now() - seconds * 1000, { ...options, maxPollMs });
+  const original = console.warn;
+  const logged = [];
+  console.warn = (...args) => logged.push(args[1]);
+  try {
+    assert.equal((await after(170, 180_000)).pending, true);
+    assert.equal((await after(300, undefined)).pending, true);
+    await assert.rejects(after(181, 180_000), error => error.pollTimedOut);
+  } finally { console.warn = original; }
+  assert.equal(logged.length, 1);
+  assert.deepEqual([logged[0].status, logged[0].progress, logged[0].description], ['', '0%', 'waiting']);
 });
 
 test('words Tuzi removes from a prompt are logged, a re-hosted reference is not', async () => {

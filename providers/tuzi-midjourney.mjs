@@ -24,6 +24,11 @@ const FOLLOW_UP_BUTTONS = {
   left:/::pan_left::/, right:/::pan_right::/, up:/::pan_up::/, down:/::pan_down::/,
 };
 const followUpOf = task => task.image4k || task.midjourneyAction;
+// A group is drawn within 2 minutes, a 2K one within 3.5 (780 jobs, December 2026).
+// One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
+// two jobs in a row that no other channel can take: they keep the general limit.
+export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
+  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * 60_000;
 const followUpButton = task => FOLLOW_UP_BUTTONS[task.image4k ? 'upscale' : task.midjourneyAction.direction || task.midjourneyAction.kind];
 // The original job, or the action on it, is no longer there.
 const GONE = /task_?no(?:t)?_?found|action is not available/i;
@@ -71,13 +76,20 @@ export function createTuziMidjourneyProvider({
   const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider:'tuzi', upstreamTerminal:true, ...extra });
 
   // Waits for one job and returns its final state, or { pending:true }.
-  async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false } = {}) {
-    const remaining = () => videoPollRemainingMs(pollStartedAt, imageMaxPollDurationMs);
+  async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, maxPollMs = imageMaxPollDurationMs } = {}) {
+    const limitMs = Math.min(maxPollMs, imageMaxPollDurationMs);
+    const remaining = () => videoPollRemainingMs(pollStartedAt, limitMs);
+    let lastState;
+    // What the channel last said is the only clue to why a job got stuck.
+    const timedOut = () => {
+      console.warn('[image] Tuzi Midjourney job timed out', { taskId, mode, limitMs, status:lastState?.status ?? null, progress:lastState?.progress ?? null, failReason:lastState?.failReason || '', description:lastState?.description || '', startTime:lastState?.startTime ?? null });
+      return videoPollTimeoutError('图片', taskId);
+    };
     let consecutiveErrors = 0;
     let firstRequest = true;
     for (;;) {
       let remainingMs = remaining();
-      if (remainingMs <= 0 && !(firstRequest && allowExpiredFinalCheck)) throw videoPollTimeoutError('图片', taskId);
+      if (remainingMs <= 0 && !(firstRequest && allowExpiredFinalCheck)) throw timedOut();
       if (!(firstRequest && immediate)) {
         await sleep(Math.min(pollIntervalMs, Math.max(1, remainingMs)));
         remainingMs = remaining();
@@ -88,14 +100,15 @@ export function createTuziMidjourneyProvider({
         state = await fetchJson(`${root}/task/${encodeURIComponent(taskId)}/fetch`, {
           headers:{ Authorization:authorization },
           signal:remainingMs > 0
-            ? videoPollRequestSignal('图片', taskId, pollStartedAt, imageMaxPollDurationMs, 60_000)
+            ? videoPollRequestSignal('图片', taskId, pollStartedAt, limitMs, 60_000)
             : AbortSignal.timeout(60_000),
         });
+        lastState = state;
         consecutiveErrors = 0;
         await hooks.onPollRecovered?.();
       } catch (error) {
         if ([401, 403].includes(Number(error.upstreamStatus))) throw Object.assign(error, { provider:'tuzi', providerTaskId:taskId, upstreamTerminal:true });
-        if (remaining() <= 0) throw videoPollTimeoutError('图片', taskId);
+        if (remaining() <= 0) throw timedOut();
         consecutiveErrors += 1;
         const detail = upstreamRequestErrorDetail(error);
         await hooks.onPollError?.({ consecutiveErrors, detail });
@@ -117,7 +130,7 @@ export function createTuziMidjourneyProvider({
       }
       await hooks.onProgress?.({ progress:Number.parseInt(state?.progress, 10) || 0 });
       if (pollOnce) {
-        if (remaining() <= 0) throw videoPollTimeoutError('图片', taskId);
+        if (remaining() <= 0) throw timedOut();
         return { pending:true, provider:'tuzi', taskId };
       }
     }
@@ -206,7 +219,7 @@ export function createTuziMidjourneyProvider({
       throw error;
     }
     if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
-    return pollImage(taskId, hooks, videoPollStartedAt(task));
+    return pollImage(taskId, hooks, videoPollStartedAt(task), { maxPollMs:tuziMidjourneyMaxPollMs(task) });
   }
 
   // ---- 4K, variations and panning: two jobs in a row. The first picks one

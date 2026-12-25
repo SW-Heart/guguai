@@ -70,6 +70,33 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     assert.equal(current().providerTaskId, 'fast-job');
     assert.equal(current().creditStatus, 'charged');
     assert.equal(walletOf(user.id).balance, 13);
+
+    // Accepted but never drawn: each channel gets 3 minutes, and no new one starts after 10.
+    calls.length = 0;
+    globalThis.fetch = async (url, options = {}) => {
+      if (options.method === 'POST') calls.push(String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1] || 'other');
+      const reply = options.method === 'POST' ? { code:1, result:`stuck-${calls.length}` } : { status:'', progress:'0%' };
+      return new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
+    };
+    const stuck = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a teapot', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
+    const waiting = () => findGeneration(user.id, stuck.data.tasks[0].id, scope);
+    const first = calls.length;
+    // Moves the job back in time instead of waiting.
+    const earlier = (value, minutes) => new Date(Date.parse(value) - minutes * 60_000).toISOString();
+    for (let round = 1; round <= 4; round++) {
+      await __test.processGenerationTask(user.id, waiting());
+      assert.equal(waiting().status, 'running', `round ${round} is submitted`);
+      const task = waiting();
+      task.submittedAt = earlier(task.submittedAt, 3.1);
+      task.attemptStartedAt = earlier(task.attemptStartedAt || task.createdAt, 3.1);
+      for (const attempt of task.generationAttempts || []) attempt.startedAt = earlier(attempt.startedAt, 3.1);
+      await __test.processGenerationTask(user.id, task);
+      assert.equal(waiting().status, round < 4 ? 'queued' : 'failed', `round ${round} times out`);
+    }
+    assert.equal(first, 0);
+    assert.deepEqual(calls, ['relax', 'turbo', 'fast', 'relax']);
+    assert.equal(waiting().creditStatus, 'refunded');
+    assert.equal(walletOf(user.id).balance, 13);
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });
