@@ -108,7 +108,7 @@ import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listMo
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
-import { generationFailureCode, statedPromptLimit } from './lib/generation-failure-code.mjs';
+import { generationFailureCode, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
@@ -575,6 +575,12 @@ function generationFailure(task) {
   }
   if (code === 'REQUEST_REJECTED' && Array.isArray(task.referenceAssetIds) && task.referenceAssetIds.length === 0) {
     return { ...base, message: '画面描述未通过生成检查', suggestion: '请修改画面描述中可能敏感或违规的内容后重试。' };
+  }
+  if (code === 'CONTENT_REJECTED') {
+    const named = text => refusedPromptWords(raw, text);
+    const inPrompt = named(visibleGenerationPrompt(task));
+    const words = inPrompt.length ? inPrompt : named(task.midjourneyOptions?.negativePrompt);
+    if (words.length) return { ...base, message: `${inPrompt.length ? '画面描述' : '排除内容'}中的${words.map(word => `“${word}”`).join('、')}未通过检查`, suggestion: '请换个说法后重试。' };
   }
   if (code === 'CONTENT_REJECTED' && /reference|image reference|参考图|图片/.test(raw.toLowerCase())) {
     const number = referenceNumber(raw);

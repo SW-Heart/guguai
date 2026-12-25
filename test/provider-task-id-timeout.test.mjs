@@ -130,6 +130,23 @@ test('historical upstream failures expose actionable public diagnostics', () => 
       code: 'CONTENT_REJECTED', message: '内容未通过生成检查', suggestion: /敏感、侵权或高风险/,
     },
     // Seen in production: users must get a clear, normalized hint, never the upstream text.
+    // A refused word the channel names is shown, as long as the user wrote it.
+    {
+      task: { type:'image', prompt:'A steam Bath', error:'400 banned prompt words：bath' },
+      code: 'CONTENT_REJECTED', message: '画面描述中的“bath”未通过检查', suggestion: /^请换个说法后重试。 本次预扣积分已退回。$/,
+    },
+    {
+      task: { type:'image', prompt:'big chest, exposed brick', error:'400 banned prompt words：big chest, exposed (request id: a)' },
+      code: 'CONTENT_REJECTED', message: '画面描述中的“big chest”、“exposed”未通过检查', suggestion: /换个说法/,
+    },
+    {
+      task: { type:'image', prompt:'a cat', midjourneyOptions:{ negativePrompt:'crotch' }, error:'400 banned prompt words：crotch' },
+      code: 'CONTENT_REJECTED', message: '排除内容中的“crotch”未通过检查', suggestion: /换个说法/,
+    },
+    {
+      task: { type:'image', prompt:'a cat', error:'400 banned prompt words：bath' },
+      code: 'CONTENT_REJECTED', message: '画面描述未通过内容安全检查', suggestion: /修改画面描述/,
+    },
     {
       task: { type:'video', error:"上游任务失败: task failed with status: FAIL, message: The request failed because the input text 'content[0]' may contain sensitive information. Request id: 0217923955" },
       code: 'CONTENT_REJECTED', message: '画面描述未通过内容安全检查', suggestion: /修改画面描述/,
