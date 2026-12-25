@@ -1,5 +1,5 @@
 import { withoutStyledClothing } from '../lib/midjourney-exclusions.mjs';
-import { midjourneyModel } from '../lib/midjourney-models.mjs';
+import { midjourneyEditModelId, midjourneyModel } from '../lib/midjourney-models.mjs';
 
 // Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
 // 用户可以把参数手写在描述里：能用的和表单设置合并成一份，当前模型用不了
@@ -92,7 +92,9 @@ const list = value => String(value || '').split(/\s+/).filter(Boolean);
  * thinking says whether the channel may be sent --thinking. */
 export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true } = {}) {
   const options = task.midjourneyOptions || {};
-  const model = midjourneyModel(task.modelId);
+  // Some versions have their edits drawn by another one.
+  const model = midjourneyModel(options.edit ? midjourneyEditModelId(task.modelId) : task.modelId);
+  const version = options.edit && model ? model.version : options.version;
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
   const refs = allRefs.slice(0, styleStart).slice(0, 7);
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
@@ -127,7 +129,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
     const weight = number('sw');
     if (weight !== undefined && weight !== '' && Number(weight) !== NUMERIC.sw.default) add('sw');
   }
-  if (options.version) flags.push(/^niji /.test(options.version) ? `--${options.version}` : `--v ${options.version}`);
+  if (version) flags.push(/^niji /.test(version) ? `--${version}` : `--v ${version}`);
   // Midjourney refuses --tile and --draft in an edit.
   if (!options.edit && (options.tile || typed.switches.has('tile'))) flags.push('--tile');
   if (options.raw || typed.switches.has('raw')) flags.push('--raw');

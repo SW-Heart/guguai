@@ -130,10 +130,10 @@ test('both composers put previews above text and all changed entry cache keys ar
   assert.match(read('features/agent/workspace.js'),/class="agent-entry-attachments attachment-strip"[^>]*><\/div><textarea id="agentEntryMessage"/);
   assert.match(read('features/drama/director-workspace.js'),/data-agent-attachments[^>]*><\/div><textarea id="directorMessage"/);
   for(const [path,urls] of [
-    ['index.html',['/app.js?v=708','/styles.css?v=466']],
-    ['app.js',['./features/agent/workspace.js?v=229','./drama-studio.js?v=362']],
-    ['drama-studio.js',['./features/drama/director-workspace.js?v=251']],
-    ['features/agent/workspace.js',['../drama/director-workspace.js?v=251','./attachment-preview.js?v=5']],
+    ['index.html',['/app.js?v=709','/styles.css?v=466']],
+    ['app.js',['./features/agent/workspace.js?v=230','./drama-studio.js?v=363']],
+    ['drama-studio.js',['./features/drama/director-workspace.js?v=252']],
+    ['features/agent/workspace.js',['../drama/director-workspace.js?v=252','./attachment-preview.js?v=5']],
     ['features/drama/director-workspace.js',['../agent/attachment-preview.js?v=5']],
   ])for(const url of urls)assert.ok(read(path).includes(url),`${path}: ${url}`);
 });

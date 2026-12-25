@@ -2400,8 +2400,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=229');
-const importDramaStudio = () => import('./drama-studio.js?v=362');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=230');
+const importDramaStudio = () => import('./drama-studio.js?v=363');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4769,8 +4769,6 @@ function syncMidjourneyEdit() {
   const available = midjourneyEditAvailable(modelId, state.config?.modelPrices);
   const editing = available && $('#imageMjReferenceUse')?.value === 'edit';
   $('#imageMjReferenceUseField')?.classList.toggle('hidden', !available);
-  const editModel = midjourneyModel(midjourneyJobModel(modelId, true));
-  $('#imageMjEditHint').textContent = `保持图中的人物，按描述更换衣服、动作或场景，最多 2 张${midjourneyModel(modelId)?.editModel ? `；使用 ${editModel.label} 生成` : ''}`;
   $('#imageMjEditHint')?.classList.toggle('hidden', !editing);
   if (!isMidjourneyModel(modelId)) return;
   $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', editing || !midjourneyModel(modelId).draft);

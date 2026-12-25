@@ -683,7 +683,7 @@ export function createOpenAiCompatRoute({
     ctx.taskId = taskId;
 
     const assets = await ingestReferences(user.id, sources, model.id);
-    const task = { id:taskId, userId:user.id, keyId:key.id, kind, modelId:normalized.input.modelId || model.id, requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds, params:normalized.params, createdAt:now() };
+    const task = { id:taskId, userId:user.id, keyId:key.id, kind, modelId:model.id, requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds, params:normalized.params, createdAt:now() };
     try { repo.createTask(task); }
     catch (error) {
       await discardAssets(user.id, assets);

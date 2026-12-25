@@ -76,7 +76,7 @@ test('the open platform accepts edit only where it works', () => {
   const [v9, v82, niji] = buildApiModelCatalog({ imageModels, prices, imageAspectRatios:['1:1'] });
   assert.deepEqual([v9.edit.model, v9.edit.pricing], ['midjourney-v8.2', v82.edit.pricing]);
   const switched = normalizeImageRequest(v9, { prompt:'a girl', edit:true, quality:'4' }, { referenceCount:1 });
-  assert.deepEqual([switched.input.modelId, switched.params.version, switched.params.quality], ['midjourney-v8.2', '8.2', undefined]);
+  assert.deepEqual([switched.input.modelId, switched.params.version, switched.params.quality], ['midjourney', '9', undefined]);
   assert.equal(normalizeImageRequest(v9, { prompt:'a girl' }, { referenceCount:1 }).input.modelId, 'midjourney');
   assert.deepEqual(v82.edit.pricing.map(row => [row.resolution, row.credits]), [['1k', 5], ['2k', 9]]);
   assert.ok(niji.parameters.some(item => item.name === 'edit'));
@@ -127,14 +127,16 @@ test('an edit is charged by its own price, retried on its channel and refunded w
     const made = await submit('midjourney', `a girl --sref 123 --edit ${A}`);
     assert.equal(walletOf(user.id).balance, 16);
     const read = () => findGeneration(user.id, made.data.tasks[0].id, scope);
-    assert.deepEqual([read().modelId, read().midjourneyOptions.version, read().midjourneyOptions.quality], ['midjourney-v8.2', '8.2', '']);
+    assert.deepEqual([read().modelId, read().midjourneyOptions.version, read().midjourneyOptions.quality], ['midjourney', '9', ''], 'the job shows the version that was chosen');
+    assert.deepEqual([made.data.tasks[0].modelId, made.data.tasks[0].midjourneyOptions.version], ['midjourney', '9']);
+    assert.doesNotMatch(JSON.stringify(made.data), /8\.2/);
     assert.deepEqual([read().provider, read().imageRouteId, read().midjourneyOptions.edit], ['ttapi', 'img-midjourney-edit', true]);
     for (let index = 0; index < 8 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
     assert.equal(read().status, 'failed');
     assert.equal(read().creditStatus, 'refunded');
     assert.equal(read().styleReferenceSkipped, false);
     assert.equal(walletOf(user.id).balance, 21);
-    assert.ok(urls.length > 1 && urls.every(([url, body]) => url.startsWith('https://api.ttapi.io/') && body.mode === 'fast' && body.prompt.includes(`--edit ${A} --sref 123 --v 8.2`)));
+    assert.ok(urls.length > 1 && urls.every(([url, body]) => url.startsWith('https://api.ttapi.io/') && body.mode === 'fast' && body.prompt.includes(`--edit ${A} --sref 123 --v 8.2`) && !/--q /.test(body.prompt)));
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });

@@ -437,10 +437,11 @@ export function createGenerationRouteHandler({
     }
     if (!prompt.trim()) return sendJson(res, 400, { error:'请输入提示词' }), true;
     const requestedVideoModelId = String(input.modelId ?? input.videoModel ?? '').trim().toLowerCase();
-    let requestedImageModelId = type === 'image' ? String(input.modelId ?? fixedModels.image).trim().toLowerCase() : '';
+    const requestedImageModelId = type === 'image' ? String(input.modelId ?? fixedModels.image).trim().toLowerCase() : '';
     if (type === 'image' && !supportedImageModelSet.has(requestedImageModelId)) return sendJson(res, 400, { error:'不支持的图片模型' }), true;
     const isMidjourney = Boolean(midjourneyModel(requestedImageModelId));
-    if (isMidjourney && (input.midjourneyOptions?.edit || parseMidjourneyPrompt(prompt).edit)) requestedImageModelId = midjourneyEditModelId(requestedImageModelId);
+    // The version that draws and prices the job; the job keeps, and shows, the one that was chosen.
+    const drawnModelId = isMidjourney && (input.midjourneyOptions?.edit || parseMidjourneyPrompt(prompt).edit) ? midjourneyEditModelId(requestedImageModelId) : requestedImageModelId;
     const seedream = seedreamModel(requestedImageModelId);
     const isSeedream = Boolean(seedream);
     const nanoBanana = type === 'image' ? nanoBananaModel(requestedImageModelId) : null;
@@ -448,7 +449,7 @@ export function createGenerationRouteHandler({
     const isGptImage26 = requestedImageModelId === GPT_IMAGE_26_MODEL_ID;
     const isTuziImage = requestedImageModelId === tuziImageModelId;
     const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
-    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, midjourneyModel(requestedImageModelId), requestedReferenceCount, prompt) : null;
+    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, { ...midjourneyModel(drawnModelId), version:midjourneyModel(requestedImageModelId).version }, requestedReferenceCount, prompt) : null;
     const editing = Boolean(midjourneyOptions?.edit);
     if (editing && charLength(prompt) > MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH) return sendJson(res, 400, { error:`改图的描述最多 ${MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH} 个字符，请精简后重试` }), true;
     const promptMaxLength = type === 'image' ? 5000 : 10000;
@@ -486,7 +487,8 @@ export function createGenerationRouteHandler({
     const stagedImages = stagedReferenceImageCount(user.id, referenceAssetIds, scope);
     if (stagedImages && !r2ReferenceConfigured) return sendJson(res, 503, { error:`${type === 'image' ? '图生图' : '图生视频'}参考图片暂时不可用，请稍后重试或联系支持` }), true;
     const modelId = type === 'image' ? requestedImageModelId : videoRequest.modelId;
-    if (!isModelEnabled(modelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
+    const pricedModelId = type === 'image' ? drawnModelId : modelId;
+    if (!isModelEnabled(modelId) || !isModelEnabled(pricedModelId)) return sendJson(res, 503, { error:'当前模型暂不可用' }), true;
     const precheckSource = precheckSources.has(input.precheckSource) ? input.precheckSource : dramaProjectId ? 'drama' : type;
     const precheckMode = precheck && !previewOnly && promptPrecheck && precheckSource !== 'agent' ? promptPrecheck.mode() : 'off';
     const autoFix = Boolean(promptPrecheck?.autoFix?.(user.id));
@@ -519,7 +521,7 @@ export function createGenerationRouteHandler({
     let pricingForTask = type === 'video' && videoRequest.pricing?.unit === 'second'
       ? { ...pricing, videoPerSecondMicro:creditsToMicro(videoRequest.pricing.amount) }
       : isMidjourney
-        ? { ...pricing, imagePerRequestMicro:creditsToMicro(midjourneyPriceTier(modelId, midjourneyOptions.resolution, { edit:editing }).credits) }
+        ? { ...pricing, imagePerRequestMicro:creditsToMicro(midjourneyPriceTier(pricedModelId, midjourneyOptions.resolution, { edit:editing }).credits) }
       : isSeedream
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(seedream.credits) }
       : isNanoBanana
@@ -529,7 +531,7 @@ export function createGenerationRouteHandler({
       : isTuziImage
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(tuziImageCredits[imageQuality]) }
         : pricing;
-    const imagePriceQuality = isMidjourney ? midjourneyPriceTier(modelId, midjourneyOptions.resolution, { edit:editing }).quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
+    const imagePriceQuality = isMidjourney ? midjourneyPriceTier(pricedModelId, midjourneyOptions.resolution, { edit:editing }).quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
     const quantity = input.quantity === undefined ? (isMidjourney ? midjourneyOutputCount : 1) : Number(input.quantity);
     const maxQuantity = type === 'image' ? (isMidjourney ? 8 : 10) : 4;
     const invalidMidjourneyQuantity = isMidjourney && quantity % midjourneyOutputCount !== 0;
@@ -541,12 +543,12 @@ export function createGenerationRouteHandler({
     const bindDramaTasks = Boolean(dramaProject && dramaShot && input.quantity !== undefined);
     pricingForTask = type === 'video'
       ? { ...pricingForTask, videoBillingUnit:videoBillingUnit(pricing, modelId), videoPerSecondMicro:creditsToMicro(modelPrice(pricing, modelId, videoRequest.quality, pricingForTask.videoPerSecondMicro / 1_000_000)) }
-      : { ...pricingForTask, imagePerRequestMicro:creditsToMicro(modelPrice(pricing, modelId, imagePriceQuality, pricingForTask.imagePerRequestMicro / 1_000_000)) };
+      : { ...pricingForTask, imagePerRequestMicro:creditsToMicro(modelPrice(pricing, pricedModelId, imagePriceQuality, pricingForTask.imagePerRequestMicro / 1_000_000)) };
     const basePricingSnapshot = routeSelection
       ? { version:pricing.version, contentType:type, ...modelRouteCharge(routeSelection, videoRequest.duration, { referenceVideoSeconds }), routeId:routeSelection.id, routeVersion:routeSelection.version, upstreamModelId:routeSelection.upstreamModelId, markupPercent:20, priceVersion:publicRoutePriceVersion(routeSelection) }
       : pricingSnapshot(pricingForTask, type, type === 'video' ? duration : 1);
     const discountQuality = type === 'video' ? videoRequest.quality : imagePriceQuality;
-    const pricingSnapshotValue = discountedSnapshot(basePricingSnapshot, modelDiscountBp(user.id, modelId, discountQuality));
+    const pricingSnapshotValue = discountedSnapshot(basePricingSnapshot, modelDiscountBp(user.id, pricedModelId, discountQuality));
     if (routeSelection && input.expectedPriceVersion && input.expectedPriceVersion !== pricingSnapshotValue.priceVersion) return sendJson(res, 409, { error:'当前价格已变化，请刷新价格后重试', code:'PRICE_CHANGED', price:{ credits:pricingSnapshotValue.total, yuan:pricingSnapshotValue.total / 10, priceVersion:pricingSnapshotValue.priceVersion } }), true;
     const batchId = quantity > 1 ? randomId() : '';
     const chargedUnits = isMidjourney ? quantity / midjourneyOutputCount : quantity;

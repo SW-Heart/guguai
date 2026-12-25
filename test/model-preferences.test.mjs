@@ -118,10 +118,10 @@ test('account choices survive new projects, fresh conversations, another workspa
 test('all changed frontend entry points use the new cache keys', () => {
   const read = name => readFileSync(new URL(`../public/${name}`,import.meta.url),'utf8');
   for (const [file,urls] of [
-    ['index.html',['/app.js?v=708','/styles.css?v=466']],
-    ['app.js',['./features/agent/workspace.js?v=229','./drama-studio.js?v=362']],
-    ['drama-studio.js',['./features/drama/director-workspace.js?v=251']],
-    ['features/agent/workspace.js',['../drama/director-workspace.js?v=251','./model-preference-picker.js?v=50']],
+    ['index.html',['/app.js?v=709','/styles.css?v=466']],
+    ['app.js',['./features/agent/workspace.js?v=230','./drama-studio.js?v=363']],
+    ['drama-studio.js',['./features/drama/director-workspace.js?v=252']],
+    ['features/agent/workspace.js',['../drama/director-workspace.js?v=252','./model-preference-picker.js?v=50']],
     ['features/drama/director-workspace.js',['../agent/client.js?v=16','../agent/model-preference-picker.js?v=50','../agent/model-preferences.js?v=1']],
     ['features/agent/client.js',['./model-preferences.js?v=1']],
     ['features/agent/model-preference-picker.js',['./model-preferences.js?v=1']],

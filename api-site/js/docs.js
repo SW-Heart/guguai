@@ -241,7 +241,7 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
     };
   }
   const head = {
-    id, object:model.type, model:request.edit ? model.edit.model : model.id, status, progress:done ? 100 : 0,
+    id, object:model.type, model:model.id, status, progress:done ? 100 : 0,
     created_at:EXAMPLE_CREATED, completed_at:completedAt, expires_at:done ? completedAt + 24 * 3600 : null,
   };
   const link = index => `${base}/${path}/${id}/content?${index === null ? '' : `index=${index}&`}token=...`;
@@ -261,7 +261,8 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
     data:items(index => ({ title:request.title || '雨夜街角', duration:index % 2 ? 176.9 : 182.4, cover_url:'https://...' })), error:null,
   };
   const defaultOf = name => model.parameters?.find(param => param.name === name)?.default;
-  const quality = defaultOf('quality');
+  // An edit asked of V9 is made by V8.2, which has no quality setting.
+  const quality = request.edit && model.edit.model !== model.id ? undefined : defaultOf('quality');
   const resolution = defaultOf('resolution');
   return {
     ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),

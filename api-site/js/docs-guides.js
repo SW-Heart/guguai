@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
 import { escapeHtml, isMidjourney, state } from './core.js?v=10';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=20';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=21';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {
@@ -81,6 +81,7 @@ Invoke-RestMethod @request`)}
       <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型文档</a></td></tr>
       <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 和 Niji 8 没有这个参数，清晰度都用 <code>resolution</code> 设置</td></tr>
       <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
+      ${editable ? `<tr><td><code>edit</code></td><td>为 <code>true</code> 时改图：保持 <code>image</code> 中的人物，更换衣服、动作和场景，仅 Midjourney 可用，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">改图</a></td></tr>` : ''}
       <tr><td><code>style_reference</code> · <code>style_weight</code></td><td>风格参考与强度，仅 Midjourney 可用，见 <a href="#style-reference">风格参考</a></td></tr>
     </tbody></table></div>
     <h2 id="style-reference">风格参考</h2>
@@ -271,7 +272,7 @@ else:
     </tbody></table></div>
     <h2 id="reference-fields">对应参数</h2>
     <div class="table-wrap"><table class="data-table"><thead><tr><th scope="col">参数</th><th scope="col">用于</th><th scope="col">说明</th></tr></thead><tbody>
-      <tr><td><code>image</code></td><td><code>POST /v1/images/edits</code></td><td>参考图，单张或数组，数量上限见各模型参数</td></tr>
+      <tr><td><code>image</code></td><td><code>POST /v1/images/edits</code></td><td>参考图，单张或数组，数量上限见各模型参数${editable ? `；Midjourney 改图（<code>edit: true</code>）时为角色图，最多 ${editable.edit.images} 张` : ''}</td></tr>
       <tr><td><code>style_reference</code></td><td><code>POST /v1/images/generations</code> · <code>edits</code></td><td>风格参考图或风格编号，单个或数组，仅 Midjourney 可用</td></tr>
       <tr><td><code>input_reference</code></td><td><code>POST /v1/videos</code></td><td>参考图片，单张或数组；首尾帧模式（<code>mode: "first_last"</code>）下按顺序作为首帧和尾帧</td></tr>
       <tr><td><code>reference_videos</code></td><td><code>POST /v1/videos</code></td><td>参考视频，单个或数组，仅部分模型支持</td></tr>
@@ -317,6 +318,7 @@ else:
       <tr><td><code>error</code></td><td>全部</td><td>失败或部分失败时为 <code>{ "code", "message" }</code>，否则为 <code>null</code></td></tr>
       <tr><td><code>n</code></td><td>图片${music ? '、音乐' : ''}</td><td>本次生成的数量</td></tr>
       <tr><td><code>size</code> · <code>quality</code></td><td>图片</td><td>实际使用的尺寸（或画幅）和清晰度；Midjourney V9 的 <code>quality</code> 为画面质量，另有 <code>resolution</code> 表示清晰度</td></tr>
+      ${editable ? '<tr><td><code>edit</code></td><td>图片</td><td>改图任务为 <code>true</code>，其他任务没有这个字段</td></tr>' : ''}
       <tr><td><code>data</code></td><td>图片${music ? '、音乐' : ''}</td><td>已生成的结果，每项含 <code>index</code>（第几项，从 0 开始）和 <code>url</code>${music ? '；音乐另有 <code>title</code>、<code>duration</code>（秒）和 <code>cover_url</code>' : ''}。失败的项不会出现</td></tr>
       <tr><td><code>seconds</code> · <code>size</code> · <code>aspect_ratio</code> · <code>resolution</code> · <code>mode</code></td><td>视频</td><td>本次使用的时长、size 写法、画幅、清晰度和生成方式</td></tr>
       <tr><td><code>url</code></td><td>视频</td><td>视频链接，完成前为 <code>null</code></td></tr>
@@ -404,7 +406,7 @@ else:
     <ul>
       <li>价格与 GuGu AI 官网、客户端一致，1 积分 = ¥0.1。各模型价格见 <a href="#models">模型文档</a>，也可以在 <a href="/models" data-route="/models">模型广场</a> 查看。</li>
       <li>创建任务时按所选参数扣除积分，任务对象的 <code>credits</code> 为本次实际扣除的积分；生成失败会自动退回。</li>
-      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，2K 高清的单价更高${upscalable ? `；4K 超分每张 ${upscalable.upscale.credits} 积分` : ''}。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
+      <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，2K 高清的单价更高${editable ? `；改图每组 ${editable.edit.pricing.map(row => `${row.resolution === '2k' ? '2K' : '标准'} ${row.credits} 积分`).join('、')}` : ''}${upscalable ? `；4K 超分每张 ${upscalable.upscale.credits} 积分` : ''}。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
       <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
       <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>

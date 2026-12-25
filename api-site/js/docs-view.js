@@ -1,8 +1,8 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
 import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=10';
-import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=20';
-import { guidePages } from './docs-guides.js?v=9';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=21';
+import { guidePages } from './docs-guides.js?v=10';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];
@@ -121,7 +121,7 @@ function upscaleSection(model) {
     <p>图片生成后，可以选一张放大到 4K 并补充细节，每张 <b>${formatNumber(model.upscale.credits, 4)}</b> 积分（¥${formatNumber(model.upscale.yuan, 4)}）。结果是一张新图片，原图保留。</p>
     <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.upscale.endpoint}`)}</li></ul>
     <h3>哪些图片可以超分</h3>
-    <p>查询本模型的图片任务时，<code>data</code> 里每张图片都带有 <code>upscalable</code>，为 <code>true</code> 就可以超分。草稿模式的图片不支持，超分得到的图片也不能再次超分。</p>
+    <p>查询本模型的图片任务时，<code>data</code> 里每张图片都带有 <code>upscalable</code>，为 <code>true</code> 就可以超分。草稿模式${model.edit ? '和改图得到' : ''}的图片不支持，超分得到的图片也不能再次超分。</p>
     ${codeBlock(`"data": [\n  { "index": 0, "upscalable": true, "url": "https://..." },\n  { "index": 1, "upscalable": true, "url": "https://..." }\n]`)}
     <h3>请求参数</h3>
     <div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>
@@ -152,7 +152,7 @@ function editSection(model) {
     <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.edit.endpoint}`)}</li></ul>
     <ul>
       <li>把角色图放在 <code>image</code>，并设置 <code>edit</code> 为 <code>true</code>。不设置时，<code>image</code> 只作为普通参考图，不保证人物一致。</li>
-      ${model.edit.model !== model.id ? `<li>Midjourney 的改图不支持 ${escapeHtml(model.name.replace('Midjourney ', ''))}，此模型的改图请求会自动使用 <code>${escapeHtml(model.edit.model)}</code> 生成并按它的改图价格计费，返回的 <code>model</code> 也是 <code>${escapeHtml(model.edit.model)}</code>。</li>` : ''}
+      ${model.edit.model !== model.id ? `<li>Midjourney 的改图不支持 ${escapeHtml(model.name.replace('Midjourney ', ''))}，此模型的改图请求会自动使用 <code>${escapeHtml(model.edit.model)}</code> 生成并按它的改图价格计费，返回的 <code>model</code> 仍是您传入的 <code>${escapeHtml(model.id)}</code>。</li>` : ''}
       <li><code>prompt</code> 写新画面的内容，例如“图中的女孩穿着黄色雨衣，在雨中奔跑”。两张角色图可以让两个人物出现在同一画面。</li>
       <li>也可以在描述里写 <code>--edit 图片链接</code>，效果和计费相同。</li>
       <li>可以同时使用 <code>style_reference</code>、<code>resolution</code>、<code>stylize</code>、<code>seed</code>、<code>negative_prompt</code> 等参数；不能使用 <code>tile</code> 和 <code>draft</code>，<code>image_weight</code> 不生效。</li>

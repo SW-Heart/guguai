@@ -121,7 +121,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=32'));
+  assert.ok(html.includes('/js/app.js?v=33'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=18'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -148,9 +148,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '10');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '20');
-  assert.equal(keys.get('docs-view.js'), '9');
-  assert.equal(keys.get('docs-guides.js'), '9');
+  assert.equal(keys.get('docs.js'), '21');
+  assert.equal(keys.get('docs-view.js'), '10');
+  assert.equal(keys.get('docs-guides.js'), '10');
   assert.equal(keys.get('insights.js'), '14');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
@@ -451,13 +451,24 @@ test('4K upscaling is documented on the Midjourney versions that offer it, not a
   const { state } = await import(`../api-site/js/${key}`);
   const { guidePages } = await import('../api-site/js/docs-guides.js');
   const { buildSearchIndex } = await import('../api-site/js/docs-view.js');
-  const { sampleScenarios, modelSamples } = await import('../api-site/js/docs.js');
+  const { sampleScenarios, sampleRequest, sampleResponse, modelSamples } = await import('../api-site/js/docs.js');
   const catalog = buildApiModelCatalog({
     imageModels:[{ id:'midjourney', label:'Midjourney V9' }, { id:'midjourney-niji-8', label:'Niji 8 动漫' }, { id:'gpt-image-2', label:'GPT-Image-2' }],
     prices:[{ modelId:'midjourney-4k', quality:'4K', credits:2, yuan:0.2, unit:'request' }], imageAspectRatios:['1:1'],
   });
   Object.assign(state, { catalog, baseUrl:'https://api.example/v1' });
   assert.deepEqual(catalog.filter(model => model.upscale).map(model => model.id), ['midjourney']);
+  assert.doesNotMatch(guidePages(catalog).map(page => page.html).join(''), /改图/, 'nothing about edits while they are not sold');
+  const editPrices = [['改图', 5], ['2K 改图', 9]].map(([quality, credits]) => ({ modelId:'midjourney-v8.2', quality, credits, yuan:credits / 10, unit:'request' }));
+  const editing = buildApiModelCatalog({ imageModels:[{ id:'midjourney', label:'Midjourney V9' }, { id:'midjourney-v8.2', label:'Midjourney V8.2' }], prices:editPrices, imageAspectRatios:['1:1'] });
+  for (const item of editing) {
+    const { params, input } = normalizeImageRequest(item, sampleRequest(item, 'edit'), { referenceCount:1 });
+    const response = sampleResponse(item, 'edit');
+    assert.deepEqual([response.model, response.credits, response.edit, response.quality, response.resolution], [input.modelId, 5, true, params.quality, params.resolution]);
+    for (const code of Object.values(modelSamples(item, 'edit'))) assert.match(code, /\/images\/edits[\s\S]*edit"?: (?:true|True)/);
+  }
+  const guides = Object.fromEntries(guidePages(editing).map(page => [page.id, page.html]));
+  for (const id of ['endpoints', 'images', 'references', 'tasks', 'billing']) assert.match(guides[id], /改图/, id);
   assert.deepEqual(catalog.map(model => sampleScenarios(model).some(item => item.id === 'upscale')), [true, false, false]);
   for (const code of Object.values(modelSamples(catalog[0], 'upscale'))) assert.match(code, /\/images\/upscale/);
   const pages = guidePages(catalog);
