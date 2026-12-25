@@ -134,10 +134,14 @@ export function createGenerationRouteHandler({
     const styleReferenceCount = Math.min(referenceCount, integerOption('styleReferenceCount', 0, 0, MIDJOURNEY_STYLE_IMAGE_LIMIT));
     // An edit redraws the characters in the remaining references. Typing --edit asks for one too.
     const typed = parseMidjourneyPrompt(prompt);
-    const edit = typed.edit || Boolean(input.edit);
+    // Only the transparent part of the picture is redrawn.
+    const masked = Boolean(input.masked);
+    const edit = masked || typed.edit || Boolean(input.edit);
     if (edit) {
       const invalid = message => Object.assign(new Error(message), { statusCode:400 });
       const count = referenceCount - styleReferenceCount + new Set(typed.edits).size;
+      if (masked && (count !== 1 || typed.edits.length)) throw invalid('局部重画只能使用 1 张原图');
+      if (masked && resolution === '2k') throw invalid('局部重画只能生成标准清晰度的图片');
       if (!count) throw invalid('改图需要先添加角色图');
       if (count > MIDJOURNEY_EDIT_IMAGE_LIMIT) throw invalid(`改图最多使用 ${MIDJOURNEY_EDIT_IMAGE_LIMIT} 张角色图`);
     }
@@ -154,7 +158,7 @@ export function createGenerationRouteHandler({
       aspectRatio, version, quality:qualityOption ? quality : '', resolution, stylize, chaos, weird,
       seed: seedValue === '' ? '' : Math.trunc(seedValue), negativePrompt,
       imageWeight: Number(imageWeight.toFixed(2)),
-      tile: !edit && Boolean(input.tile), raw: Boolean(input.raw), draft, ...(edit ? { edit } : {}), ...(exp ? { exp } : {}), ...(profileCodes ? { profileCodes } : {}),
+      tile: !edit && Boolean(input.tile), raw: Boolean(input.raw), draft, ...(edit ? { edit } : {}), ...(masked ? { masked } : {}), ...(exp ? { exp } : {}), ...(profileCodes ? { profileCodes } : {}),
       ...(styleReferenceCount ? { styleReferenceCount } : {}), ...(styleCodes ? { styleCodes } : {}), ...(styleWeight !== 100 ? { styleWeight } : {}),
     };
   }
@@ -441,7 +445,7 @@ export function createGenerationRouteHandler({
     if (type === 'image' && !supportedImageModelSet.has(requestedImageModelId)) return sendJson(res, 400, { error:'不支持的图片模型' }), true;
     const isMidjourney = Boolean(midjourneyModel(requestedImageModelId));
     // The version that draws and prices the job; the job keeps, and shows, the one that was chosen.
-    const drawnModelId = isMidjourney && (input.midjourneyOptions?.edit || parseMidjourneyPrompt(prompt).edit) ? midjourneyEditModelId(requestedImageModelId) : requestedImageModelId;
+    const drawnModelId = isMidjourney && (input.midjourneyOptions?.edit || input.midjourneyOptions?.masked || parseMidjourneyPrompt(prompt).edit) ? midjourneyEditModelId(requestedImageModelId) : requestedImageModelId;
     const seedream = seedreamModel(requestedImageModelId);
     const isSeedream = Boolean(seedream);
     const nanoBanana = type === 'image' ? nanoBananaModel(requestedImageModelId) : null;

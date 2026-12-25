@@ -2768,7 +2768,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
     poll:({ pollOnce }) => {
-      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.midjourneyOptions?.edit ? '' : task.modelId };
+      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.midjourneyOptions?.edit ? '' : task.modelId, masked:Boolean(task.midjourneyOptions?.masked) };
       const provider = imageProviderFor(task), hooks = imagePersistenceHooks(userId, task), startedAt = videoPollStartedAt(task);
       return isImage4kTask(task) || task.midjourneyAction ? provider.pollFollowUp(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
     },

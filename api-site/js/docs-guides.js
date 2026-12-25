@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
 import { escapeHtml, isMidjourney, state } from './core.js?v=10';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=21';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=22';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {
@@ -49,7 +49,8 @@ Invoke-RestMethod @request`)}
       <tr><td><code>POST /v1/images/generations</code></td><td>创建图片任务</td></tr>
       <tr><td><code>POST /v1/images/edits</code></td><td>使用参考图创建图片任务</td></tr>
       ${upscalable ? `<tr><td><code>POST /v1/images/upscale</code></td><td>Midjourney 图片 4K 超分，见 <a href="/docs/models/${upscalable.id}#upscale" data-route="/docs/models/${upscalable.id}#upscale">${escapeHtml(upscalable.name)}</a></td></tr>` : ''}
-      ${editable ? `<tr><td><code>POST /v1/images/edits</code>，<code>edit: true</code></td><td>Midjourney 改图，保持图中的人物，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">${escapeHtml(editable.name)}</a></td></tr>` : ''}
+      ${editable ? `<tr><td><code>POST /v1/images/edits</code>，<code>edit: true</code></td><td>Midjourney 改图，保持图中的人物，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">${escapeHtml(editable.name)}</a></td></tr>
+      <tr><td><code>POST /v1/images/edits</code>，<code>mask</code></td><td>Midjourney 局部重画，只改标出的区域，见 <a href="/docs/models/${editable.id}#mask" data-route="/docs/models/${editable.id}#mask">${escapeHtml(editable.name)}</a></td></tr>` : ''}
       ${variable ? `<tr><td><code>POST /v1/images/vary</code>、<code>POST /v1/images/pan</code></td><td>Midjourney 图片的变体与平移，见 <a href="/docs/models/${variable.id}#vary-pan" data-route="/docs/models/${variable.id}#vary-pan">${escapeHtml(variable.name)}</a></td></tr>` : ''}
       <tr><td><code>GET /v1/images/{id}</code></td><td>查询图片任务</td></tr>
       <tr><td><code>GET /v1/images/{id}/content?index=0</code></td><td>下载第 index 张图片</td></tr>
@@ -81,7 +82,8 @@ Invoke-RestMethod @request`)}
       <tr><td><code>size</code></td><td>画幅比例（如 <code>16:9</code>）或具体尺寸，每个模型支持的全部取值见 <a href="#models">模型文档</a></td></tr>
       <tr><td><code>quality</code></td><td>清晰度或画面质量，取值因模型而异，如 <code>1k</code>、<code>2k</code>、<code>4k</code>；Midjourney V9 的 <code>quality</code> 是画面质量，V8.2 和 Niji 8 没有这个参数，清晰度都用 <code>resolution</code> 设置</td></tr>
       <tr><td><code>image</code></td><td>参考图，仅 <code>/v1/images/edits</code> 使用且必填，最多 7 张，见 <a href="#references">参考素材</a></td></tr>
-      ${editable ? `<tr><td><code>edit</code></td><td>为 <code>true</code> 时改图：保持 <code>image</code> 中的人物，更换衣服、动作和场景，仅 Midjourney 可用，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">改图</a></td></tr>` : ''}
+      ${editable ? `<tr><td><code>edit</code></td><td>为 <code>true</code> 时改图：保持 <code>image</code> 中的人物，更换衣服、动作和场景，仅 Midjourney 可用，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">改图</a></td></tr>
+      <tr><td><code>mask</code></td><td>局部重画的遮罩图，只重画标出的区域，仅 Midjourney 可用，见 <a href="/docs/models/${editable.id}#mask" data-route="/docs/models/${editable.id}#mask">局部重画</a></td></tr>` : ''}
       <tr><td><code>style_reference</code> · <code>style_weight</code></td><td>风格参考与强度，仅 Midjourney 可用，见 <a href="#style-reference">风格参考</a></td></tr>
     </tbody></table></div>
     <h2 id="style-reference">风格参考</h2>
@@ -318,7 +320,7 @@ else:
       <tr><td><code>error</code></td><td>全部</td><td>失败或部分失败时为 <code>{ "code", "message" }</code>，否则为 <code>null</code></td></tr>
       <tr><td><code>n</code></td><td>图片${music ? '、音乐' : ''}</td><td>本次生成的数量</td></tr>
       <tr><td><code>size</code> · <code>quality</code></td><td>图片</td><td>实际使用的尺寸（或画幅）和清晰度；Midjourney V9 的 <code>quality</code> 为画面质量，另有 <code>resolution</code> 表示清晰度</td></tr>
-      ${editable ? '<tr><td><code>edit</code></td><td>图片</td><td>改图任务为 <code>true</code>，其他任务没有这个字段</td></tr>' : ''}
+      ${editable ? '<tr><td><code>edit</code></td><td>图片</td><td>改图任务为 <code>true</code>，其他任务没有这个字段</td></tr><tr><td><code>mask</code></td><td>图片</td><td>局部重画任务为 <code>true</code>，其他任务没有这个字段</td></tr>' : ''}
       <tr><td><code>data</code></td><td>图片${music ? '、音乐' : ''}</td><td>已生成的结果，每项含 <code>index</code>（第几项，从 0 开始）和 <code>url</code>${music ? '；音乐另有 <code>title</code>、<code>duration</code>（秒）和 <code>cover_url</code>' : ''}。失败的项不会出现</td></tr>
       <tr><td><code>seconds</code> · <code>size</code> · <code>aspect_ratio</code> · <code>resolution</code> · <code>mode</code></td><td>视频</td><td>本次使用的时长、size 写法、画幅、清晰度和生成方式</td></tr>
       <tr><td><code>url</code></td><td>视频</td><td>视频链接，完成前为 <code>null</code></td></tr>

@@ -11,6 +11,7 @@ const JOB_TIMEOUT_SECONDS = 540;
 // here so it settles the job before we give up.
 const RELAX_JOB_TIMEOUT_SECONDS = 1200;
 const RELAX_MAX_POLL_DURATION_MS = 21 * 60_000;
+const COPY_GRACE_MS = 60_000;
 const isRelax = modelId => midjourneyModel(modelId)?.ttapiMode === 'relax';
 // 429: too many requests; 499: our queue on TTAPI is full. The job was not
 // accepted in either case, so submitting again cannot draw it twice.
@@ -51,9 +52,11 @@ export function createTtapiImageProvider({
     if (typeof dependency !== 'function') throw new TypeError(`TTAPI 图片适配器缺少 ${name} 依赖`);
   }
   const root = `${String(baseUrl || '').replace(/\/+$/, '')}/midjourney/v1`;
+  // Redrawing the transparent part of a picture is a separate API with its own job list.
+  const maskedRoot = root.replace(/v1$/, 'image-edits');
   const terminal = (message, taskId) => Object.assign(new Error(message), { provider:'ttapi', ...(taskId ? { providerTaskId:taskId } : {}), upstreamTerminal:true });
 
-  async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, modelId = '' } = {}) {
+  async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, modelId = '', masked = false } = {}) {
     const maxPollDurationMs = isRelax(modelId) ? Math.max(RELAX_MAX_POLL_DURATION_MS, imageMaxPollDurationMs) : imageMaxPollDurationMs;
     let consecutiveErrors = 0;
     let firstRequest = true;
@@ -67,7 +70,7 @@ export function createTtapiImageProvider({
       firstRequest = false;
       let state;
       try {
-        state = await fetchJson(`${root}/fetch?jobId=${encodeURIComponent(taskId)}`, {
+        state = await fetchJson(`${masked ? maskedRoot : root}/fetch?jobId=${encodeURIComponent(taskId)}`, {
           headers:{ 'TT-API-KEY':apiKey },
           signal:remainingMs > 0
             ? videoPollRequestSignal('图片', taskId, pollStartedAt, maxPollDurationMs, 60_000)
@@ -87,11 +90,16 @@ export function createTtapiImageProvider({
       }
       const status = String(state?.status || '').trim().toUpperCase();
       const result = state?.data && typeof state.data === 'object' ? state.data : {};
-      if (status === 'SUCCESS') {
-        const urls = (Array.isArray(result.images) ? result.images : []).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
-        const url = result.cdnImage || result.discordImage;
+      // There, images[] are Midjourney's own links, which refuse to be downloaded. cdnImages[]
+      // are copies on TTAPI; now and then the job ends before they exist, or without them.
+      const pictures = (Array.isArray(masked ? result.cdnImages : result.images) ? masked ? result.cdnImages : result.images : []).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
+      const copied = !masked || (pictures.length === 4 && !pictures.some(item => /^https?:\/\/cdn\.midjourney\.com\//i.test(item)));
+      const awaitingCopies = !copied && Date.now() - Date.parse(result.finishTime) < COPY_GRACE_MS;
+      if (status === 'SUCCESS' && !awaitingCopies) {
+        if (!copied) throw terminal('图片任务已完成，但没有返回可下载的图片', taskId);
+        const url = masked ? pictures[0] : result.cdnImage || result.discordImage;
         if (!url) throw terminal('图片任务已完成，但没有返回结果地址', taskId);
-        return { provider:'ttapi', taskId, url, ...(urls.length === 4 ? { urls } : {}) };
+        return { provider:'ttapi', taskId, url, ...(pictures.length === 4 ? { urls:pictures } : {}) };
       }
       if (FAILED.has(status)) {
         const failure = terminal(errorMessage(state.message || result.message, '图片生成失败'), taskId);
@@ -113,7 +121,9 @@ export function createTtapiImageProvider({
     // Edits always run in fast mode: relax takes minutes, and Niji 8 only comes here to be edited.
     const editing = Boolean(task.midjourneyOptions?.edit), relax = isRelax(model.id) && !editing;
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
+    const masked = Boolean(task.midjourneyOptions?.masked);
     const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false, styleReferences:editing }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:editing ? 'fast' : model.ttapiMode, timeout:relax ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
+    if (masked) { delete payload.timeout; Object.assign(payload, { image:refs[0], type:'edit' }); }
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;
@@ -121,7 +131,7 @@ export function createTtapiImageProvider({
       for (let attempt = 1; attempt <= maxSubmitAttempts; attempt++) {
         task.submissionAttemptCount = attempt;
         try {
-          created = await fetchJson(`${root}/imagine`, {
+          created = await fetchJson(masked ? `${maskedRoot}/submit` : `${root}/imagine`, {
             method:'POST',
             headers:{ 'TT-API-KEY':apiKey, 'Content-Type':'application/json' },
             body:JSON.stringify(payload),
@@ -157,7 +167,7 @@ export function createTtapiImageProvider({
       return taskId;
     })());
     if (submission?.pending) return submission;
-    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId:relax ? model.id : '' });
+    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId:relax ? model.id : '', masked });
   }
 
   return { createImage, pollImage };

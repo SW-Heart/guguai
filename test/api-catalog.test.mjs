@@ -121,7 +121,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=33'));
+  assert.ok(html.includes('/js/app.js?v=34'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=18'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -148,9 +148,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '10');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '21');
-  assert.equal(keys.get('docs-view.js'), '10');
-  assert.equal(keys.get('docs-guides.js'), '10');
+  assert.equal(keys.get('docs.js'), '22');
+  assert.equal(keys.get('docs-view.js'), '11');
+  assert.equal(keys.get('docs-guides.js'), '11');
   assert.equal(keys.get('insights.js'), '14');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
@@ -466,6 +466,13 @@ test('4K upscaling is documented on the Midjourney versions that offer it, not a
     const response = sampleResponse(item, 'edit');
     assert.deepEqual([response.model, response.credits, response.edit, response.quality, response.resolution], [input.modelId, 5, true, params.quality, params.resolution]);
     for (const code of Object.values(modelSamples(item, 'edit'))) assert.match(code, /\/images\/edits[\s\S]*edit"?: (?:true|True)/);
+  }
+  for (const item of editing) {
+    const { params, input } = normalizeImageRequest(item, sampleRequest(item, 'mask'), { referenceCount:1, masked:true });
+    const response = sampleResponse(item, 'mask');
+    assert.deepEqual([response.model, response.credits, response.edit, response.mask, response.quality, response.resolution], [input.modelId, 5, undefined, true, params.quality, params.resolution]);
+    assert.ok(response.data.every(picture => !picture.variable && !picture.upscalable));
+    for (const code of Object.values(modelSamples(item, 'mask'))) assert.match(code, /\/images\/edits[\s\S]*mask/);
   }
   const guides = Object.fromEntries(guidePages(editing).map(page => [page.id, page.html]));
   for (const id of ['endpoints', 'images', 'references', 'tasks', 'billing']) assert.match(guides[id], /改图/, id);

@@ -1,3 +1,4 @@
+import { cutOutMask } from '../../services/image-mask.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -257,6 +258,18 @@ export function createOpenAiCompatRoute({
     return { kind:slot, url:url.toString(), name };
   }
 
+  // The picture and its mask become one image with the marked area cut out.
+  async function maskedPicture(picture, mask) {
+    const [image, area] = await Promise.all([loadSource(picture), loadSource(mask)]);
+    try {
+      const { buffer, ratio } = await cutOutMask(image.buffer, area.buffer);
+      return { ratio, source:{ ...picture, source:{ file:true, name:'masked.png', buffer } } };
+    } catch (error) {
+      if (error.statusCode === 400) throw new ApiError(400, error.message, { code:'invalid_reference', param:error.apiParam });
+      throw error;
+    }
+  }
+
   async function ingestReferences(userId, sources, modelId) {
     const external = sources.map(item => externalReference(item, modelId));
     await Promise.all(external.map(async (link, index) => {
@@ -404,6 +417,7 @@ export function createOpenAiCompatRoute({
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
       ...(task.params.edit ? { edit:true } : {}),
+      ...(task.params.mask ? { mask:true } : {}),
       ...(task.params.action ? { action:task.params.action } : {}),
       ...(task.params.direction ? { direction:task.params.direction } : {}),
       ...(task.params.image_id ? { source:{ image_id:task.params.image_id, index:task.params.index } } : {}),
@@ -650,13 +664,16 @@ export function createOpenAiCompatRoute({
 
     const style = kind === 'image' && midjourneyModel(model.id) ? styleReferences(body) : { codes:[], images:[] };
     if (kind === 'image' && !midjourneyModel(model.id) && listOf(body.style_reference).length) throw new ApiError(400, 'style_reference 仅支持 Midjourney 模型', { code:'invalid_parameter', param:'style_reference' });
-    const sources = referenceSources(body, kind);
+    let sources = referenceSources(body, kind);
+    const masks = kind === 'image' && midjourneyModel(model.id) ? listOf(body.mask) : [];
+    if (masks.length > 1) throw new ApiError(400, 'mask 只能提供 1 张', { code:'invalid_parameter', param:'mask' });
+    if (masks.length && !requireImage) throw new ApiError(400, 'mask 仅用于 /v1/images/edits', { code:'invalid_parameter', param:'mask' });
     if (requireImage && sources.length <= style.images.length) throw new ApiError(400, '请提供参考图 image', { code:'invalid_parameter', param:'image' });
     const counts = { image:0, video:0, audio:0 };
     for (const item of sources) counts[item.slot]++;
     let normalized;
     try {
-      normalized = kind === 'image' ? normalizeImageRequest(model, body, { referenceCount:counts.image - style.images.length, styleReferenceCount:style.images.length, styleCodes:style.codes })
+      normalized = kind === 'image' ? normalizeImageRequest(model, body, { referenceCount:counts.image - style.images.length, styleReferenceCount:style.images.length, styleCodes:style.codes, masked:masks.length > 0 })
         : kind === 'music' ? normalizeMusicRequest(model, body)
           : normalizeVideoRequest(model, body, { referenceCounts:counts });
     } catch (error) {
@@ -664,7 +681,7 @@ export function createOpenAiCompatRoute({
     }
 
     const idempotencyKey = idempotencyKeyOf(req);
-    const requestHash = sha256(JSON.stringify({ kind, input:normalized.input, references:sources.map(item => [item.slot, sourceFingerprint(item.source)]) }));
+    const requestHash = sha256(JSON.stringify({ kind, input:normalized.input, references:sources.map(item => [item.slot, sourceFingerprint(item.source)]), ...(masks.length ? { mask:sourceFingerprint(masks[0]) } : {}) }));
     if (idempotencyKey) {
       const existing = repo.findTaskByIdempotencyKey(user.id, idempotencyKey);
       if (existing) {
@@ -672,6 +689,13 @@ export function createOpenAiCompatRoute({
         ctx.taskId = existing.id;
         return sendApiJson(res, 200, objectFor(req, user.id, existing));
       }
+    }
+
+    if (masks.length) {
+      const cut = await maskedPicture(sources[0], { source:masks[0], slot:'image', param:'mask' });
+      sources = [cut.source, ...sources.slice(1)];
+      // The result has the shape of the picture, whatever size was asked for.
+      normalized.input.midjourneyOptions.aspectRatio = normalized.params.size = cut.ratio;
     }
 
     const requestId = requestIdFor(user.id, idempotencyKey);

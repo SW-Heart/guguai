@@ -1,8 +1,8 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
 import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=10';
-import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=21';
-import { guidePages } from './docs-guides.js?v=10';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=22';
+import { guidePages } from './docs-guides.js?v=11';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];
@@ -147,6 +147,25 @@ function upscaleSection(model) {
 function editSection(model) {
   if (!model.edit) return [];
   const [standard, large] = model.edit.pricing;
+  const maskSection = !model.edit.mask ? [] : [{ id:'mask', title:'局部重画', html:`
+    <p>只重画图片中标出的区域，例如只换衣服、手或鞋，其余部分基本保持不变，对应 Midjourney 官网的 Select。</p>
+    <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.edit.endpoint}`)}</li></ul>
+    <h3>怎么传</h3>
+    <ul>
+      <li><code>image</code>：1 张原图，可以是任意图片，不限于本平台生成的。</li>
+      <li><code>mask</code>：遮罩图，宽高比例需与原图一致。要重画的区域设为<b>透明</b>；也可以用没有透明区域的黑白图，把要重画的区域涂成<b>白色</b>。</li>
+      <li><code>prompt</code>：描述该区域要画的内容，例如“红色长裙”。遮罩要盖住原来的内容，并留出一点余量，边缘会更自然。动漫图片建议使用 <code>midjourney-niji-8</code>。</li>
+      <li>不需要传 <code>edit</code> 和 <code>size</code>，画幅与原图一致。支持的画幅：${model.edit.mask.sizes.map(size => `<code>${escapeHtml(size)}</code>`).join('、')}，其他画幅请先裁剪。</li>
+      <li>可以同时使用 <code>style_reference</code>、<code>stylize</code>、<code>seed</code>、<code>negative_prompt</code>、<code>raw</code> 等参数；不能使用 <code>tile</code>、<code>draft</code> 和 <code>resolution: "2k"</code>。</li>
+      <li>图片和遮罩每张需小于 20 MB、不超过 2000 万像素。</li>${model.edit.model !== model.id ? `
+      <li>和改图一样，局部重画由 <code>${escapeHtml(model.edit.model)}</code> 完成，返回的 <code>model</code> 仍是 <code>${escapeHtml(model.id)}</code>。</li>` : ''}
+    </ul>
+    <h3>返回与计费</h3>
+    <ul>
+      <li>每组返回 4 张标准清晰度的新图片，${formatNumber(standard.credits, 4)} 积分，与标准清晰度的改图同价。失败会自动退回积分。原图清晰度更高时，结果也是标准清晰度。</li>
+      <li>通常需要 1–5 分钟。得到的图片暂不支持${model.upscale ? ' 4K 超分、' : ''}变体和平移，可以作为 <code>image</code> 继续局部重画。</li>
+      <li>遮罩无效时（没有标出区域、覆盖整张图、比例不一致），请求会直接返回 400，不扣积分。</li>
+    </ul>` }];
   return [{ id:'edit', title:'改图', html:`
     <p>用 1–${model.edit.images} 张角色图固定人物，按描述更换衣服、动作和场景，对应 Midjourney 的 <code>--edit</code>。</p>
     <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.edit.endpoint}`)}</li></ul>
@@ -163,7 +182,7 @@ function editSection(model) {
       <li>每组 4 张：标准清晰度 ${formatNumber(standard.credits, 4)} 积分${large ? `，2K 高清 ${formatNumber(large.credits, 4)} 积分` : ''}。失败会自动退回积分。</li>
       <li>得到的图片暂不支持${model.upscale ? ' 4K 超分、' : ''}变体和平移，需要更大的尺寸时请直接使用 <code>resolution: "2k"</code>。</li>
       <li>描述最多 4000 个字符。</li>
-    </ul>` }];
+    </ul>` }, ...maskSection];
 }
 
 function followUpSection(model) {

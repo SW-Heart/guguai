@@ -37,7 +37,7 @@ export function refreshSampleTabs() {
 
 // ---------------------------------------------------------------- model samples
 
-const EXAMPLE = { image:'https://example.com/reference.png', last:'https://example.com/last-frame.png', video:'https://example.com/reference.mp4', audio:'https://example.com/reference.mp3' };
+const EXAMPLE = { image:'https://example.com/reference.png', last:'https://example.com/last-frame.png', mask:'https://example.com/mask.png', video:'https://example.com/reference.mp4', audio:'https://example.com/reference.mp3' };
 
 /** Which calling scenarios a model supports, in the order they are shown. */
 export function sampleScenarios(model) {
@@ -61,6 +61,7 @@ export function sampleScenarios(model) {
     { id:'text', label:'文生图' },
     ...(model.limits?.reference_images ? [{ id:'url', label:'参考图（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
     ...(model.edit ? [{ id:'edit', label:'改图' }] : []),
+    ...(model.edit?.mask ? [{ id:'mask', label:'局部重画' }] : []),
     ...(isMidjourney(model) ? [{ id:'style', label:'风格参考' }] : []),
     ...(model.upscale ? [{ id:'upscale', label:'4K 超分' }] : []),
     ...(model.vary ? [{ id:'vary', label:'变体' }] : []),
@@ -73,6 +74,7 @@ const SCENARIO_NOTES = {
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
   style:'style_reference 只决定画面风格，可以填风格图、风格编号，或两者一起放进数组；style_weight 调整强度，默认 100。要保留图中的人物或物品，请改用 image。',
   edit:'edit 为 true 时保持 image 中的人物，按描述更换衣服、动作和场景。一次算一组生成，得到 4 张新图片，按改图价格计费。最多 2 张角色图；也可以改用 multipart/form-data 上传本地文件。',
+  mask:'mask 标出要重画的区域：该区域设为透明，或用黑白图把它涂成白色，宽高比例与 image 一致。prompt 描述要画的内容。image 和 mask 都可以是链接、data URL 或用 multipart/form-data 上传的文件。',
   upscale:'image_id 填已完成的图片任务 ID，index 是其中第几张（从 0 开始）；只能选查询结果中 upscalable 为 true 的图片。每次超分一张，要超分多张就分别提交。',
   vary:'image_id 填已完成的图片任务 ID，index 是其中第几张（从 0 开始）；只能选查询结果中 variable 为 true 的图片。每次得到 4 张新图片。',
   pan:'direction 是补画面的方向：left、right、up、down。只能选查询结果中 variable 为 true 的图片。每次得到 4 张新图片。',
@@ -183,16 +185,18 @@ function mediaFields(model, scenario) {
   const prompt = video
     ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
     : scenario === 'edit' ? '图中的女孩穿着黄色雨衣，在雨中的街头奔跑'
+    : scenario === 'mask' ? '红色长裙'
     : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
   const fields = video
     ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
-    : [['model', model.id], ['prompt', prompt], ['n', Number(model.parameters?.find(param => param.name === 'n')?.default ?? 1)], ...(size ? [['size', size]] : [])];
+    : [['model', model.id], ['prompt', prompt], ['n', Number(model.parameters?.find(param => param.name === 'n')?.default ?? 1)], ...(size && scenario !== 'mask' ? [['size', size]] : [])];
   if (scenario === 'url') {
     fields.push([video ? 'input_reference' : 'image', [EXAMPLE.image]]);
     if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
     if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
   }
   if (scenario === 'edit') fields.push(['image', [EXAMPLE.image]], ['edit', true]);
+  if (scenario === 'mask') fields.push(['image', EXAMPLE.image], ['mask', EXAMPLE.mask]);
   if (scenario === 'style') fields.push(['style_reference', [EXAMPLE.image, '2213253170']], ['style_weight', 200]);
   if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
   return fields;
@@ -262,13 +266,14 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
   };
   const defaultOf = name => model.parameters?.find(param => param.name === name)?.default;
   // An edit asked of V9 is made by V8.2, which has no quality setting.
-  const quality = request.edit && model.edit.model !== model.id ? undefined : defaultOf('quality');
+  const editing = request.edit || request.mask;
+  const quality = editing && model.edit.model !== model.id ? undefined : defaultOf('quality');
   const resolution = defaultOf('resolution');
   return {
-    ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
+    ...head, n:request.n, size:request.size || '3:4', ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
     ...(done && request.style_reference ? { style_reference_applied:true } : {}),
-    ...(request.edit ? { edit:true } : {}),
-    credits:request.edit ? model.edit.pricing[0].credits * request.n / 4 : sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(isMidjourney(model) ? () => ({ upscalable:Boolean(model.upscale) && !request.edit, variable:Boolean(model.vary) && !request.edit }) : undefined), error:null,
+    ...(request.edit ? { edit:true } : {}), ...(request.mask ? { mask:true } : {}),
+    credits:editing ? model.edit.pricing[0].credits * request.n / 4 : sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(isMidjourney(model) ? () => ({ upscalable:Boolean(model.upscale) && !editing, variable:Boolean(model.vary) && !editing }) : undefined), error:null,
   };
 }
 

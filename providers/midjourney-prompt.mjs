@@ -88,7 +88,8 @@ const list = value => String(value || '').split(/\s+/).filter(Boolean);
 /** Reference links first, then the description, then the option flags.
  * Style images are the last styleReferenceCount references of the job;
  * channels that cannot take a style reference draw the picture without it.
- * In an edit the pictures are the characters to keep, not image prompts.
+ * In an edit the pictures are the characters to keep, not image prompts;
+ * with a mask the picture is sent apart from the prompt and sets the shape.
  * thinking says whether the channel may be sent --thinking. */
 export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true } = {}) {
   const options = task.midjourneyOptions || {};
@@ -96,7 +97,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   const model = midjourneyModel(options.edit ? midjourneyEditModelId(task.modelId) : task.modelId);
   const version = options.edit && model ? model.version : options.version;
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
-  const refs = allRefs.slice(0, styleStart).slice(0, 7);
+  const refs = options.masked ? [] : allRefs.slice(0, styleStart).slice(0, 7);
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
   // staged image URLs at the beginning of the prompt instead.
   const typed = parseMidjourneyPrompt(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' '));
@@ -109,7 +110,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
     return atDefault && typed.numbers[name] !== undefined ? typed.numbers[name] : chosen;
   };
   const add = name => { const value = number(name); if (value !== undefined && value !== '') flags.push(`--${name} ${value}`); };
-  if (options.aspectRatio) flags.push(`--ar ${options.aspectRatio}`);
+  if (options.aspectRatio && !options.masked) flags.push(`--ar ${options.aspectRatio}`);
   add('c');
   if (model?.quality !== false) add('q');
   add('s');
