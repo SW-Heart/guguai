@@ -1,5 +1,5 @@
-import { createCanvasGenerationDraft, reconcileCanvasGenerationDraft, canvasGenerationFrameSize } from './canvas-generation.js?v=49';
-import { addGenerationReference, admitLinkedReference } from './canvas-generation-references.js?v=41';
+import { createCanvasGenerationDraft, reconcileCanvasGenerationDraft, canvasGenerationFrameSize } from './canvas-generation.js?v=50';
+import { addGenerationReference, admitLinkedReference } from './canvas-generation-references.js?v=42';
 import { addLink, normalizeLinks } from './canvas-links.js?v=7';
 
 // Turns the agent's storyboard plans into ordinary canvas generation cards.

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
-import { isMidjourneyModel, midjourneyModel } from '../public/state/midjourney.js';
+import * as midjourney from '../public/state/midjourney.js';
 
 const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
@@ -31,7 +31,7 @@ function imageControls(models) {
   };
   const toggle = { classList:{ toggle:() => {} } };
   const context = vm.createContext({
-    isMidjourneyModel, midjourneyModel,
+    ...midjourney, state:{},
     $:selector => elements[selector] || toggle,
     esc:value => String(value),
     imageModelOptions:() => models,

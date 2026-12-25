@@ -1,7 +1,7 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { causedByUserInput } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
-import { midjourneyPrompt } from './midjourney-prompt.mjs';
+import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs';
 
 const FAILED = new Set(['FAILED', 'FAILURE', 'ERROR', 'CANCELLED', 'CANCELED', 'REJECTED']);
 // TTAPI ends and refunds a job after this many seconds. It stays below our own
@@ -110,7 +110,10 @@ export function createTtapiImageProvider({
   async function createImage(task, refs = [], hooks = {}) {
     const model = midjourneyModel(task.modelId || task.model);
     if (!model) throw terminal('当前图片模型暂不可用');
-    const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:model.ttapiMode, timeout:isRelax(model.id) ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
+    // Edits always run in fast mode: relax takes minutes, and Niji 8 only comes here to be edited.
+    const editing = Boolean(task.midjourneyOptions?.edit), relax = isRelax(model.id) && !editing;
+    if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
+    const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false, styleReferences:editing }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:editing ? 'fast' : model.ttapiMode, timeout:relax ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;
@@ -154,7 +157,7 @@ export function createTtapiImageProvider({
       return taskId;
     })());
     if (submission?.pending) return submission;
-    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId:model.id });
+    return pollImage(submission, hooks, videoPollStartedAt(task), { modelId:relax ? model.id : '' });
   }
 
   return { createImage, pollImage };

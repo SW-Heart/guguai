@@ -60,8 +60,8 @@ test('Minimax price changes refresh both versioned frontend entries', async () =
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const drama = await readFile(new URL('../public/drama-studio.js', import.meta.url), 'utf8');
-  assert.match(html, /src="\/app\.js\?v=707"/);
-  assert.match(app, /import\('\.\/drama-studio\.js\?v=361'\)/);
+  assert.match(html, /src="\/app\.js\?v=708"/);
+  assert.match(app, /import\('\.\/drama-studio\.js\?v=362'\)/);
   assert.doesNotMatch(html, /app\.js\?v=462\b/);
   assert.doesNotMatch(app, /drama-studio\.js\?v=205\b/);
   assert.match(drama, /限时特惠 ¥0\.05\/s 起/);
@@ -123,7 +123,10 @@ test('Midjourney price catalog has its own price for each version and resolution
   assert.ok(Math.abs(price.yuan - 0.7) < 1e-9);
   assert.equal(price.unit, 'request');
   assert.deepEqual(catalog.filter(item => item.modelId === 'midjourney').map(item => [item.quality, item.credits, item.imagesPerRequest]), [['标准', 7, 4], ['2K', 8, 4]]);
-  assert.deepEqual(catalog.filter(item => item.modelId === 'midjourney-v8.2').map(item => [item.label, item.quality, item.credits, item.imagesPerRequest]), [['Midjourney V8.2', '标准', 3, 4], ['Midjourney V8.2', '2K', 4, 4]]);
+  assert.deepEqual(catalog.filter(item => item.modelId === 'midjourney-v8.2').map(item => [item.label, item.quality, item.credits, item.imagesPerRequest]), [['Midjourney V8.2', '标准', 3, 4], ['Midjourney V8.2', '2K', 4, 4], ['Midjourney V8.2', '改图', 5, 4], ['Midjourney V8.2', '2K 改图', 9, 4]]);
+  delete process.env.TTAPI_API_KEY;
+  const closed = __test.publicPlatformPrices({ imagePerRequest:1, videoPerSecond:1, version:1 }, { models:[] });
+  assert.ok(!closed.some(item => /改图/.test(item.quality)), 'edits are only sold while their channel has a key');
 });
 
 test('configured image and video prices override defaults including zero', () => {

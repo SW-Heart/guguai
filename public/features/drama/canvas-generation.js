@@ -1,6 +1,6 @@
 import { musicModels, newMusicDraft, validMusicQuantity, musicPayload } from '../music/catalog.js?v=7';
 import { speechModels,speechDesignModel,systemVoices } from '../speech/catalog.js?v=4';
-import { isMidjourneyModel, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText } from '../../state/midjourney.js?v=3';
+import { isMidjourneyModel, midjourneyEditProblem, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from '../../state/midjourney.js?v=4';
 import { modelLogoUrl } from '../../components/model-logo.js?v=26';
 import { defaultVideoDuration } from '../generation/video-defaults.js?v=12';
 import { replaceAssetMentions } from '../../video-prompt.js?v=8';
@@ -107,13 +107,19 @@ export function canvasGenerationPayload(draft,config={}){
     if(styleReferenceCount>midjourneyStyleImageLimit)throw new Error(`风格参考图最多添加 ${midjourneyStyleImageLimit} 张`);
     if(referenceAssetIds.length-styleReferenceCount>7)throw new Error('参考图片最多添加 7 张');
     if(isMidjourneyModel(draft.modelId)){
-      const {styleIds,styleReferenceCount:_count,styleCodes:codesText,profileCodes:profileText,exp,...settings}=draft.midjourney||{};
+      const {styleIds,styleReferenceCount:_count,styleCodes:codesText,profileCodes:profileText,exp,edit,...settings}=draft.midjourney||{};
       const styleCodes=styleCodesFromText(codesText);
       if(styleCodes===null)throw new Error('风格编号只能填写数字，最多 4 个，用空格分开');
       const profileCodes=profileCodesFromText(profileText);
       if(profileCodes===null)throw new Error('个人风格编号只能包含字母和数字，最多 4 个，用空格分开');
+      const editing=typesMidjourneyEdit(prompt)||Boolean(edit);
+      if(editing){
+        const problem=midjourneyEditProblem(prompt,referenceAssetIds.length-styleReferenceCount);
+        if(problem)throw new Error(problem);
+        settings.tile=false;settings.draft=false;
+      }
       if(settings.draft&&midjourneyModel(draft.modelId).draft&&settings.resolution==='2k')throw new Error('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式');
-      const options={...settings,...(profileCodes?{profileCodes}:{}),...(Number(exp)>0&&midjourneyModel(draft.modelId).exp?{exp:Math.min(100,Math.round(Number(exp)))}:{}),...(styleCodes?{styleCodes}:{}),...(styleReferenceCount?{styleReferenceCount}:{}),resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
+      const options={...settings,...(editing?{edit:true}:{}),...(profileCodes?{profileCodes}:{}),...(Number(exp)>0&&midjourneyModel(draft.modelId).exp?{exp:Math.min(100,Math.round(Number(exp)))}:{}),...(styleCodes?{styleCodes}:{}),...(styleReferenceCount?{styleReferenceCount}:{}),resolution:draft.midjourney?.resolution==='2k'?'2k':'1k',aspectRatio:draft.aspect,quality:draft.quality};
       return {type:'image',modelId:draft.modelId,prompt,size:draft.aspect,quality:draft.quality,quantity:draft.quantity,referenceAssetIds,midjourneyOptions:options};
     }
     const quality=draft.quality;

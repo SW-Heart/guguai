@@ -81,15 +81,15 @@ test('generator hover and selection override local light tokens and remain disti
 
 test('logo and parameter fixes reach all current versioned frontend entries', () => {
   const entries = [
-    ['index.html', ['/app.js?v=707', '/styles/theme.css?v=4']],
-    ['app.js', ['./components/model-logo.js?v=26', './drama-studio.js?v=361', './features/agent/workspace.js?v=228']],
-    ['drama-studio.js', ['./components/model-logo.js?v=26', './features/drama/director-workspace.js?v=250']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=250', './model-preference-picker.js?v=49']],
-    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=49', '../agent/model-preference-picker.js?v=49', '../../components/model-logo.js?v=26']],
+    ['index.html', ['/app.js?v=708', '/styles/theme.css?v=4']],
+    ['app.js', ['./components/model-logo.js?v=26', './drama-studio.js?v=362', './features/agent/workspace.js?v=229']],
+    ['drama-studio.js', ['./components/model-logo.js?v=26', './features/drama/director-workspace.js?v=251']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=251', './model-preference-picker.js?v=50']],
+    ['features/drama/director-workspace.js', ['./canvas-generation.js?v=50', '../agent/model-preference-picker.js?v=50', '../../components/model-logo.js?v=26']],
     ['features/drama/canvas-generation.js', ['../../components/model-logo.js?v=26']],
-    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=49']],
-    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=49', './canvas-generation-references.js?v=41']],
-    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=49', '../../components/model-logo.js?v=26']],
+    ['features/drama/canvas-generation-references.js', ['./canvas-generation.js?v=50']],
+    ['features/drama/storyboard-drafts.js', ['./canvas-generation.js?v=50', './canvas-generation-references.js?v=42']],
+    ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=50', '../../components/model-logo.js?v=26']],
   ];
   for (const [path, urls] of entries) for (const url of urls) assert.ok(read(path).includes(url), `${path}: ${url}`);
 });

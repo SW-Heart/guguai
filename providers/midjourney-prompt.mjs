@@ -41,7 +41,7 @@ export function parseMidjourneyPrompt(value) {
   const source = String(value || '');
   const matches = [...source.matchAll(PARAM)];
   const words = [source.slice(0, matches[0]?.index ?? source.length)];
-  const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], negative:[], thinking:[], other:[] };
+  const typed = { numbers:{}, switches:new Set(), styles:[], profiles:[], edit:false, edits:[], negative:[], thinking:[], other:[] };
   matches.forEach((match, index) => {
     const name = ALIASES[match[1].toLowerCase()] || match[1].toLowerCase();
     const values = source.slice(match.index + match[0].length, matches[index + 1]?.index ?? source.length).split(/\s+/).filter(Boolean);
@@ -63,6 +63,7 @@ export function parseMidjourneyPrompt(value) {
     } else if (Object.hasOwn(DROPPED, name)) { if (DROPPED[name]) take(DROPPED[name], URL_VALUE === DROPPED[name] ? Infinity : 1); }
     else if (SWITCHES.has(name)) typed.switches.add(name);
     else if (name === 'style') { if (/^raw$/i.test(take(/^[a-z]+$/i, 1)[0] || '')) typed.switches.add('raw'); }
+    else if (name === 'edit') { typed.edit = true; typed.edits.push(...take(URL_VALUE)); }
     else if (name === 'sref') typed.styles.push(...take(STYLE_VALUE));
     // A bare --profile would apply the channel account's own style.
     else if (name === 'profile') typed.profiles.push(...take(PROFILE_VALUE));
@@ -87,6 +88,7 @@ const list = value => String(value || '').split(/\s+/).filter(Boolean);
 /** Reference links first, then the description, then the option flags.
  * Style images are the last styleReferenceCount references of the job;
  * channels that cannot take a style reference draw the picture without it.
+ * In an edit the pictures are the characters to keep, not image prompts.
  * thinking says whether the channel may be sent --thinking. */
 export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true } = {}) {
   const options = task.midjourneyOptions || {};
@@ -96,6 +98,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
   // staged image URLs at the beginning of the prompt instead.
   const typed = parseMidjourneyPrompt(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' '));
+  const edits = options.edit ? [...new Set([...refs, ...typed.edits])] : [];
   const flags = [...(thinking && typed.thinking.length ? [typed.thinking.join(' ')] : []), ...typed.other];
   const number = name => {
     const { option, default:fallback } = NUMERIC[name];
@@ -114,7 +117,8 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   const excluded = [...typed.negative, String(options.negativePrompt || '').trim()].filter(Boolean).join(', ');
   const negative = task.dropExcludedClothing ? withoutStyledClothing(excluded) : excluded;
   if (negative) flags.push(`--no ${negative}`);
-  if (refs.length) add('iw');
+  if (edits.length) flags.push(`--edit ${edits.join(' ')}`);
+  else if (refs.length) add('iw');
   const profiles = [...new Set([...list(options.profileCodes), ...typed.profiles])];
   if (profiles.length) flags.push(`--profile ${profiles.join(' ')}`);
   const styles = styleReferences ? [...new Set([...allRefs.slice(styleStart), ...list(options.styleCodes), ...typed.styles])] : [];
@@ -124,10 +128,11 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
     if (weight !== undefined && weight !== '' && Number(weight) !== NUMERIC.sw.default) add('sw');
   }
   if (options.version) flags.push(/^niji /.test(options.version) ? `--${options.version}` : `--v ${options.version}`);
-  if (options.tile || typed.switches.has('tile')) flags.push('--tile');
+  // Midjourney refuses --tile and --draft in an edit.
+  if (!options.edit && (options.tile || typed.switches.has('tile'))) flags.push('--tile');
   if (options.raw || typed.switches.has('raw')) flags.push('--raw');
   // Drafts only come in the standard size.
-  if (options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
+  if (!options.edit && options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
   if (options.resolution === '2k') flags.push('--hd');
-  return [...refs, typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
+  return [...(edits.length ? [] : refs), typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
 }

@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
 import { escapeHtml, isMidjourney, state } from './core.js?v=10';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=19';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=20';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {
@@ -10,6 +10,7 @@ export function guidePages(catalog) {
   const video = catalog.find(model => model.type === 'video');
   const upscalable = catalog.find(model => model.upscale);
   const variable = catalog.find(model => model.vary);
+  const editable = catalog.find(model => model.edit);
   const music = catalog.find(model => model.type === 'music');
   const pages = [];
   pages.push({ id:'auth', group:'入门', title:'认证与请求格式', summary:'接口地址、密钥、请求体格式和中文编码。', endpoints:[], samples:[], html:`
@@ -48,6 +49,7 @@ Invoke-RestMethod @request`)}
       <tr><td><code>POST /v1/images/generations</code></td><td>创建图片任务</td></tr>
       <tr><td><code>POST /v1/images/edits</code></td><td>使用参考图创建图片任务</td></tr>
       ${upscalable ? `<tr><td><code>POST /v1/images/upscale</code></td><td>Midjourney 图片 4K 超分，见 <a href="/docs/models/${upscalable.id}#upscale" data-route="/docs/models/${upscalable.id}#upscale">${escapeHtml(upscalable.name)}</a></td></tr>` : ''}
+      ${editable ? `<tr><td><code>POST /v1/images/edits</code>，<code>edit: true</code></td><td>Midjourney 改图，保持图中的人物，见 <a href="/docs/models/${editable.id}#edit" data-route="/docs/models/${editable.id}#edit">${escapeHtml(editable.name)}</a></td></tr>` : ''}
       ${variable ? `<tr><td><code>POST /v1/images/vary</code>、<code>POST /v1/images/pan</code></td><td>Midjourney 图片的变体与平移，见 <a href="/docs/models/${variable.id}#vary-pan" data-route="/docs/models/${variable.id}#vary-pan">${escapeHtml(variable.name)}</a></td></tr>` : ''}
       <tr><td><code>GET /v1/images/{id}</code></td><td>查询图片任务</td></tr>
       <tr><td><code>GET /v1/images/{id}/content?index=0</code></td><td>下载第 index 张图片</td></tr>

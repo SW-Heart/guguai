@@ -5,7 +5,7 @@ import { modelLogoUrls, modelLogoMarkup } from './components/model-logo.js?v=26'
 import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText } from './state/midjourney.js?v=3';
+import { isMidjourneyModel, midjourneyCredits, midjourneyEditAvailable, midjourneyEditProblem, midjourneyJobModel, midjourneyModel, midjourneyPriceQuality, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from './state/midjourney.js?v=4';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -2400,8 +2400,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=228');
-const importDramaStudio = () => import('./drama-studio.js?v=361');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=229');
+const importDramaStudio = () => import('./drama-studio.js?v=362');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3414,6 +3414,7 @@ function generationParameterRows(task) {
       if (styleText) rows.push(detailRow('风格参考', `${styleText} · 强度 ${options.styleWeight ?? 100}`));
       if (task.styleReferenceSkipped) rows.push(detailRow('风格效果', '本次未能应用风格参考，可重新生成'));
       if (isMidjourneyActionTask(task)) rows.push(detailRow('制作方式', midjourneyActionLabel(task.midjourneyAction)));
+      if (options.edit) rows.push(detailRow('制作方式', '改图'));
       if (options.profileCodes) rows.push(detailRow('个人风格', options.profileCodes));
       if (options.exp) rows.push(detailRow('实验美感', options.exp));
       if (options.draft) rows.push(detailRow('草稿模式', '已开启'));
@@ -3586,6 +3587,7 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       if (options.aspectRatio) $('#imageMjAspect').value = options.aspectRatio;
       if (options.quality) $('#imageMjQuality').value = options.quality;
       $('#imageMjResolution').value = options.resolution === '2k' ? '2k' : '1k';
+      $('#imageMjReferenceUse').value = options.edit ? 'edit' : 'reference';
       if (options.stylize !== undefined) $('#imageMjStylize').value = options.stylize;
       if (options.chaos !== undefined) $('#imageMjChaos').value = options.chaos;
       if (options.weird !== undefined) $('#imageMjWeird').value = options.weird;
@@ -3600,6 +3602,8 @@ function continueFromTask(task, target=task.type, includeReference=false, { fall
       syncRatioGridSelection($('.ratio-grid[data-select="imageMjAspect"]'), $('#imageMjAspect').value);
       syncSegmentedControl('imageMjQuality');
       syncSegmentedControl('imageMjResolution');
+      syncSegmentedControl('imageMjReferenceUse');
+      syncMidjourneyEdit();
       syncMidjourneyRangeLabels();
     } else if (taskModelId === 'gpt-image-2.5') {
       const selection = tuziSelectionForSize(task.size, task.quality);
@@ -4544,6 +4548,7 @@ $$('.segmented[data-select]').forEach(group => group.querySelectorAll('button').
 $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').forEach(button => button.onclick = () => { const select = $(`#${group.dataset.select}`); if (!select) return; select.value = button.dataset.value; syncRatioGridSelection(group, button.dataset.value); }));
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
+$('.segmented[data-select="imageMjReferenceUse"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) { syncMidjourneyEdit(); updateImageCost(); } });
 ['imageQuality', 'imageMjResolution'].forEach(name => $(`.segmented[data-select="${name}"]`)?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); }));
 function bindRatioMoreToggle(toggle, extras) {
   if (!toggle) return;
@@ -4747,17 +4752,38 @@ function syncImageModelParameters() {
     $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', !draft);
     $('#imageMjExp')?.closest?.('label')?.classList.toggle('hidden', !exp);
   }
+  syncMidjourneyEdit();
   if (isTuzi) syncTuziImageParameters();
   syncImageQuantityControl();
   syncImagePromptState();
   updateImageCost();
+}
+// Editing keeps the characters in the reference pictures. It is chosen here or
+// by typing --edit in the description.
+function midjourneyEditing(modelId = $('#imageModel')?.value) {
+  return isMidjourneyModel(modelId) && (typesMidjourneyEdit(imagePromptText())
+    || $('#imageMjReferenceUse')?.value === 'edit' && midjourneyEditAvailable(modelId, state.config?.modelPrices));
+}
+function syncMidjourneyEdit() {
+  const modelId = $('#imageModel')?.value;
+  const available = midjourneyEditAvailable(modelId, state.config?.modelPrices);
+  const editing = available && $('#imageMjReferenceUse')?.value === 'edit';
+  $('#imageMjReferenceUseField')?.classList.toggle('hidden', !available);
+  const editModel = midjourneyModel(midjourneyJobModel(modelId, true));
+  $('#imageMjEditHint').textContent = `保持图中的人物，按描述更换衣服、动作或场景，最多 2 张${midjourneyModel(modelId)?.editModel ? `；使用 ${editModel.label} 生成` : ''}`;
+  $('#imageMjEditHint')?.classList.toggle('hidden', !editing);
+  if (!isMidjourneyModel(modelId)) return;
+  $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', editing || !midjourneyModel(modelId).draft);
+  ['#imageMjTile', '#imageMjImageWeight'].forEach(id => $(id)?.closest?.('label')?.classList.toggle('hidden', editing));
 }
 function styleWeightValue() {
   const value = Math.round(Number($('#imageMjStyleWeight').value));
   return $('#imageMjStyleWeight').value.trim() && Number.isFinite(value) ? Math.max(0, Math.min(1000, value)) : 100;
 }
 function currentMidjourneyOptions() {
+  const edit = midjourneyEditing();
   return {
+    edit,
     aspectRatio:$('#imageMjAspect').value,
     version:midjourneyModel($('#imageModel').value).version,
     quality:$('#imageMjQuality').value,
@@ -4769,8 +4795,8 @@ function currentMidjourneyOptions() {
     negativePrompt:$('#imageMjNegative').value.trim(),
     imageWeight:Number($('#imageMjImageWeight').value),
     raw:$('#imageMjRaw').checked,
-    tile:$('#imageMjTile').checked,
-    draft:$('#imageMjDraft').checked,
+    tile:!edit && $('#imageMjTile').checked,
+    draft:!edit && $('#imageMjDraft').checked,
     styleCodes:styleCodesFromText($('#imageMjStyleCodes').value),
     styleWeight:styleWeightValue(),
     styleReferenceCount:state.refs.style.length,
@@ -5019,6 +5045,7 @@ function syncImagePromptInput() {
   normalizeEmptyImagePrompt(prompt);
   syncImagePromptMentionsFromEditor();
   syncImagePromptState();
+  updateImageCost();
   if (previousReferenceIds.length !== state.refs.image.length || previousReferenceIds.some(id => !state.refs.image.includes(id))) renderReferences();
   if (imagePromptMentionRequest || !videoPromptTriggerAtCaret(prompt)) return;
   const selection = window.getSelection();
@@ -5369,6 +5396,8 @@ $('#imageForm').onsubmit = async event => {
   if (midjourneyOptions?.styleCodes === null) { toast('风格编号只能填写数字，最多 4 个，用空格分开'); $('#imageMjStyleCodes').focus(); return; }
   if (midjourneyOptions?.profileCodes === null) { toast('个人风格编号只能包含字母和数字，最多 4 个，用空格分开'); $('#imageMjProfile').closest('details').open = true; $('#imageMjProfile').focus(); return; }
   if (midjourneyOptions?.draft && midjourneyOptions.resolution === '2k') { toast('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'); return; }
+  const editProblem = midjourneyOptions?.edit ? midjourneyEditProblem(prompt, state.refs.image.length) : '';
+  if (editProblem) { toast(editProblem); return; }
   // Style images go last; midjourneyOptions.styleReferenceCount says how many.
   const referenceIds = midjourneyOptions ? [...state.refs.image, ...state.refs.style] : state.refs.image;
   // Everything is read before the composer empties for the next generation.
@@ -5453,9 +5482,9 @@ function updateImageCost() {
   const count = imageQuantityValue(quantity.value) ?? imageQuantityConfig().min;
   const isMidjourney = isMidjourneyModel($('#imageModel')?.value);
   const selectedModel = $('#imageModel')?.value;
-  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : isMidjourney && $('#imageMjResolution')?.value === '2k' ? '2K' : '标准';
-  const configuredPrice = state.config.modelPrices?.find(item => item.modelId === selectedModel && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
-  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyCredits(selectedModel, $('#imageMjResolution')?.value) : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
+  const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : isMidjourney ? midjourneyPriceQuality($('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : '标准';
+  const configuredPrice = state.config.modelPrices?.find(item => item.modelId === (isMidjourney ? midjourneyJobModel(selectedModel, midjourneyEditing(selectedModel)) : selectedModel) && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
+  const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyCredits(selectedModel, $('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
   cost.textContent = creditText((isMidjourney ? count / 4 : count) * unitPrice);
   updateImageQuantityButtons(count);
 }

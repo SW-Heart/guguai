@@ -121,10 +121,10 @@ test('desktop project names and their editor receive clicks outside native drag 
 
 test('title editor and its entry points use current cache versions', () => {
   const entries=[
-    ['index.html',['/app.js?v=707','/styles.css?v=465']],
-    ['app.js',['./features/agent/workspace.js?v=228','./drama-studio.js?v=361']],
-    ['drama-studio.js',['./features/drama/director-workspace.js?v=250']],
-    ['features/agent/workspace.js',['../drama/director-workspace.js?v=250']],
+    ['index.html',['/app.js?v=708','/styles.css?v=466']],
+    ['app.js',['./features/agent/workspace.js?v=229','./drama-studio.js?v=362']],
+    ['drama-studio.js',['./features/drama/director-workspace.js?v=251']],
+    ['features/agent/workspace.js',['../drama/director-workspace.js?v=251']],
     ['features/drama/director-workspace.js',['../agent/project-title-editor.js?v=1']],
   ];
   for(const [file,urls] of entries)for(const url of urls)assert.ok(read(file).includes(url),`${file}: ${url}`);

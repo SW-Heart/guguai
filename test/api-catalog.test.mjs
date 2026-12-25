@@ -121,7 +121,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=31'));
+  assert.ok(html.includes('/js/app.js?v=32'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=18'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -148,10 +148,10 @@ test('API platform is a standalone front end with matching cache keys', async ()
   }
   assert.equal(keys.get('core.js'), '10');
   assert.equal(keys.get('icons.js'), '2');
-  assert.equal(keys.get('docs.js'), '19');
-  assert.equal(keys.get('docs-view.js'), '8');
-  assert.equal(keys.get('docs-guides.js'), '8');
-  assert.equal(keys.get('insights.js'), '13');
+  assert.equal(keys.get('docs.js'), '20');
+  assert.equal(keys.get('docs-view.js'), '9');
+  assert.equal(keys.get('docs-guides.js'), '9');
+  assert.equal(keys.get('insights.js'), '14');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '1');
   assert.equal(keys.get('notifications.js'), '8');
@@ -399,11 +399,11 @@ test('every model documents a response that matches its own sample request', asy
       assert.deepEqual([response.source, response.action, response.direction, response.data.length], [{ image_id:body.image_id, index:input.index }, scenario, input.direction, 4], label);
       continue;
     }
-    const { params } = item.type === 'image' ? normalizeImageRequest(item, body)
+    const { params } = item.type === 'image' ? normalizeImageRequest(item, body, { referenceCount:count('image') })
       : item.type === 'music' ? normalizeMusicRequest(item, body)
         : normalizeVideoRequest(item, scenario === 'file' ? { ...body, mode:'reference' } : body, { referenceCounts:{ image:scenario === 'file' ? 1 : count('input_reference'), video:count('reference_videos'), audio:count('reference_audios') } });
     const response = docs.sampleResponse(item, scenario);
-    const shown = item.type === 'image' ? ['n', 'size', 'quality', 'resolution'] : item.type === 'music' ? ['n', 'mode', 'instrumental', 'action', 'continue_at'] : ['seconds', 'size', 'aspect_ratio', 'resolution', 'mode'];
+    const shown = item.type === 'image' ? ['n', 'size', 'quality', 'resolution', 'edit'] : item.type === 'music' ? ['n', 'mode', 'instrumental', 'action', 'continue_at'] : ['seconds', 'size', 'aspect_ratio', 'resolution', 'mode'];
     for (const name of shown) assert.equal(response[name], params[name], `${label} ${name}`);
     assert.equal(response.model, item.id);
     if (item.type === 'video') assert.match(response.url, /\/content\?token=/);

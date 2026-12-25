@@ -221,7 +221,7 @@ export function paramSummary(task) {
     params.action === 'cover' ? '翻唱' : params.action === 'extend' ? `续写（从第 ${params.continue_at} 秒）` : params.mode && ({ simple:'描述生成', custom:'自定义创作' }[params.mode] || params.mode), params.instrumental ? '纯音乐' : '', params.title].filter(Boolean).join(' · ');
   if (params.action && params.image_id) return [params.n && `${params.n} 张`, params.size, params.action === 'pan' ? '平移' : '变体'].filter(Boolean).join(' · ');
   if (params.image_id) return [params.size, '4K 超分'].filter(Boolean).join(' · ');
-  return [params.n && `${params.n} 张`, params.size, params.quality].filter(Boolean).join(' · ');
+  return [params.n && `${params.n} 张`, params.size, params.quality, params.edit && '改图'].filter(Boolean).join(' · ');
 }
 
 function taskRow(task) {

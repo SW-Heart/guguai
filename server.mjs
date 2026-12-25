@@ -104,7 +104,7 @@ import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/s
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
@@ -813,11 +813,11 @@ function publicPlatformPrices(pricing, videoCapabilities) {
     }
   }
   for (const imageModel of availableImageModels()) {
-    const qualities = imageModel.qualityOptions?.length ? imageModel.qualityOptions : imageModel.id === imageModelIds.gptImage25 ? ['1K', '2K', '4K'] : midjourneyModel(imageModel.id) ? midjourneyModel(imageModel.id).prices.map(item => item.quality) : ['标准'];
+    const qualities = imageModel.qualityOptions?.length ? imageModel.qualityOptions : imageModel.id === imageModelIds.gptImage25 ? ['1K', '2K', '4K'] : midjourneyModel(imageModel.id) ? midjourneyPrices(imageModel.id).map(item => item.quality) : ['标准'];
     for (const quality of qualities) {
       const credits = modelPrice(pricing, imageModel.id, quality, imageModel.id === imageModelIds.gptImage25
         ? tuziImageCredits[quality.toLowerCase()]
-        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : midjourneyModel(imageModel.id) ? midjourneyModel(imageModel.id).prices.find(item => item.quality === quality).credits : pricing.imagePerRequest);
+        : seedreamModel(imageModel.id) ? seedreamModel(imageModel.id).credits : nanoBananaModel(imageModel.id) ? nanoBananaModel(imageModel.id).credits[quality.toLowerCase()] : imageModel.id === imageModelIds.gptImage26 ? 1 : midjourneyModel(imageModel.id) ? midjourneyPrices(imageModel.id).find(item => item.quality === quality).credits : pricing.imagePerRequest);
       items.push({ modelId:imageModel.id, label:imageModel.id === imageModelIds.gptImage2 ? 'GPT-Image-2' : imageModel.label, quality, duration:null, available:true, enabled:true, availability:'available', credits, yuan:credits * 0.1, unit:'request', ...(midjourneyModel(imageModel.id) ? { imagesPerRequest:midjourneyOutputCount } : {}), priceVersion:`v1-${createHash('sha256').update(`gugu-price:platform:${pricing.version}:${imageModel.id}:${quality}`).digest('hex').slice(0, 32)}` });
     }
   }
@@ -832,6 +832,12 @@ function publicPlatformPrices(pricing, videoCapabilities) {
   }
   for(const model of speechModels) {const credits=modelPrice(pricing,model.id,'标准',model.creditsPerTenThousand??model.creditsPerVoice);items.push({modelId:model.id,label:model.label,kind:'audio',quality:'标准',unit:model.creditsPerVoice===undefined?'ten_thousand_characters':'voice',credits,yuan:credits*.1,available:Boolean(process.env.MINIMAX_API_KEY),enabled:Boolean(process.env.MINIMAX_API_KEY)});}
   return items;
+}
+
+// Editing is offered, and priced, only while its channel has a key.
+function midjourneyPrices(modelId) {
+  const { prices, editPrices = [] } = midjourneyModel(modelId);
+  return editPrices.length && midjourneyEditRoute() ? [...prices, ...editPrices] : prices;
 }
 
 // 4K upscales run on the channel that drew the picture, so they are offered
@@ -1766,6 +1772,7 @@ async function resolveImageRefs(userId, ids, task = {}) {
       if (!asset || asset.kind !== 'image') {
         // Style images are counted from the end, so none of them may go missing.
         if (index >= referenceIds.length - styleCount) throw new Error('参考图片准备失败：风格参考图已不存在');
+        if (task.midjourneyOptions?.edit) throw new Error('参考图片准备失败：角色图已不存在');
         continue;
       }
       if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes }));
@@ -2371,7 +2378,7 @@ function trackModelRouteSuccess(task) {
 // Like video channels: one job counts at most once per channel. A failed
 // variation says nothing about drawing, so it never pauses the channel.
 function trackImageRouteFailure(task, error) {
-  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || !imageRouteModel(task.modelId)?.failover) return;
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || task.midjourneyOptions?.edit || !imageRouteModel(task.modelId)?.failover) return;
   if ((task.generationAttempts || []).some(attempt => attempt.imageRouteId === task.imageRouteId)) return;
   if (imageChannelFailure(error) === 'fault' && imageRouteHealth.failed(task.imageRouteId)) console.warn('[image-routes] route paused', { routeId:task.imageRouteId, generationId:task.id });
 }
@@ -2701,7 +2708,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
             ? autodlPersistenceHooks(userId, task)
             : {};
       hooks.deferPolling = deferPolling;
-      if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = task.imageRouteAdapter !== 'tuzi-image';
+      if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = task.imageRouteAdapter !== 'tuzi-image' && !task.midjourneyOptions?.edit;
       const result = task.type === 'image'
         ? await imageProviderFor(task).createImage(task, refs, hooks)
         : await createVideo(task, refs, hooks);
@@ -2761,7 +2768,7 @@ function resumeTuziImageGeneration(userId, task, options = {}) {
     finalPhase:`${task.provider}-image-recovery-final`,
     useRetryForStart:true,
     poll:({ pollOnce }) => {
-      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.modelId };
+      const options = { immediate:true, allowExpiredFinalCheck:true, pollOnce, modelId:task.midjourneyOptions?.edit ? '' : task.modelId };
       const provider = imageProviderFor(task), hooks = imagePersistenceHooks(userId, task), startedAt = videoPollStartedAt(task);
       return isImage4kTask(task) || task.midjourneyAction ? provider.pollFollowUp(task, hooks, startedAt, options) : provider.pollImage(task.providerTaskId, hooks, startedAt, options);
     },
@@ -3712,7 +3719,7 @@ function agentMediaCatalog() {
     sizes:m.id === imageModelIds.gptImage25 ? [...tuziImageSizes] : m.id === imageModelIds.gptImage26 ? [...GPT_IMAGE_26_ASPECTS] : [...imageSizes],
     qualities:seedreamModel(m.id) ? [...seedreamModel(m.id).qualities] : nanoBananaModel(m.id) ? [...nanoBananaModel(m.id).qualities] : [imageModelIds.gptImage25, imageModelIds.gptImage26].includes(m.id) ? [...tuziImageTiers] : midjourneyModel(m.id) ? !midjourneyModel(m.id).quality ? [] : ['0.25','0.5','1','2','4'] : ['low','medium','high'],
     quantity:midjourneyModel(m.id) ? [4,8] : [1,2,3,4,5,6,7,8,9,10],
-    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。Midjourney 可参考风格：把风格图放在 referenceAssetIds 末尾并用 midjourneyOptions.styleReferenceCount 说明末尾有几张，或用 styleCodes 填风格编号，styleWeight 调强度；动漫画风优先用 midjourney-niji-8。实际可用性与费用由 media_prepare 检查。',
+    referenceUsage:'referenceAssetIds 使用当前工作空间的素材 ID。Midjourney 比例、质量等设置在 midjourneyOptions，清晰度 resolution 为 2k 时价格更高。Midjourney 可参考风格：把风格图放在 referenceAssetIds 末尾并用 midjourneyOptions.styleReferenceCount 说明末尾有几张，或用 styleCodes 填风格编号，styleWeight 调强度；动漫画风优先用 midjourney-niji-8。要让图中人物保持不变、只换衣服动作或场景，用 midjourney-v8.2 或 midjourney-niji-8 并设 midjourneyOptions.edit 为 true，referenceAssetIds 放 1–2 张角色图，价格更高。实际可用性与费用由 media_prepare 检查。',
   }));
   const videos = publicVideoCapabilitiesWithControls().models.filter(m => m.enabled && m.availability !== 'coming-soon').map(m => ({ ...m, kind:'video', referenceUsage:'FIRST&LAST 模式 referenceAssetIds 按首帧、尾帧顺序；其他模式按模型参考素材限制填写。先预检实际线路与费用。' }));
   return [...images, ...videos];

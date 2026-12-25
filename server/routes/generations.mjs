@@ -1,4 +1,6 @@
-import { midjourneyModel, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
+import { MIDJOURNEY_EDIT_IMAGE_LIMIT, midjourneyEditModelId, midjourneyModel, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
+import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
+import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
@@ -107,7 +109,7 @@ export function createGenerationRouteHandler({
   const midjourneyQualities = new Set(['0.25', '0.5', '1', '2', '4']);
   // 1k 为标准生成，2k 追加 --hd 原生生成高清单图。
   const midjourneyResolutions = new Set(['1k', '2k']);
-  function normalizeMidjourneyOptions(value, { version, quality:qualityOption, draft:draftOption, exp:expOption }, referenceCount = 0) {
+  function normalizeMidjourneyOptions(value, { version, quality:qualityOption, draft:draftOption, exp:expOption }, referenceCount = 0, prompt = '') {
     const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const aspectRatio = String(input.aspectRatio || '1:1').trim();
     if (!imageSizes.has(aspectRatio)) throw Object.assign(new Error('不支持的 Midjourney 画幅'), { statusCode:400 });
@@ -130,20 +132,29 @@ export function createGenerationRouteHandler({
     const negativePrompt = String(input.negativePrompt || '').trim().slice(0, 500);
     // The last styleReferenceCount references of the job set its style only.
     const styleReferenceCount = Math.min(referenceCount, integerOption('styleReferenceCount', 0, 0, MIDJOURNEY_STYLE_IMAGE_LIMIT));
+    // An edit redraws the characters in the remaining references. Typing --edit asks for one too.
+    const typed = parseMidjourneyPrompt(prompt);
+    const edit = typed.edit || Boolean(input.edit);
+    if (edit) {
+      const invalid = message => Object.assign(new Error(message), { statusCode:400 });
+      const count = referenceCount - styleReferenceCount + new Set(typed.edits).size;
+      if (!count) throw invalid('改图需要先添加角色图');
+      if (count > MIDJOURNEY_EDIT_IMAGE_LIMIT) throw invalid(`改图最多使用 ${MIDJOURNEY_EDIT_IMAGE_LIMIT} 张角色图`);
+    }
     const styleCodes = normalizeStyleCodes(input.styleCodes);
     if (styleCodes === null) throw Object.assign(new Error(`风格编号只能填写数字，最多 ${MIDJOURNEY_STYLE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
     const styleWeight = integerOption('styleWeight', 100, 0, 1000);
     const exp = expOption ? integerOption('exp', 0, 0, 100) : 0;
     const profileCodes = normalizeProfileCodes(input.profileCodes);
     if (profileCodes === null) throw Object.assign(new Error(`个人风格编号只能包含字母和数字，最多 ${MIDJOURNEY_PROFILE_CODE_LIMIT} 个，用空格分开`), { statusCode:400 });
-    const draft = draftOption && Boolean(input.draft);
+    const draft = draftOption && !edit && Boolean(input.draft);
     if (draft && resolution === '2k') throw Object.assign(new Error('草稿模式只能生成标准 1K 图片，请改用标准 1K 或关闭草稿模式'), { statusCode:400 });
     return {
       // 该版本不支持的选项仍可传入，但不会生效。
       aspectRatio, version, quality:qualityOption ? quality : '', resolution, stylize, chaos, weird,
       seed: seedValue === '' ? '' : Math.trunc(seedValue), negativePrompt,
       imageWeight: Number(imageWeight.toFixed(2)),
-      tile: Boolean(input.tile), raw: Boolean(input.raw), draft, ...(exp ? { exp } : {}), ...(profileCodes ? { profileCodes } : {}),
+      tile: !edit && Boolean(input.tile), raw: Boolean(input.raw), draft, ...(edit ? { edit } : {}), ...(exp ? { exp } : {}), ...(profileCodes ? { profileCodes } : {}),
       ...(styleReferenceCount ? { styleReferenceCount } : {}), ...(styleCodes ? { styleCodes } : {}), ...(styleWeight !== 100 ? { styleWeight } : {}),
     };
   }
@@ -426,9 +437,10 @@ export function createGenerationRouteHandler({
     }
     if (!prompt.trim()) return sendJson(res, 400, { error:'请输入提示词' }), true;
     const requestedVideoModelId = String(input.modelId ?? input.videoModel ?? '').trim().toLowerCase();
-    const requestedImageModelId = type === 'image' ? String(input.modelId ?? fixedModels.image).trim().toLowerCase() : '';
+    let requestedImageModelId = type === 'image' ? String(input.modelId ?? fixedModels.image).trim().toLowerCase() : '';
     if (type === 'image' && !supportedImageModelSet.has(requestedImageModelId)) return sendJson(res, 400, { error:'不支持的图片模型' }), true;
     const isMidjourney = Boolean(midjourneyModel(requestedImageModelId));
+    if (isMidjourney && (input.midjourneyOptions?.edit || parseMidjourneyPrompt(prompt).edit)) requestedImageModelId = midjourneyEditModelId(requestedImageModelId);
     const seedream = seedreamModel(requestedImageModelId);
     const isSeedream = Boolean(seedream);
     const nanoBanana = type === 'image' ? nanoBananaModel(requestedImageModelId) : null;
@@ -436,7 +448,9 @@ export function createGenerationRouteHandler({
     const isGptImage26 = requestedImageModelId === GPT_IMAGE_26_MODEL_ID;
     const isTuziImage = requestedImageModelId === tuziImageModelId;
     const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
-    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, midjourneyModel(requestedImageModelId), requestedReferenceCount) : null;
+    const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, midjourneyModel(requestedImageModelId), requestedReferenceCount, prompt) : null;
+    const editing = Boolean(midjourneyOptions?.edit);
+    if (editing && charLength(prompt) > MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH) return sendJson(res, 400, { error:`改图的描述最多 ${MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH} 个字符，请精简后重试` }), true;
     const promptMaxLength = type === 'image' ? 5000 : 10000;
     if (charLength(prompt) > promptMaxLength) return sendJson(res, 400, { error:`${type === 'image' ? '图片' : '视频'}提示词不能超过 ${promptMaxLength} 个字符` }), true;
     const userPrompt = prompt;
@@ -495,7 +509,7 @@ export function createGenerationRouteHandler({
       if (charLength(prompt) > promptLimit) return sendJson(res, 400, { error:`当前模型的描述最多 ${promptLimit} 个字符，请精简后重试，或换用其他模型` }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
-    const imageRoute = type === 'image' && selectImageRoute ? selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, claim:!previewOnly }) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;
@@ -505,7 +519,7 @@ export function createGenerationRouteHandler({
     let pricingForTask = type === 'video' && videoRequest.pricing?.unit === 'second'
       ? { ...pricing, videoPerSecondMicro:creditsToMicro(videoRequest.pricing.amount) }
       : isMidjourney
-        ? { ...pricing, imagePerRequestMicro:creditsToMicro(midjourneyPriceTier(modelId, midjourneyOptions.resolution).credits) }
+        ? { ...pricing, imagePerRequestMicro:creditsToMicro(midjourneyPriceTier(modelId, midjourneyOptions.resolution, { edit:editing }).credits) }
       : isSeedream
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(seedream.credits) }
       : isNanoBanana
@@ -515,7 +529,7 @@ export function createGenerationRouteHandler({
       : isTuziImage
         ? { ...pricing, imagePerRequestMicro:creditsToMicro(tuziImageCredits[imageQuality]) }
         : pricing;
-    const imagePriceQuality = isMidjourney ? midjourneyPriceTier(modelId, midjourneyOptions.resolution).quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
+    const imagePriceQuality = isMidjourney ? midjourneyPriceTier(modelId, midjourneyOptions.resolution, { edit:editing }).quality : (isSeedream || isTuziImage || isNanoBanana || isGptImage26) ? imageQuality : '标准';
     const quantity = input.quantity === undefined ? (isMidjourney ? midjourneyOutputCount : 1) : Number(input.quantity);
     const maxQuantity = type === 'image' ? (isMidjourney ? 8 : 10) : 4;
     const invalidMidjourneyQuantity = isMidjourney && quantity % midjourneyOutputCount !== 0;

@@ -10,7 +10,7 @@ import { createAgentAssetMetadataSync } from './agent-asset-metadata.js?v=1';
 import { mountMediaNameEditor } from './media-name-editor.js?v=1';
 import { mountProjectAssetsDrawer } from './project-assets.js?v=4';
 import { isDocumentCard, documentCardMarkup, mountDocumentCard, documentDownload } from './document-card.js?v=3';
-import { isMidjourneyModel, midjourneyCredits, midjourneyModel, midjourneyStyleImageLimit } from '../../state/midjourney.js?v=3';
+import { isMidjourneyModel, midjourneyCredits, midjourneyEditAvailable, midjourneyJobModel, midjourneyModel, midjourneyPriceQuality, midjourneyStyleImageLimit, typesMidjourneyEdit } from '../../state/midjourney.js?v=4';
 import { IMAGE_4K_MODEL_ID, canUpscaleTo4k, image4kCredits, isImage4kTask } from '../generation/image-4k.js?v=2';
 import { modelLogoMarkup } from '../../components/model-logo.js?v=26';
 import { ImageCache, mapImagesWithLimit } from '../media/image-cache.js?v=1';
@@ -32,19 +32,19 @@ import { createCreativeAgentClient } from '../agent/client.js?v=16';
 import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
-import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=32';
-import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=49';
+import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=33';
+import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=50';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
-import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=41';
+import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=42';
 import { addLink, removeLinks, normalizeLinks, inputLinks, isGenerator, isInlineGenerator, usesLatestResult, displayedResult, draftResults, primaryResult, generatorLabel, linkError, resolveGenerationInputs, generationRequestDraft, orderStyleReferences, placeResults, linkCurve, entityKinds, migrateCanvasDrafts, foldedResults, FOLD_AFTER, uniqueEntityName, renameEntity } from './canvas-links.js?v=7';
 import { mountCanvasConnector, rectAt } from './canvas-connect.js?v=3';
-import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=37';
-import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=41';
+import { replayCanvasEdits, canReplay } from './canvas-ops.js?v=38';
+import { mergeStoryboardDrafts } from './storyboard-drafts.js?v=42';
 import { canvasMediaFiles, createCanvasMediaLibrary } from './canvas-media-library.js?v=3';
 import { agentLogoMarkup, agentWelcomeHeroMarkup, creativePresetsMarkup, bindCreativePresets } from '../agent/welcome.js?v=2';
-import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=49';
+import { mountModelPreferencePicker } from '../agent/model-preference-picker.js?v=50';
 import { normalizeModelPreferences } from '../agent/model-preferences.js?v=1';
 import { bindProjectTitleEditor } from '../agent/project-title-editor.js?v=1';
 import { mountCanvasContextMenu } from './canvas-context-menu.js?v=2';
@@ -1606,6 +1606,8 @@ export function createDirectorWorkspace(host, bridge) {
     panel.dataset.placement=top===above?'top':'bottom';
     positionGenerationMenu();
   }
+  // The same rule the submission follows: chosen in the menu or typed into the description.
+  const canvasEditing=draft=>draft.type==='image'&&isMidjourneyModel(draft.modelId)&&Boolean(draft.midjourney?.edit||typesMidjourneyEdit(draft.promptSegments?.length?draft.promptSegments.map(segment=>typeof segment==='string'?segment:` ${segment.label} `).join(''):draft.prompt));
   function generationQualityChoice(draft,value){return draft.type==='image'&&isMidjourneyModel(draft.modelId)?String(value):canvasGenerationQualityLabel(draft,value).replace(/画质$/,'');}
   // Results the user deleted no longer count as a node's pictures.
   const liveDrafts=()=>{const hidden=hiddenIds();return (workspace().generationDrafts||[]).filter(item=>!hidden.has(item.id));};
@@ -1936,7 +1938,8 @@ export function createDirectorWorkspace(host, bridge) {
     const stepper=section('数量',`<div class="dw-gen-stepper" role="group" aria-label="生成数量"><button type="button" data-gen-step="-1" data-focus-key="quantity:-" aria-label="减少数量" ${quantity<=min?'disabled':''}>${genIcons.minus}</button><output aria-live="polite">${quantity} 张</output><button type="button" data-gen-step="1" data-focus-key="quantity:+" aria-label="增加数量" ${quantity>=max?'disabled':''}>${genIcons.plus}</button></div>`,' is-inline');
     const mj=midjourney?`<details class="dw-gen-advanced"><summary>更多参数${genIcons.chevron}</summary><div class="dw-gen-advanced-grid"><label>风格化<input data-gen-mj="stylize" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.stylize??100)}"></label><label>混乱度<input data-gen-mj="chaos" type="number" min="0" max="100" value="${escape(draft.midjourney.chaos??0)}"></label><label>怪异度<input data-gen-mj="weird" type="number" min="0" max="3000" step="10" value="${escape(draft.midjourney.weird??0)}"></label><label>种子<input data-gen-mj="seed" type="number" min="0" max="4294967295" value="${escape(draft.midjourney.seed??'')}" placeholder="随机"></label><label>参考图权重<input data-gen-mj="imageWeight" type="number" min="0" max="3" step="0.1" value="${escape(draft.midjourney.imageWeight??1)}"></label><label>风格编号<input data-gen-mj="styleCodes" type="text" maxlength="90" value="${escape(draft.midjourney.styleCodes??'')}" placeholder="选填"></label><label>风格参考强度<input data-gen-mj="styleWeight" type="number" min="0" max="1000" step="10" value="${escape(draft.midjourney.styleWeight??100)}"></label><label>个人风格编号<input data-gen-mj="profileCodes" type="text" maxlength="170" value="${escape(draft.midjourney.profileCodes??'')}" placeholder="选填"></label>${midjourneyModel(draft.modelId).exp?`<label>实验美感<input data-gen-mj="exp" type="number" min="0" max="100" value="${escape(draft.midjourney.exp??0)}"></label>`:''}<label class="dw-gen-wide">排除内容<input data-gen-mj="negativePrompt" type="text" maxlength="500" value="${escape(draft.midjourney.negativePrompt??'')}" placeholder="例如：文字、水印"></label><label class="dw-gen-check"><input data-gen-mj="raw" type="checkbox" ${draft.midjourney.raw?'checked':''}> Raw 模式</label><label class="dw-gen-check"><input data-gen-mj="tile" type="checkbox" ${draft.midjourney.tile?'checked':''}> 无缝平铺</label>${midjourneyModel(draft.modelId).draft?`<label class="dw-gen-check"><input data-gen-mj="draft" type="checkbox" ${draft.midjourney.draft?'checked':''}> 草稿模式</label>`:''}</div></details>`:'';
     const mjResolution=midjourney?section('清晰度',`<div class="dw-gen-segmented" role="radiogroup" aria-label="清晰度">${[['1k','标准 1K'],['2k','高清 2K']].map(([value,label])=>choice('mjResolution',value,label,draft.midjourney?.resolution==='2k'?'2k':'1k')).join('')}</div>`):'';
-    return `${aspect}${mjResolution}${quality}${stepper}${mj}`;
+    const mjEdit=midjourney&&midjourneyEditAvailable(draft.modelId,generationConfig()?.modelPrices)?section('参考图用途',`<div class="dw-gen-segmented" role="radiogroup" aria-label="参考图用途">${[['reference','参考画面'],['edit',midjourneyModel(draft.modelId).editModel?'改图（V8.2）':'改图']].map(([value,label])=>choice('mjEdit',value,label,draft.midjourney?.edit?'edit':'reference')).join('')}</div>`):'';
+    return `${aspect}${mjEdit}${mjResolution}${quality}${stepper}${mj}`;
   }
   // Keep the menu outside the canvas's clipping and compositing ancestors.
   const generationMenuOpen=menu=>Boolean(menu&&!menu.hidden);
@@ -2051,6 +2054,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(field==='musicMode')changeMusicMode(draft,value,draft.instrumental);
     else if(field==='instrumental')changeMusicMode(draft,draft.musicMode,value==='true');
     else if(field==='mjResolution')draft.midjourney={...(draft.midjourney||{}),resolution:value==='2k'?'2k':'1k'};
+    else if(field==='mjEdit')draft.midjourney={...(draft.midjourney||{}),edit:value==='edit'};
     else draft[field]=value;
     reconcileCanvasGenerationDraft(draft,generationConfig(),{resetDuration});
     if(['modelId','mode'].includes(field)){fitGenerationAttachments(draft,field,value);reconcileCanvasGenerationDraft(draft,generationConfig());}
@@ -2144,7 +2148,7 @@ export function createDirectorWorkspace(host, bridge) {
     const modelChip=chip('model',genModelIcon(currentModel||{id:draft.modelId}),modelLabel,`模型：${modelLabel}`,' is-model');
     const modeLabel=canvasGenerationModeLabels[draft.mode]||draft.mode;
     const modeChip=video&&options.modes.length?chip('mode',`<span class="dw-gen-mode-icon" aria-hidden="true">${genIcons[draft.mode]||genIcons.video}</span>`,modeLabel,`生成方式：${modeLabel}`):'';
-    const summary=music?[draft.musicMode==='custom'?'自定义创作':'灵感创作',draft.instrumental?'纯音乐':'歌曲',draft.quantity+' 首'].join(' · '):[draft.aspect,draft.type==='image'&&isMidjourneyModel(draft.modelId)&&draft.midjourney?.resolution==='2k'?'高清 2K':'',draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
+    const summary=music?[draft.musicMode==='custom'?'自定义创作':'灵感创作',draft.instrumental?'纯音乐':'歌曲',draft.quantity+' 首'].join(' · '):[draft.aspect,draft.type==='image'&&canvasEditing(draft)?'改图':'',draft.type==='image'&&isMidjourneyModel(draft.modelId)&&draft.midjourney?.resolution==='2k'?'高清 2K':'',draft.quality?canvasGenerationQualityLabel(draft,draft.quality):'',video?draft.duration?`${draft.duration} 秒`:'':`${draft.quantity} 张`].filter(Boolean).join(' · ');
     const paramsChip=chip('params',music?canvasIcon('music'):genRatioIcon(draft.aspect),summary||'参数设置',`生成参数：${summary}`,' is-params');
     const empty=!String(draft.prompt||'').trim()&&!linked.some(item=>item.kind==='text'&&String(item.text||'').trim());
     panel.dataset.genType=draft.type;
@@ -2264,9 +2268,9 @@ export function createDirectorWorkspace(host, bridge) {
     }
     if(draft.type==='image'){
       const {config,pricing}=bridge.generationPricing?.()||{config:generationConfig(),pricing:{}};
-      const quality=['gpt-image-2.5','nano-banana-2.1','nano-banana-3','gpt-image-2.6','seedream-5.0','seedream-5.5'].includes(draft.modelId)?draft.quality==='1k'?'1K':draft.quality.toUpperCase():isMidjourneyModel(draft.modelId)&&draft.midjourney?.resolution==='2k'?'2K':'标准';
-      const selected=config?.modelPrices?.find(item=>item.modelId===draft.modelId&&String(item.quality).toLowerCase()===quality.toLowerCase()&&item.available!==false);
-      const fallback=draft.modelId==='seedream-5.5'?3:draft.modelId==='seedream-5.0'?2:draft.modelId==='nano-banana-3'?({ '1k':1.5,'2k':1.5,'4k':2,'8k':4 }[draft.quality]||1.5):['nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?1:isMidjourneyModel(draft.modelId)?midjourneyCredits(draft.modelId,draft.midjourney?.resolution):draft.modelId==='gpt-image-2.5'?({ '1k':1,'2k':2,'4k':4 }[draft.quality]||1):Number(pricing?.image)||1;
+      const quality=['gpt-image-2.5','nano-banana-2.1','nano-banana-3','gpt-image-2.6','seedream-5.0','seedream-5.5'].includes(draft.modelId)?draft.quality==='1k'?'1K':draft.quality.toUpperCase():isMidjourneyModel(draft.modelId)?midjourneyPriceQuality(draft.midjourney?.resolution,canvasEditing(draft)):'标准';
+      const selected=config?.modelPrices?.find(item=>item.modelId===(isMidjourneyModel(draft.modelId)?midjourneyJobModel(draft.modelId,canvasEditing(draft)):draft.modelId)&&String(item.quality).toLowerCase()===quality.toLowerCase()&&item.available!==false);
+      const fallback=draft.modelId==='seedream-5.5'?3:draft.modelId==='seedream-5.0'?2:draft.modelId==='nano-banana-3'?({ '1k':1.5,'2k':1.5,'4k':2,'8k':4 }[draft.quality]||1.5):['nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?1:isMidjourneyModel(draft.modelId)?midjourneyCredits(draft.modelId,draft.midjourney?.resolution,canvasEditing(draft)):draft.modelId==='gpt-image-2.5'?({ '1k':1,'2k':2,'4k':4 }[draft.quality]||1):Number(pricing?.image)||1;
       const unit=Number(selected?.credits??fallback),total=unit*(isMidjourneyModel(draft.modelId)?Number(draft.quantity)/4:Number(draft.quantity));
       show(total);return;
     }
@@ -2359,7 +2363,7 @@ export function createDirectorWorkspace(host, bridge) {
         ...draftResults(workspace().generationDrafts,draft.id).map(item=>workspace().positions[item.id]).filter(Boolean)];
       const inline=isInlineGenerator(draft);
       const places=inline?[]:placeResults(parent,tasks.map(()=>size),obstacles);
-      const results=tasks.map(task=>({id:`canvas-gen-${crypto.randomUUID()}`,type:draft.type,...(request.musicMode?{musicMode:request.musicMode,instrumental:request.instrumental}:{}),prompt:request.prompt,promptSegments:[],modelId:draft.modelId,aspect:draft.aspect,quality:draft.quality,mode:draft.mode,duration:draft.duration,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',parentId:draft.id}));
+      const results=tasks.map(task=>({id:`canvas-gen-${crypto.randomUUID()}`,type:draft.type,...(request.musicMode?{musicMode:request.musicMode,instrumental:request.instrumental}:{}),prompt:request.prompt,promptSegments:[],modelId:request.midjourneyOptions?.edit&&task.modelId||draft.modelId,aspect:draft.aspect,quality:draft.quality,mode:draft.mode,duration:draft.duration,quantity:1,attachments:[],midjourney:{},taskId:task.id,status:task.status||'queued',parentId:draft.id}));
       if(!inline)results.forEach((item,index)=>{workspace().positions[item.id]=places[index];});
       if(usesLatestResult(draft))draft.primaryId=results.at(-1).id;
       workspace().generationDrafts.push(...results);

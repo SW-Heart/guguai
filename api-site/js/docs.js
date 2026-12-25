@@ -60,6 +60,7 @@ export function sampleScenarios(model) {
   return [
     { id:'text', label:'文生图' },
     ...(model.limits?.reference_images ? [{ id:'url', label:'参考图（链接）' }, { id:'file', label:'参考图（本地文件）' }] : []),
+    ...(model.edit ? [{ id:'edit', label:'改图' }] : []),
     ...(isMidjourney(model) ? [{ id:'style', label:'风格参考' }] : []),
     ...(model.upscale ? [{ id:'upscale', label:'4K 超分' }] : []),
     ...(model.vary ? [{ id:'vary', label:'变体' }] : []),
@@ -71,6 +72,7 @@ const SCENARIO_NOTES = {
   url:'参考素材填公网可直接访问的 https 链接，链接会原样交给模型读取，请保证任务完成前一直有效；也可以填 data URL（data:image/png;base64,...）。',
   file:'用 multipart/form-data 把本地文件和其他参数一起提交；多个文件重复同一个字段即可。上传的素材只用于本次生成。',
   style:'style_reference 只决定画面风格，可以填风格图、风格编号，或两者一起放进数组；style_weight 调整强度，默认 100。要保留图中的人物或物品，请改用 image。',
+  edit:'edit 为 true 时保持 image 中的人物，按描述更换衣服、动作和场景。一次算一组生成，得到 4 张新图片，按改图价格计费。最多 2 张角色图；也可以改用 multipart/form-data 上传本地文件。',
   upscale:'image_id 填已完成的图片任务 ID，index 是其中第几张（从 0 开始）；只能选查询结果中 upscalable 为 true 的图片。每次超分一张，要超分多张就分别提交。',
   vary:'image_id 填已完成的图片任务 ID，index 是其中第几张（从 0 开始）；只能选查询结果中 variable 为 true 的图片。每次得到 4 张新图片。',
   pan:'direction 是补画面的方向：left、right、up、down。只能选查询结果中 variable 为 true 的图片。每次得到 4 张新图片。',
@@ -81,8 +83,8 @@ const SCENARIO_NOTES = {
   extend:'continue_at 是从原音频第几秒接着写，prompt 只写接下来要唱的歌词；返回的是接好的完整歌曲。',
 };
 
-const pyValue = value => Array.isArray(value) ? `[${value.map(pyValue).join(', ')}]` : typeof value === 'number' ? String(value) : `"${value}"`;
-const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', ')}]` : typeof value === 'number' ? String(value) : `'${value}'`;
+const pyValue = value => Array.isArray(value) ? `[${value.map(pyValue).join(', ')}]` : typeof value === 'boolean' ? (value ? 'True' : 'False') : typeof value === 'number' ? String(value) : `"${value}"`;
+const jsValue = value => Array.isArray(value) ? `[${value.map(jsValue).join(', ')}]` : ['number', 'boolean'].includes(typeof value) ? String(value) : `'${value}'`;
 
 const MUSIC_LYRICS = '[主歌]\n路灯把雨丝拉长\n我在街角等月亮\n\n[副歌]\n把今晚唱成一首歌';
 const MUSIC_EXTEND_LYRICS = '[副歌]\n雨停在天亮以前\n我把歌唱到明天';
@@ -180,6 +182,7 @@ function mediaFields(model, scenario) {
   const withReference = !['text', 'style'].includes(scenario);
   const prompt = video
     ? (scenario === 'first_last' ? '从首帧自然过渡到尾帧，镜头平稳推进' : withReference ? '参考图中的人物在海边奔跑，镜头缓慢跟随' : '镜头缓慢推进，海浪拍打礁石')
+    : scenario === 'edit' ? '图中的女孩穿着黄色雨衣，在雨中的街头奔跑'
     : (withReference ? '保持构图不变，改成水彩画风格' : '一只在雨夜霓虹街头散步的橘猫');
   const fields = video
     ? [['model', model.id], ['prompt', prompt], ['seconds', seconds], ['size', size]]
@@ -189,6 +192,7 @@ function mediaFields(model, scenario) {
     if (video && mode?.references?.video > 0) fields.push(['reference_videos', [EXAMPLE.video]]);
     if (video && mode?.references?.audio > 0) fields.push(['reference_audios', [EXAMPLE.audio]]);
   }
+  if (scenario === 'edit') fields.push(['image', [EXAMPLE.image]], ['edit', true]);
   if (scenario === 'style') fields.push(['style_reference', [EXAMPLE.image, '2213253170']], ['style_weight', 200]);
   if (scenario === 'first_last') fields.push(['mode', 'first_last'], ['input_reference', [EXAMPLE.image, EXAMPLE.last]]);
   return fields;
@@ -237,7 +241,7 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
     };
   }
   const head = {
-    id, object:model.type, model:model.id, status, progress:done ? 100 : 0,
+    id, object:model.type, model:request.edit ? model.edit.model : model.id, status, progress:done ? 100 : 0,
     created_at:EXAMPLE_CREATED, completed_at:completedAt, expires_at:done ? completedAt + 24 * 3600 : null,
   };
   const link = index => `${base}/${path}/${id}/content?${index === null ? '' : `index=${index}&`}token=...`;
@@ -262,7 +266,8 @@ export function sampleResponse(model, scenario = 'text', status = 'completed') {
   return {
     ...head, n:request.n, size:request.size, ...(quality ? { quality } : {}), ...(resolution ? { resolution } : {}),
     ...(done && request.style_reference ? { style_reference_applied:true } : {}),
-    credits:sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(isMidjourney(model) ? () => ({ upscalable:Boolean(model.upscale), variable:Boolean(model.vary) }) : undefined), error:null,
+    ...(request.edit ? { edit:true } : {}),
+    credits:request.edit ? model.edit.pricing[0].credits * request.n / 4 : sampleCredits(model, resolution || quality, { count:isMidjourney(model) ? request.n / 4 : request.n }), data:items(isMidjourney(model) ? () => ({ upscalable:Boolean(model.upscale) && !request.edit, variable:Boolean(model.vary) && !request.edit }) : undefined), error:null,
   };
 }
 

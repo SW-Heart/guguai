@@ -403,6 +403,7 @@ export function createOpenAiCompatRoute({
       size:task.params.size,
       ...(task.params.quality ? { quality:task.params.quality } : {}),
       ...(task.params.resolution ? { resolution:task.params.resolution } : {}),
+      ...(task.params.edit ? { edit:true } : {}),
       ...(task.params.action ? { action:task.params.action } : {}),
       ...(task.params.direction ? { direction:task.params.direction } : {}),
       ...(task.params.image_id ? { source:{ image_id:task.params.image_id, index:task.params.index } } : {}),
@@ -682,7 +683,7 @@ export function createOpenAiCompatRoute({
     ctx.taskId = taskId;
 
     const assets = await ingestReferences(user.id, sources, model.id);
-    const task = { id:taskId, userId:user.id, keyId:key.id, kind, modelId:model.id, requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds, params:normalized.params, createdAt:now() };
+    const task = { id:taskId, userId:user.id, keyId:key.id, kind, modelId:normalized.input.modelId || model.id, requestId, idempotencyKey:idempotencyKey || null, requestHash, generationIds, params:normalized.params, createdAt:now() };
     try { repo.createTask(task); }
     catch (error) {
       await discardAssets(user.id, assets);

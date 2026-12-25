@@ -5070,6 +5070,8 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 #imageTuziOptions .segmented { margin-bottom: 7px; }
 
 #imageMidjourneyOptions { display: grid; gap: 10px; padding-top: 2px; }
+.image-reference-use .segmented { margin-bottom: 8px; }
+.image-reference-use .reference-capability-hint { margin: 0 0 8px; font: 11px/1.5 inherit; font-family: inherit; white-space: normal; overflow: visible; }
 .image-style-field .field-label { margin-bottom: 8px; }
 .image-style-field .reference-strip { padding-bottom: 8px; }
 .image-style-field .mj-two-cols { gap: 8px; padding-bottom: 14px; }

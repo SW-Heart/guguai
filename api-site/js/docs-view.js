@@ -1,8 +1,8 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
 import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=10';
-import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=19';
-import { guidePages } from './docs-guides.js?v=8';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=20';
+import { guidePages } from './docs-guides.js?v=9';
 import { icon } from './icons.js?v=2';
 
 const TYPES = ['image', 'video', 'music'];
@@ -144,6 +144,28 @@ function upscaleSection(model) {
 }
 
 /** Variations and panning start from a finished picture, so they are documented with the versions that offer them. */
+function editSection(model) {
+  if (!model.edit) return [];
+  const [standard, large] = model.edit.pricing;
+  return [{ id:'edit', title:'改图', html:`
+    <p>用 1–${model.edit.images} 张角色图固定人物，按描述更换衣服、动作和场景，对应 Midjourney 的 <code>--edit</code>。</p>
+    <ul class="endpoint-list"><li>${endpointHtml(`POST ${model.edit.endpoint}`)}</li></ul>
+    <ul>
+      <li>把角色图放在 <code>image</code>，并设置 <code>edit</code> 为 <code>true</code>。不设置时，<code>image</code> 只作为普通参考图，不保证人物一致。</li>
+      ${model.edit.model !== model.id ? `<li>Midjourney 的改图不支持 ${escapeHtml(model.name.replace('Midjourney ', ''))}，此模型的改图请求会自动使用 <code>${escapeHtml(model.edit.model)}</code> 生成并按它的改图价格计费，返回的 <code>model</code> 也是 <code>${escapeHtml(model.edit.model)}</code>。</li>` : ''}
+      <li><code>prompt</code> 写新画面的内容，例如“图中的女孩穿着黄色雨衣，在雨中奔跑”。两张角色图可以让两个人物出现在同一画面。</li>
+      <li>也可以在描述里写 <code>--edit 图片链接</code>，效果和计费相同。</li>
+      <li>可以同时使用 <code>style_reference</code>、<code>resolution</code>、<code>stylize</code>、<code>seed</code>、<code>negative_prompt</code> 等参数；不能使用 <code>tile</code> 和 <code>draft</code>，<code>image_weight</code> 不生效。</li>
+    </ul>
+    <h3>返回与计费</h3>
+    <ul>
+      <li>改图会重新绘制整张画面，每组返回 4 张新图片，原图保留。</li>
+      <li>每组 4 张：标准清晰度 ${formatNumber(standard.credits, 4)} 积分${large ? `，2K 高清 ${formatNumber(large.credits, 4)} 积分` : ''}。失败会自动退回积分。</li>
+      <li>得到的图片暂不支持${model.upscale ? ' 4K 超分、' : ''}变体和平移，需要更大的尺寸时请直接使用 <code>resolution: "2k"</code>。</li>
+      <li>描述最多 4000 个字符。</li>
+    </ul>` }];
+}
+
 function followUpSection(model) {
   if (!model.vary || !model.pan) return [];
   const picture = [
@@ -159,10 +181,10 @@ function followUpSection(model) {
       <li><b>平移</b>：朝一个方向补出更多画面，例如把半身像往下补，对应 Midjourney 的 Pan。所选方向的边长变为原来的 1.5 倍，例如 3:4 向下平移得到 1:2。结果是标准清晰度，原图为 2k 时也是如此。</li>
     </ul>
     <h3>哪些图片可以使用</h3>
-    <p>查询图片任务时，<code>data</code> 里 <code>variable</code> 为 <code>true</code> 的图片都可以。草稿模式和 4K 超分得到的图片不支持。变体和平移得到的图片可以继续做变体、平移${model.upscale ? '或 4K 超分' : ''}。</p>
+    <p>查询图片任务时，<code>data</code> 里 <code>variable</code> 为 <code>true</code> 的图片都可以。草稿模式、4K 超分${model.edit ? '和改图' : ''}得到的图片不支持。变体和平移得到的图片可以继续做变体、平移${model.upscale ? '或 4K 超分' : ''}。</p>
     <h3>请求参数</h3>
     <div class="param-list">${[...picture, direction].map(param => paramHtml(param, model)).join('')}</div>
-    <p>不需要传 <code>model</code> 和 <code>prompt</code>。这两个接口不能修改描述，也不能指定换衣服或换动作。完整代码见调用示例中的“变体”和“平移”。</p>
+    <p>不需要传 <code>model</code> 和 <code>prompt</code>。这两个接口不能修改描述，也不能指定换衣服或换动作${model.edit ? '，这类需求请使用<a href="#edit">改图</a>' : ''}。完整代码见调用示例中的“变体”和“平移”。</p>
     <h3>返回与计费</h3>
     <ul>
       <li>提交后立即返回一个新的图片任务，用它的 <code>id</code> 调用 <code>GET /v1/images/{id}</code> 查询，通常 1–2 分钟完成。<code>action</code> 是所做的操作，<code>source</code> 是所选的图片。</li>
@@ -181,7 +203,7 @@ function followUpSection(model) {
 
 function modelPage(model) {
   const params = [{ name:'model', type:'string', required:true, description:`固定填写 ${model.id}。` }, ...model.parameters];
-  const sections = [{ id:'params', title:'参数', html:`<div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>` }, ...modelSpecSections(model), ...upscaleSection(model), ...followUpSection(model)];
+  const sections = [{ id:'params', title:'参数', html:`<div class="param-list">${params.map(param => paramHtml(param, model)).join('')}</div>` }, ...modelSpecSections(model), ...editSection(model), ...upscaleSection(model), ...followUpSection(model)];
   const siblings = modelFamilies(state.catalog.filter(item => item.type === model.type)).find(family => family.models.includes(model));
   const guide = { image:['/docs/images', '图片生成接口'], video:['/docs/videos', '视频生成接口'], music:['/docs/music', '音乐生成接口'] }[model.type];
   const seconds = model.type === 'video' && model.pricing?.some(row => row.unit === 'second') ? defaultSeconds(model) : 0;
