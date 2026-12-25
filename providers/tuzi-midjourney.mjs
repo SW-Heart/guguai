@@ -1,5 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
-import { causedByUserInput } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
@@ -7,7 +7,12 @@ import { midjourneyPrompt } from './midjourney-prompt.mjs';
 // Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
 export const TUZI_TURBO_MODE = 'turbo';
 export const TUZI_FAST_MODE = 'fast';
-export const tuziMidjourneyMode = task => [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
+// Peak-time backup of V9: the job is drawn by V8.2 in fast mode. Users have been told
+// that V9 falls back to V8.2 at peak times.
+export const TUZI_V82_FAST = 'v8.2-fast';
+export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_V82_FAST ? TUZI_FAST_MODE
+  : [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
+const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
 // 1: accepted; 21: the task already exists; 22: accepted and queued.
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
@@ -178,7 +183,15 @@ export function createTuziMidjourneyProvider({
   async function createImage(task, refs = [], hooks = {}) {
     if (task.image4k) return create4k(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
-    const taskId = await submitJob(task, 'imagine', { prompt:midjourneyPrompt(task, refs, { styleReferences:true }) }, hooks);
+    const asV82 = task.imageUpstreamModelId === TUZI_V82_FAST;
+    const prompt = midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true });
+    let taskId;
+    try { taskId = await submitJob(task, 'imagine', { prompt }, hooks); }
+    catch (error) {
+      // A setting V9 takes and V8.2 does not is no fault of the user: the next channel draws V9 again.
+      if (asV82 && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
+      throw error;
+    }
     if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
     return pollImage(taskId, hooks, videoPollStartedAt(task));
   }

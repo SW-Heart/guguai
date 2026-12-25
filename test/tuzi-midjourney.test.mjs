@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, tuziMidjourneyMode, TUZI_V82_FAST } from '../providers/tuzi-midjourney.mjs';
+import { generationRetryAllowed } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
 const midjourneyOptions = { aspectRatio:'3:4', version:'9', resolution:'2k', imageWeight:2 };
@@ -135,4 +136,24 @@ test('turbo mode submits and reads back through its own address, 4K included', a
   assert.deepEqual(urls, ['https://tuzi.example/turbo/mj/submit/imagine', 'https://tuzi.example/turbo/mj/task/j/fetch']);
   assert.equal(result.urls.length, 4);
   assert.equal(result.upscalable, true);
+});
+
+test('the peak-time backup of V9 is drawn by V8.2 in fast mode, and a setting V8.2 lacks only moves the job', async () => {
+  const backup = () => ({ ...task(), imageUpstreamModelId:TUZI_V82_FAST, midjourneyOptions:{ ...midjourneyOptions, quality:2 } });
+  assert.equal(tuziMidjourneyMode(backup()), 'fast');
+  const job = backup();
+  const provider = setup(async (url, options) => {
+    assert.equal(url, 'https://tuzi.example/fast/mj/submit/imagine');
+    assert.deepEqual(JSON.parse(options.body), { prompt:'teapot --ar 3:4 --v 8.2 --hd' });
+    return { code:1, result:'j' };
+  }, { mode:'fast' });
+  assert.equal((await provider.createImage(job, [], { deferPolling:true })).taskId, 'j');
+  assert.equal(job.modelId, 'midjourney');
+  assert.equal(job.midjourneyOptions.version, '9');
+  const refuse = setup(async () => { throw Object.assign(new Error('400 personalization code is not valid'), { upstreamStatus:400 }); });
+  await assert.rejects(refuse.createImage(backup()), error => {
+    assert.equal(generationRetryAllowed({ type:'image', ...backup(), imageRouteId:'r', createdAt:new Date().toISOString() }, error, undefined, { hasNextRoute:true }), true);
+    return imageChannelFailure(error) === 'unknown';
+  });
+  await assert.rejects(refuse.createImage(task()), error => imageChannelFailure(error) === '');
 });

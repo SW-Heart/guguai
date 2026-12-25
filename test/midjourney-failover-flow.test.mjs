@@ -10,7 +10,7 @@ import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
-test('a V9 job Tuzi cannot draw moves to turbo and fast without a second charge, and is refunded only when all fail', async () => {
+test('a V9 job Tuzi cannot draw moves to turbo, fast and V8.2 fast without a second charge, and is refunded only when all fail', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mj-failover-'));
   Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test', TUZI_DEFAULT_API_KEY:'tuzi-test' });
   const { __test } = await import('../server.mjs');
@@ -36,13 +36,13 @@ test('a V9 job Tuzi cannot draw moves to turbo and fast without a second charge,
     assert.equal(walletOf(user.id).balance, 13);
     const read = () => findGeneration(user.id, submitted.data.tasks[0].id, scope);
     assert.equal(read().provider, 'tuzi');
-    for (const provider of ['tuzi', 'turbo', 'fast']) {
+    for (const provider of ['tuzi', 'turbo', 'fast', 'v8.2-fast']) {
       await __test.processGenerationTask(user.id, read());
       assert.equal(read().styleReferenceSkipped, false);
       assert.equal(read().status, 'queued');
       assert.equal(read().imageUpstreamModelId || read().provider, provider);
     }
-    assert.equal(read().imageUpstreamModelId, 'fast', 'the retry is saved with the backup channel');
+    assert.equal(read().imageUpstreamModelId, 'v8.2-fast', 'the retry is saved with the backup channel');
     assert.equal(walletOf(user.id).balance, 13, 'switching channels does not charge again');
     for (let index = 0; index < 5 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
     assert.equal(read().status, 'failed');
@@ -50,7 +50,7 @@ test('a V9 job Tuzi cannot draw moves to turbo and fast without a second charge,
     assert.equal(read().styleReferenceSkipped, false, 'every channel used takes the style');
     assert.equal(walletOf(user.id).balance, 20);
     const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
-    assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'turbo', 'fast']);
+    assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'turbo', 'fast', 'fast']);
 
     // Rate limited on relax and turbo: fast draws it, as written.
     calls.length = 0;
