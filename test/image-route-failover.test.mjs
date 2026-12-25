@@ -13,6 +13,7 @@ after(() => { for (const [name, value] of saved) if (value === undefined) delete
 const tuzi = { id:'img-midjourney-tuzi' };
 const turbo = { id:'img-midjourney-tuzi-turbo' };
 const fast = { id:'img-midjourney-tuzi-fast' };
+const v82Relax = { id:'img-midjourney-tuzi-v82-relax' };
 const v82 = { id:'img-midjourney-tuzi-v82-fast' };
 const ttapi = { id:'img-midjourney-ttapi' };
 beforeEach(() => {
@@ -25,6 +26,7 @@ beforeEach(() => {
   imageRouteHealth.succeeded(ttapi.id);
   imageRouteHealth.succeeded(turbo.id);
   imageRouteHealth.succeeded(fast.id);
+  imageRouteHealth.succeeded(v82Relax.id);
   imageRouteHealth.succeeded(v82.id);
   imageRouteHealth.succeeded('img-midjourney-default');
 });
@@ -55,11 +57,11 @@ const fail = (task, error) => {
   return task.imageUpstreamModelId || task.provider;
 };
 
-test('a job tries relax twice, then turbo, fast and V8.2 fast once each, all on Tuzi', () => {
+test('a job tries relax twice, then turbo, fast, V8.2 relax and V8.2 fast once each, all on Tuzi', () => {
   for (const error of [broken(), failure('something odd happened')]) {
     const task = job();
-    assert.deepEqual([1, 2, 3, 4].map(() => fail(task, error)), ['tuzi', 'turbo', 'fast', 'v8.2-fast'], error.message);
-    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, turbo.id, fast.id]);
+    assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, error)), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast'], error.message);
+    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, turbo.id, fast.id, v82Relax.id]);
     assert.equal(nextImageRoute(task, error, { selectImageRoute }), null);
     assert.equal(prepareGenerationRetry(task, error), false);
   }
@@ -70,7 +72,7 @@ const limited = () => Object.assign(new Error('400 Rate limit exceeded, please r
 test('a rate-limited job gets two more tries on Tuzi relax before it moves on', () => {
   for (const error of [limited(), failure('queue full', { upstreamStatus:429 })]) {
     const task = job();
-    assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, error)), ['tuzi', 'tuzi', 'turbo', 'fast', 'v8.2-fast'], error.message);
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map(() => fail(task, error)), ['tuzi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast'], error.message);
     assert.equal(prepareGenerationRetry(task, error), false);
     assert.equal(imageRouteHealth.paused(tuzi.id), false);
   }
@@ -85,7 +87,7 @@ test('with TTAPI switched on by hand, a description its word list refuses goes b
   assert.equal(fail(task, refused), 'turbo');
   assert.equal(nextImageRoute(task, refused, { selectImageRoute }), null, 'a refusal by Tuzi itself is final');
   const noTurbo = job();
-  Object.assign(noTurbo, { provider:'ttapi', imageRouteId:ttapi.id, generationAttempts:[{ imageRouteId:tuzi.id }, { imageRouteId:turbo.id }, { imageRouteId:fast.id }, { imageRouteId:v82.id }] });
+  Object.assign(noTurbo, { provider:'ttapi', imageRouteId:ttapi.id, generationAttempts:[{ imageRouteId:tuzi.id }, { imageRouteId:turbo.id }, { imageRouteId:fast.id }, { imageRouteId:v82Relax.id }, { imageRouteId:v82.id }] });
   assert.equal(nextImageRoute(noTurbo, refused, { selectImageRoute }), null);
 });
 
@@ -125,6 +127,8 @@ test('three failed jobs pause a channel, one trial follows, and a success restor
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(turbo.id);
   assert.equal(selectImageRoute('midjourney').upstreamModelId, 'fast');
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(fast.id);
+  assert.equal(selectImageRoute('midjourney').upstreamModelId, 'v8.2-relax');
+  for (let index = 0; index < 3; index++) imageRouteHealth.failed(v82Relax.id);
   assert.equal(selectImageRoute('midjourney').upstreamModelId, 'v8.2-fast');
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(v82.id);
   assert.equal(selectImageRoute('midjourney').id, tuzi.id, 'with every channel paused, jobs still run');
@@ -148,8 +152,8 @@ test('with TTAPI first, a full queue is waited out before Tuzi, and Duomi only b
   for (const [resolution, last] of [['1k', []], ['2k', ['duomi']]]) {
     const task = { ...job(resolution), ...imageRouteTaskFields(selectImageRoute('midjourney', { resolution })) };
     const path = [task.provider];
-    while (path.length < 7 + last.length) path.push(fail(task, full));
-    assert.deepEqual(path, ['ttapi', 'ttapi', 'ttapi', 'tuzi', 'turbo', 'fast', 'v8.2-fast', ...last]);
+    while (path.length < 8 + last.length) path.push(fail(task, full));
+    assert.deepEqual(path, ['ttapi', 'ttapi', 'ttapi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast', ...last]);
     assert.equal(nextImageRoute(task, full, { selectImageRoute }), null);
     assert.equal(task.generationAttempts[0].busy, true);
   }

@@ -7,8 +7,9 @@ import { midjourneyPrompt } from './midjourney-prompt.mjs';
 // Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
 export const TUZI_TURBO_MODE = 'turbo';
 export const TUZI_FAST_MODE = 'fast';
-// Peak-time backup of V9: the job is drawn by V8.2 in fast mode. Users have been told
+// Peak-time backups of V9: the job is drawn by V8.2, in relax and then in fast mode. Users have been told
 // that V9 falls back to V8.2 at peak times.
+export const TUZI_V82_RELAX = 'v8.2-relax';
 export const TUZI_V82_FAST = 'v8.2-fast';
 export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_V82_FAST ? TUZI_FAST_MODE
   : [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
@@ -183,7 +184,7 @@ export function createTuziMidjourneyProvider({
   async function createImage(task, refs = [], hooks = {}) {
     if (task.image4k) return create4k(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
-    const asV82 = task.imageUpstreamModelId === TUZI_V82_FAST;
+    const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
     const prompt = midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true });
     let taskId;
     try { taskId = await submitJob(task, 'imagine', { prompt }, hooks); }

@@ -47,7 +47,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 15);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 16);
 });
 
 test('GPT Image 2.6 falls back to WJ when the YK key is missing', () => {
@@ -140,7 +140,7 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
 
 const midjourneyRoutes = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => `${route.provider}${route.upstreamModelId ? `-${route.upstreamModelId}` : ''}${route.usable ? '' : ' off'}`);
 const midjourneyOrder = {
-  midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off'],
+  midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off'],
   'midjourney-v8.2':['tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
   'midjourney-niji-8':['tuzi', 'tuzi-turbo', 'tuzi-fast'],
 };
@@ -168,15 +168,15 @@ test('an existing database gets the fast routes and gives up its other channels 
   assert.equal(listImageRoutes().find(route => route.id === 'img-midjourney-ttapi').usable, true);
 });
 
-test('the V8.2 backup joins an existing V9 order ahead of the channels switched on by hand', () => {
-  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-tuzi-v82-fast'").run();
-  for (const [id, priority] of [['img-midjourney-default', 4], ['img-midjourney-ttapi', 5]]) sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority });
+test('the V8.2 relax backup joins the V9 order in production ahead of V8.2 fast and the channels switched on by hand', () => {
+  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-tuzi-v82-relax'").run();
+  for (const [id, priority] of [['img-midjourney-tuzi-v82-fast', 4], ['img-midjourney-default', 5], ['img-midjourney-ttapi', 6]]) sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority });
   ensureDefaultImageRoutes();
-  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi']);
+  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'tuzi-v8.2-fast', 'duomi', 'ttapi']);
 });
 
 test('a deleted default route is not re-created at startup', () => {
-  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-tuzi-fast', 'img-midjourney-tuzi-v82-fast', 'img-midjourney-default']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
+  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-tuzi-fast', 'img-midjourney-tuzi-v82-relax', 'img-midjourney-tuzi-v82-fast', 'img-midjourney-default']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
   ensureDefaultImageRoutes();
   assert.equal(selectImageRoute('midjourney'), null);
 });
