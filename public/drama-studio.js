@@ -68,7 +68,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
   // Only smart projects use the canvas engine, the largest part of this page's
   // code, so it is fetched when one opens and warmed up while the list is idle.
   let canvasModule = null, createDirectorWorkspace = null, canvasWarmup = 0;
-  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=253'), loadCanvasStyles()]).then(([module]) => {
+  const loadCanvas = () => canvasModule ||= Promise.all([import('./features/drama/director-workspace.js?v=254'), loadCanvasStyles()]).then(([module]) => {
     createDirectorWorkspace = module.createDirectorWorkspace;
     return module;
   }).catch(error => {
@@ -1013,7 +1013,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
     directorWorkspaceView ||= createDirectorWorkspace(root, {
       project:()=>project, task, toast, images:()=>imageAssets(),
       generationConfig:()=>state.config,
-      generationPricing:()=>({config:state.config,pricing:state.pricing}),
+      generationPricing:()=>({config:state.config,pricing:state.pricing,trial:state.trial}),
       formatCredits:creditText,
       imported:()=>project.projectAssetIds.map(id=>asset(id)).filter(f=>f&&['image','video','audio'].includes(f.kind)).map(f=>({...f,url:assetPreviewUrl(f)})),
       importAsset:async({projectAssets=false}={})=>{
@@ -1068,6 +1068,7 @@ export function createDramaStudio({ api: requestApi, promptPrecheck = { check:as
       snapshotKey:kind=>snapshotKey(project.id,kind),
       agentApi:async (url,options)=>{
         const request=projectRequest();const result=await api(url,options);assertProjectRequest(request);
+        if(result.trial)state.trial=result.trial;
         if(result.balance!==undefined)setCreditBalance(result.balance);
         const tasks=Array.isArray(result.tasks)?result.tasks:url==='/api/generations'&&options?.method==='POST'&&result.id?[result]:[];
         if(tasks.length){

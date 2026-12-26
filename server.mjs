@@ -103,6 +103,7 @@ import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
+import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
@@ -631,7 +632,7 @@ const publicGenerationFields = Object.freeze([
   'id', 'type', 'status', 'prompt', 'referenceAssetIds', 'modelId', 'size', 'quality', 'aspectRatio', 'duration',
   'musicMode', 'instrumental', 'speechMode', 'characters', 'voiceId', 'voiceName', 'previewText', 'speed', 'emotion',
   'videoModelId', 'generationType', 'midjourneyOptions', 'assetId', 'creditCost', 'creditStatus', 'createdAt', 'updatedAt', 'submittedAt',
-  'finishedAt', 'progress', 'awaitingReferences', 'batchSize', 'midjourneyOutputIndex', 'midjourneyOutputCount', 'styleReferenceSkipped',
+  'finishedAt', 'progress', 'awaitingReferences', 'batchSize', 'trialUse', 'midjourneyOutputIndex', 'midjourneyOutputCount', 'styleReferenceSkipped',
 ]);
 function publicGeneration(task) {
   // Keep this response allow-listed. Generation records also contain provider
@@ -665,7 +666,7 @@ function publicGeneration(task) {
         : task.lastPollError ? 'polling_retry'
           : task.providerTaskId ? 'provider_processing'
             : 'submitting';
-  if (failure && task.creditStatus === 'refunded') failure.suggestion += ' 本次预扣积分已退回。';
+  if (failure && task.creditStatus === 'refunded') failure.suggestion += task.trialUse ? ' 本次免费次数已退回。' : ' 本次预扣积分已退回。';
   const upscale = task.upscale ? {
     upscale:{
       sourceGenerationId:task.upscale.sourceGenerationId,
@@ -3213,6 +3214,8 @@ const authRoute = createAuthRouteHandler({
   profileNicknamePattern,
 });
 const accountRoute = createAccountRouteHandler({
+  trialStatus,
+  claimTrial:(userId, code, req) => claimTrial(userId, code, { deviceId:desktopWorkspaceScope(req).deviceId }),
   selfServiceRefundEnabled:process.env.PAYMENT_SELF_REFUND_ENABLED === '1',
   bodyForm,
   bodyJson,
@@ -3475,6 +3478,9 @@ async function createLyricsTask({ user, scope, id, prompt, maxCostMicro = Infini
 }
 
 const generationRoute = createGenerationRouteHandler({
+  trialUsesLeft,
+  takeTrialUse,
+  trialStatus,
   createMaskedEdit:({ submitGeneration }) => createMaskedEditService({ submitGeneration, saveAsset, deleteAssetRecord, ensureUserDirs, assetFilesDir, findGenerationRequest, safeId, now }),
   selectImageRoute,
   videoUpscale,
@@ -3738,7 +3744,7 @@ function agentMediaCatalog() {
   return [...images, ...videos];
 }
 const agentTools = createAgentTools({
-  skills:agentSkills, catalog:agentMediaCatalog, generate:async args => { await prepareAgentReferences(args.user.id, args.scope, args.input?.referenceAssetIds); return generationRoute.submit(args); },
+  skills:agentSkills, catalog:agentMediaCatalog, generate:async args => { await prepareAgentReferences(args.user.id, args.scope, args.input?.referenceAssetIds); return generationRoute.submit({ ...args, trial:true }); },
   loadProject:loadDramaProject, saveProject:saveDramaProject, publicProject:publicDramaProject,
   findAsset, saveAsset, publicAsset, listAssets, findGeneration, publicGeneration, listGenerations,
   modelExperienceStore:modelExperienceRepository,

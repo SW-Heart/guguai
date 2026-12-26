@@ -17,6 +17,7 @@ export function resetAccountState(state) {
     creditTransactions:[],
     creditTransactionsLoaded:false,
     creditWallet:{ balance:0, held:0, available:0 },
+    trial:null,
     alipayOrderNo:'',
     notifications:[],
     unreadNotifications:0,

@@ -1,3 +1,5 @@
+import { redeemableCode, trialClaimedText } from './trial.js?v=1';
+
 export function createCreditRedemptionController({ root = document, api, accountScope, onRedeemed, formatCredits = String }) {
   const find = id => root.querySelector(`#${id}`);
   const tabs = [find('creditBuyTab'), find('creditRedeemTab')];
@@ -34,9 +36,9 @@ export function createCreditRedemptionController({ root = document, api, account
   find('creditRedeemForm').onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
-    const code = input.value.trim().toUpperCase();
-    if (!/^[A-Z0-9-]{8,40}$/.test(code)) {
-      message('请输入有效的兑换码', 'error');
+    const code = redeemableCode(input.value);
+    if (!code) {
+      message('请输入有效的兑换码或活动码', 'error');
       input.focus();
       return;
     }
@@ -52,9 +54,9 @@ export function createCreditRedemptionController({ root = document, api, account
     try {
       const result = await api('/api/credits/redeem', { method:'POST', body:JSON.stringify({ code }) });
       if (!accountScope.isCurrent(account) || version !== requestVersion) return;
-      onRedeemed(result);
       input.value = '';
-      message(`已兑换 ${formatCredits(result.credits)} 积分，积分已到账`, 'success');
+      message(result.trial ? trialClaimedText(result.trial) : `已兑换 ${formatCredits(result.credits)} 积分，积分已到账`, 'success');
+      onRedeemed(result);
     } catch (error) {
       if (!accountScope.isCurrent(account) || version !== requestVersion) return;
       message(error.message || '兑换失败，请稍后再试', 'error');
@@ -64,7 +66,7 @@ export function createCreditRedemptionController({ root = document, api, account
         input.disabled = false;
         button.disabled = !input.value.trim();
         button.removeAttribute('aria-busy');
-        button.textContent = '兑换积分';
+        button.textContent = '兑换';
       }
     }
   };
@@ -79,7 +81,7 @@ export function createCreditRedemptionController({ root = document, api, account
       input.disabled = false;
       button.disabled = true;
       button.removeAttribute('aria-busy');
-      button.textContent = '兑换积分';
+      button.textContent = '兑换';
       message();
     },
   };

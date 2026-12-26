@@ -24,12 +24,13 @@ import { createMaskedEditController } from './features/generation/masked-edit-co
 import { canVaryPicture, isMidjourneyActionTask, midjourneyActionCredits, midjourneyActionLabel } from './features/generation/midjourney-actions.js?v=1';
 import { createCreditPresentation } from './features/credits/presentation.js?v=12';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
-import { createCreditRedemptionController } from './features/credits/redemption.js?v=1';
+import { createCreditRedemptionController } from './features/credits/redemption.js?v=2';
+import { trialClaimedText, trialCostText, trialUsesFor } from './features/credits/trial.js?v=1';
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
 import { createPromptEditorCodec, linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
 import { createAccountScope } from './state/account-scope.js?v=2';
 import { createNotificationController } from './features/notifications/controller.js?v=12';
-import { emptyHistory, resetAccountState } from './state/account-state.js?v=3';
+import { emptyHistory, resetAccountState } from './state/account-state.js?v=4';
 import { createAccountLifecycle } from './state/account-lifecycle.js?v=1';
 import { createMediaController } from './features/media/controller.js?v=16';
 import { createVideoPreviews } from './features/media/video-previews.js?v=6';
@@ -44,7 +45,7 @@ import { createProjectLibrary, openProjectTypeDialog } from './features/projects
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';
 import { createPromptPrecheck } from './features/prompt-precheck/guard.js?v=4';
 import { createErrorReporter } from './features/errors/reporter.js?v=1';
-import { createOnboardingController } from './features/onboarding/controller.js?v=1';
+import { createOnboardingController } from './features/onboarding/controller.js?v=2';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -234,6 +235,12 @@ const onboardingController = createOnboardingController({
   // 看到欢迎弹窗的当天不再自动弹出模型价格。
   onWelcome:() => markModelPricesAutoOpened(),
   openHelp:() => window.open('/help#quick-start', '_blank', 'noopener'),
+  canClaimTrial:() => Boolean(state.trial?.canClaim),
+  claimTrial:async code => {
+    const account = accountScope.snapshot();
+    const result = await api('/api/credits/redeem', { method:'POST', body:JSON.stringify({ code }) });
+    if (accountScope.isCurrent(account)) applyRedeemed(result);
+  },
 });
 $('#onboardingButton').onclick = event => {
   event.stopPropagation();
@@ -1370,6 +1377,7 @@ async function loadCredits() {
     if (!accountScope.isCurrent(requestAccount)) return;
     state.pricing = result.pricing;
     rechargePromotion?.update(result.promotion);
+    state.trial = result.trial || null;
     state.creditWallet = { balance:Number(result.balance) || 0, held:Number(result.held) || 0, available:Number(result.available) || 0 };
     if (Array.isArray(result.transactions)) {
       state.creditTransactions = result.transactions;
@@ -1501,11 +1509,26 @@ rechargePromotion = createRechargePromotion({
 });
 const creditControl = $('#creditControl');
 const creditRedemption = createCreditRedemptionController({ api, accountScope, formatCredits:creditText,
-  onRedeemed(result) {
-    state.creditTransactionsLoaded = false;
-    setCreditBalance(result.balance);
-  },
+  onRedeemed:result => applyRedeemed(result),
 });
+function applyRedeemed(result) {
+  state.creditTransactionsLoaded = false;
+  setCreditBalance(result.balance);
+  if (!result.trial) return;
+  state.trial = result.trial;
+  if ($('#creditPurchaseDialog')?.open) closeCreditPurchase();
+  openMidjourney();
+  updateImageCost();
+  toast(trialClaimedText(result.trial));
+}
+function openMidjourney() {
+  navigate('image');
+  const model = imageModelOptions().find(item => isMidjourneyModel(item.id) && item.enabled !== false);
+  if (!model || isMidjourneyModel($('#imageModel').value)) return;
+  $('#imageModel').value = model.id;
+  refreshProductSelect('imageModel');
+  syncImageModelParameters();
+}
 ensureCreditPopoverEntry();
 creditControl?.addEventListener('mouseenter', () => setCreditPopoverOpen(true));
 creditControl?.addEventListener('mouseleave', scheduleCreditPopoverClose);
@@ -2470,8 +2493,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=231');
-const importDramaStudio = () => import('./drama-studio.js?v=364');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=232');
+const importDramaStudio = () => import('./drama-studio.js?v=365');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -3383,6 +3406,7 @@ function historyTaskMeta(task) {
 }
 function historyTaskCredit(task) {
   if (task.creditStatus === 'included') return '';
+  if (task.trialUse) return task.creditStatus === 'refunded' ? '免费体验 · 次数已退回' : '免费体验';
   const cost = Number(task.creditCost);
   if (!Number.isFinite(cost)) return '';
   if (task.creditStatus === 'refunded') return `${cost} 积分 · 已退回`;
@@ -3620,7 +3644,7 @@ function generationParameterRows(task) {
 function generationSupplementalRows(task, fileText, fileInfoId='generationDetailFile') {
   if (!task) return '';
   const credit = Number.isFinite(Number(task.creditCost)) ? `${task.creditCost} 积分` : '—';
-  const creditText = task.creditStatus === 'included' ? (task.musicMode ? '已包含在本次音乐生成中' : '已包含在本次 Midjourney 生成中') : task.creditStatus === 'refunded' ? `${credit} · 已退回` : task.creditStatus === 'refund_failed' ? `${credit} · 退款异常` : credit;
+  const creditText = task.trialUse && task.creditStatus !== 'included' ? historyTaskCredit(task) : task.creditStatus === 'included' ? (task.musicMode ? '已包含在本次音乐生成中' : '已包含在本次 Midjourney 生成中') : task.creditStatus === 'refunded' ? `${credit} · 已退回` : task.creditStatus === 'refund_failed' ? `${credit} · 退款异常` : credit;
   return detailRow('内容类型', task.musicMode ? '音乐' : task.type === 'image' ? '图片' : '视频')
     + detailRow('参考素材', generationReferenceText(task))
     + detailRow('文件信息', fileText, fileInfoId)
@@ -5423,7 +5447,7 @@ async function submitGeneration(type, form, payload, preparation) {
     }
     const submit = referenceAssetIds => {
       const requestId = preparation.requestId || crypto.randomUUID();
-      return api('/api/generations', { method:'POST', headers:{ 'Idempotency-Key':requestId }, body:JSON.stringify({ type, ...payload, referenceAssetIds, requestId, ...(expectedPriceVersion ? { expectedPriceVersion } : {}) }) });
+      return api('/api/generations', { method:'POST', headers:{ 'Idempotency-Key':requestId }, body:JSON.stringify({ type, ...payload, referenceAssetIds, requestId, ...(expectedPriceVersion ? { expectedPriceVersion } : {}), ...(preparation.trialUses ? { expectedTrialUses:preparation.trialUses } : {}) }) });
     };
     // The cloud copy of a reference can be gone while this device still has
     // the file. Upload it again from the local file and resubmit once.
@@ -5442,8 +5466,10 @@ async function submitGeneration(type, form, payload, preparation) {
     mergeTasksIntoLoadedHistory(tasks);
     renderTasks();
     setCreditBalance(Number(result.balance) - pendingGenerationCredits);
+    if (result.trial) state.trial = result.trial;
     const totalCost = tasks.reduce((sum, task) => sum + (Number(task.creditCost) || 0), 0);
-    toast(type === 'music' ? `已开始生成音乐，预计消耗 ${creditText(totalCost)} 积分` : tasks.length > 1 ? `已开始生成 ${tasks.length} 张图片，预计消耗 ${creditText(totalCost)} 积分` : `已开始生成，消耗 ${tasks[0].creditCost} 积分`);
+    if (result.trial && !totalCost) toast(result.trial.remaining ? `已开始生成，还可免费体验 ${result.trial.remaining} 次` : '已开始生成，免费体验次数已用完');
+    else toast(type === 'music' ? `已开始生成音乐，预计消耗 ${creditText(totalCost)} 积分` : tasks.length > 1 ? `已开始生成 ${tasks.length} 张图片，预计消耗 ${creditText(totalCost)} 积分` : `已开始生成，消耗 ${tasks[0].creditCost} 积分`);
     await loadTasks();
   } catch (error) {
     if (!accountScope.isCurrent(requestAccount)) return;
@@ -5466,9 +5492,13 @@ function pressGenerateButton(form) {
 }
 // Credits shown as spent for generations whose request has not returned yet.
 let pendingGenerationCredits = 0;
+// Free uses the image button shows now, and those already pressed for.
+let imageTrialUses = 0;
+let pendingTrialUses = 0;
 function generationCostEstimate(type) {
   const value = Number(String($(type === 'music' ? '#musicCost' : type === 'video' ? '#videoCost' : '#imageCost')?.textContent || '').replace(/,/g, ''));
   if (Number.isFinite(value) && value > 0) return value;
+  if (type === 'image' && imageTrialUses) return 0;
   // A failed route quote leaves no price on the button; charge the price-card
   // price now and let the server balance correct it when the request returns.
   const input = type === 'video' ? currentVideoQuoteInput() : null;
@@ -5529,6 +5559,8 @@ function startGenerationPreparation(type, form, { prompt, count = 1, referenceId
   const cost = generationCostEstimate(type);
   pendingGenerationCredits += cost;
   setCreditBalance(state.credits - cost);
+  const trialUses = type === 'image' ? imageTrialUses : 0;
+  pendingTrialUses += trialUses;
   const restoreComposer = takeComposer(type);
   let settled = false;
   const groupId = crypto.randomUUID();
@@ -5545,13 +5577,15 @@ function startGenerationPreparation(type, form, { prompt, count = 1, referenceId
     release() {
       generationSubmissionForms.delete(form);
     },
-    cost, referenceIds:requestedReferenceIds,
+    cost, trialUses, referenceIds:requestedReferenceIds,
     // Once per click: returns the shown credits and, if the generation could
     // not start, the submitted prompt and references.
     settle({ restore = false } = {}) {
       if (settled) return;
       settled = true;
       pendingGenerationCredits = Math.max(0, pendingGenerationCredits - cost);
+      pendingTrialUses = Math.max(0, pendingTrialUses - trialUses);
+      if (trialUses && restore) updateImageCost();
       if (restore) { setCreditBalance(state.credits + cost); restoreComposer(); }
       referenceJobs.forEach(job => { job.inUse = Math.max(0, (job.inUse || 0) - 1); if (!job.inUse && job.assetId) removeUploadJob(job.id); });
     },
@@ -5683,7 +5717,13 @@ function updateImageCost() {
   const selectedQuality = selectedModel === 'gpt-image-2.5' ? $('#imageTuziQuality')?.value : ['nano-banana-2.1', 'nano-banana-3', 'seedream-5.0', 'seedream-5.5', 'gpt-image-2.6'].includes(selectedModel) ? $('#imageQuality')?.value : isMidjourney ? midjourneyPriceQuality($('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : '标准';
   const configuredPrice = state.config.modelPrices?.find(item => item.modelId === (isMidjourney ? midjourneyJobModel(selectedModel, midjourneyEditing(selectedModel)) : selectedModel) && item.quality.toLowerCase() === String(selectedQuality).toLowerCase());
   const unitPrice = configuredPrice?.credits ?? (selectedModel === 'seedream-5.5' ? 3 : selectedModel === 'seedream-5.0' ? 2 : selectedModel === 'nano-banana-3' ? ({ '1k':1.5, '2k':1.5, '4k':2, '8k':4 }[$('#imageQuality')?.value] || 1.5) : ['nano-banana-2.1', 'gpt-image-2.6'].includes(selectedModel) ? 1 : isMidjourney ? midjourneyCredits(selectedModel, $('#imageMjResolution')?.value, midjourneyEditing(selectedModel)) : selectedModel === 'gpt-image-2.5' ? tuziImageCredits[$('#imageTuziQuality')?.value] || 1 : Number(state.pricing.image) || 1);
-  cost.textContent = creditText((isMidjourney ? count / imageGroupSize() : count) * unitPrice);
+  const units = isMidjourney ? count / imageGroupSize() : count;
+  imageTrialUses = isMidjourney ? trialUsesFor(state.trial, units, { editing:midjourneyEditing(selectedModel), pending:pendingTrialUses }) : 0;
+  cost.textContent = creditText((units - imageTrialUses) * unitPrice);
+  const free = imageTrialUses > 0 && imageTrialUses === units;
+  $('#imageCostCredits').hidden = free;
+  $('#imageCostTrial').hidden = !imageTrialUses;
+  $('#imageCostTrial').textContent = free ? trialCostText(state.trial.remaining - pendingTrialUses) : imageTrialUses ? `，另有 ${imageTrialUses} 组免费` : '';
   updateImageQuantityButtons(count);
 }
 function commitImageQuantity(value) {

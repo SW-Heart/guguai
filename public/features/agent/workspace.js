@@ -18,7 +18,7 @@ export function createAgentWorkspace({api,state,toast,uploadAsset,importCanvasAs
   // The canvas engine is most of this page's code but the home view never uses
   // it, so it loads with the project data and is warmed up once the home is idle.
   let canvasModule=null,canvasWarmup=0;
-  const loadCanvas=()=>canvasModule||=Promise.all([import('../drama/director-workspace.js?v=253'),loadCanvasStyles()]).then(([module])=>module).catch(error=>{
+  const loadCanvas=()=>canvasModule||=Promise.all([import('../drama/director-workspace.js?v=254'),loadCanvasStyles()]).then(([module])=>module).catch(error=>{
     canvasModule=null;
     console.warn('[agent] 画布模块加载失败',error);
     throw new Error('画布加载失败，请检查网络后重试');
@@ -323,7 +323,7 @@ export function createAgentWorkspace({api,state,toast,uploadAsset,importCanvasAs
       },
       images:()=>state.files.filter(file=>file.kind==='image'&&file.localStatus!=='missing'),
       generationConfig:()=>state.config,
-      generationPricing:()=>({config:state.config,pricing:state.pricing}),
+      generationPricing:()=>({config:state.config,pricing:state.pricing,trial:state.trial}),
       formatCredits:value=>Number(value).toLocaleString('zh-CN',{maximumFractionDigits:2}),
       imported:()=>project.assetIds.map(asset).filter(Boolean).map(file=>({...file,url:previewUrl(file)})),
       // Adding files only keeps the local copy. prepareCloudFiles uploads them
@@ -397,6 +397,7 @@ export function createAgentWorkspace({api,state,toast,uploadAsset,importCanvasAs
             onProjectTitleChanged?.(projectId,saved.title);
           }).catch(()=>{});
         }
+        if(result.trial)state.trial=result.trial;
         if(result.balance!==undefined)setCreditBalance(result.balance);
         if(result.audioAssets?.length){
           const ids=new Set(result.audioAssets.map(item=>item.id));

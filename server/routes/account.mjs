@@ -44,6 +44,8 @@ export function createAccountRouteHandler({
   unreadNotificationCount,
   markNotificationRead,
   markAllNotificationsRead,
+  trialStatus = () => null,
+  claimTrial = () => null,
 } = {}) {
   return async function handleAccountRoute(req, res, url, { publicOnly = false } = {}) {
     if (url.pathname === '/api/payments/wechat/notify' && req.method === 'POST') {
@@ -92,7 +94,11 @@ export function createAccountRouteHandler({
         return true;
       }
       const input = await bodyJson(req);
-      try { sendJson(res, 200, await redeemCreditCode(user.id, input?.code)); }
+      try {
+        // One field takes both kinds of code.
+        const trial = await claimTrial(user.id, input?.code, req);
+        sendJson(res, 200, trial ? { trial, balance:walletOf(user.id).balance } : await redeemCreditCode(user.id, input?.code));
+      }
       catch (error) {
         if (error.statusCode === 400 || error.statusCode === 409) redemptionLimiter.recordFailure(req, user.id);
         throw error;
@@ -127,6 +133,7 @@ export function createAccountRouteHandler({
           yuanPerCredit:llmRates.yuanPerCredit,
         },
         promotion:publicPromotion(),
+        trial:trialStatus(user.id),
         transactions,
       });
       return true;

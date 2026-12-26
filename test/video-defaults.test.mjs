@@ -105,12 +105,12 @@ test('defaults respect quality-specific duration limits and fixed-duration model
 
 test('video defaults refresh every versioned entry and shared import', () => {
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=714']],
-    ['app.js', ['./features/generation/video-defaults.js?v=12', './drama-studio.js?v=364', './features/agent/workspace.js?v=231']],
-    ['drama-studio.js', ['./features/generation/video-defaults.js?v=12', './features/drama/director-workspace.js?v=253']],
+    ['index.html', ['/app.js?v=715']],
+    ['app.js', ['./features/generation/video-defaults.js?v=12', './drama-studio.js?v=365', './features/agent/workspace.js?v=232']],
+    ['drama-studio.js', ['./features/generation/video-defaults.js?v=12', './features/drama/director-workspace.js?v=254']],
     ['features/drama/canvas-generation.js', ['../generation/video-defaults.js?v=12']],
     ['features/drama/director-workspace.js', ['./canvas-generation.js?v=51', '../agent/model-preference-picker.js?v=51']],
     ['features/agent/model-preference-picker.js', ['../drama/canvas-generation.js?v=51']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=253', './model-preference-picker.js?v=51']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=254', './model-preference-picker.js?v=51']],
   ]) for (const url of urls) assert.ok(read(file).includes(url), `${file}: ${url}`);
 });

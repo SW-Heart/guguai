@@ -59,7 +59,7 @@ export function createGenerationAdminControl(deps) {
     // Re-read after revoking so the latest saved state is the one we finish.
     task = deps.findGeneration(userId, generationId);
     const at = deps.now();
-    const message = '任务已停止，积分已退回';
+    const message = task.trialUse ? '任务已停止，免费次数已退回' : '任务已停止，积分已退回';
     const refundDue = task.creditStatus !== 'refunded' && task.creditStatus !== 'included';
     // Saved as an outstanding refund first: if the process stops before the
     // refund lands, recovery finishes it.

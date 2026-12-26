@@ -31,7 +31,7 @@ test('introduction card stays inside the window beside, below or over its target
 });
 
 // A small page stand-in: menu entries are only visible while the menu is open.
-function harness({ onboarding, hidden = [] }) {
+function harness({ onboarding, hidden = [], trial = {} }) {
   const dialogs = [], saved = [], user = { id:'u1', preferences:{ onboarding } };
   let menuOpen = false, welcomes = 0, helps = 0;
   const node = (shown = true) => ({ style:{}, focus() {}, scrollIntoView() {}, getBoundingClientRect:() => shown ? { left:10, top:100, right:60, bottom:150, width:50, height:50 } : { width:0, height:0 } });
@@ -48,7 +48,7 @@ function harness({ onboarding, hidden = [] }) {
   };
   const controller = createOnboardingController({
     api:async (_url, options) => saved.push(JSON.parse(options.body)), getUser:() => user, setMenuOpen:open => { menuOpen = open; },
-    onWelcome:() => { welcomes += 1; }, openHelp:() => { helps += 1; }, root,
+    onWelcome:() => { welcomes += 1; }, openHelp:() => { helps += 1; }, ...trial, root,
     view:{ innerWidth:1200, innerHeight:800, addEventListener() {}, removeEventListener() {} },
   });
   return { controller, dialogs, saved, press:selector => dialogs[0].querySelector(selector).onclick(), text:selector => dialogs[0].querySelector(selector).textContent, menuOpen:() => menuOpen, welcomes:() => welcomes, helps:() => helps };
@@ -87,6 +87,28 @@ test('the introduction can be skipped at the welcome, midway, or with Escape', (
   }
 });
 
+test('a new user can enter a campaign code at the welcome, correct it, and go straight to creating', async () => {
+  const claimed = [];
+  let problem = '这个活动的名额已领完';
+  const trial = { canClaimTrial:() => true, claimTrial:async code => { claimed.push(code); if (problem) throw new Error(problem); } };
+  const h = harness({ onboarding:true, trial });
+  h.controller.openForNewUser();
+  const part = selector => h.dialogs[0].querySelector(selector);
+  const enter = code => { part('#onboardingTrialCode').value = code; return part('[data-onboarding-trial]').onsubmit({ preventDefault() {} }); };
+  await enter('?');
+  assert.match(part('#onboardingTrialFeedback').textContent, /有效的活动码/);
+  await enter(' xhs2026 ');
+  assert.equal(part('#onboardingTrialFeedback').textContent, problem);
+  assert.equal(part('[data-onboarding-claim]').disabled, false);
+  problem = '';
+  await enter('XHS2026');
+  assert.deepEqual(claimed, ['XHS2026', 'XHS2026']);
+  assert.equal(h.dialogs.length, 0);
+  assert.deepEqual(h.saved, [{ preferences:{ onboarding:false } }]);
+  assert.match(onboardingWelcomeMarkup({ trial:true }), /活动码/);
+  assert.doesNotMatch(onboardingWelcomeMarkup() + onboardingWelcomeMarkup({ replay:true }), /活动码/);
+});
+
 test('existing users only see it from the menu, where the written guide is also offered', () => {
   const h = harness({ onboarding:false });
   assert.equal(h.controller.openForNewUser(), false);
@@ -122,9 +144,9 @@ test('introduced entries, menu item and versioned files exist, and the guide nev
   }
   const menu = html.slice(html.indexOf('id="accountMenu"'), html.indexOf('id="logoutButton"'));
   assert.ok(menu.includes('id="onboardingButton"') && menu.includes('id="feedbackButton"'));
-  assert.ok(html.includes('/styles/onboarding.css?v=1'));
-  assert.ok(html.includes('/app.js?v=714'));
-  assert.ok(app.includes('./features/onboarding/controller.js?v=1'));
+  assert.ok(html.includes('/styles/onboarding.css?v=2'));
+  assert.ok(html.includes('/app.js?v=715'));
+  assert.ok(app.includes('./features/onboarding/controller.js?v=2'));
   assert.doesNotMatch(source, /navigate|\.click\(\)/);
   assert.doesNotMatch(onboardingWelcomeMarkup() + JSON.stringify(ONBOARDING_STEPS), /提示词|Prompt|[→↗]/);
 });

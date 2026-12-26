@@ -1,3 +1,5 @@
+import { redeemableCode } from '../credits/trial.js?v=1';
+
 // 新手介绍：告诉新用户各个功能在哪里、能做什么。只介绍，不替用户切换页面或开始创作。
 export const ONBOARDING_STEPS = Object.freeze([
   { target:'#appRail [data-route="agent"]', title:'创作', text:'和 GuGu 边聊边创作。想法、图片、视频和文稿都能放在同一张画布上整理。' },
@@ -11,11 +13,18 @@ export const ONBOARDING_STEPS = Object.freeze([
   { target:'#onboardingButton', menu:true, title:'新手入门', text:'以后想再看一遍功能介绍，或查看图文教程，随时从这里打开。' },
 ]);
 
-export function onboardingWelcomeMarkup({ replay = false } = {}) {
+const trialMarkup = `<form class="onboarding-trial" data-onboarding-trial novalidate>
+      <label for="onboardingTrialCode">有活动码？可领取 Midjourney 免费体验</label>
+      <div><input id="onboardingTrialCode" type="text" maxlength="40" placeholder="请输入活动码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="onboardingTrialFeedback"><button class="secondary-button" type="submit" data-onboarding-claim>领取</button></div>
+      <p id="onboardingTrialFeedback" role="alert"></p>
+    </form>`;
+
+export function onboardingWelcomeMarkup({ replay = false, trial = false } = {}) {
   return `<div class="onboarding-welcome-card">
     <span class="brand-gem" aria-hidden="true"></span>
     <h2 id="onboardingWelcomeTitle">${replay ? '认识 GuGu AI' : '欢迎来到 GuGu AI'}</h2>
     <p>用一分钟了解各个功能在哪里、能做什么。</p>
+    ${trial ? trialMarkup : ''}
     <footer><button class="secondary-button" type="button" data-onboarding-skip>${replay ? '关闭' : '跳过'}</button>${replay ? '<button class="secondary-button" type="button" data-onboarding-help>查看图文教程</button>' : ''}<button class="gradient-button" type="button" data-onboarding-start>开始了解</button></footer>
   </div>`;
 }
@@ -33,7 +42,7 @@ export function placeTourCard(target, card, viewport, { gap = 16, margin = 16 } 
 }
 
 export function createOnboardingController({
-  api, getUser, setMenuOpen, onWelcome = () => {}, openHelp = () => {}, root = document, view = globalThis.window,
+  api, getUser, setMenuOpen, onWelcome = () => {}, openHelp = () => {}, canClaimTrial = () => false, claimTrial = async () => {}, root = document, view = globalThis.window,
 } = {}) {
   let closeCurrent = null;
   let seenBy = null;
@@ -72,13 +81,35 @@ export function createOnboardingController({
 
   function openWelcome({ replay = false } = {}) {
     if (closeCurrent) return false;
-    const dialog = mount('onboarding-welcome', onboardingWelcomeMarkup({ replay }), 'onboardingWelcomeTitle');
+    const trial = !replay && canClaimTrial();
+    const dialog = mount('onboarding-welcome', onboardingWelcomeMarkup({ replay, trial }), 'onboardingWelcomeTitle');
     const close = () => unmount(dialog);
     const skip = () => { close(); markSeen(); };
     closeCurrent = close;
     dialog.addEventListener('cancel', event => { event.preventDefault(); skip(); });
     dialog.querySelector('[data-onboarding-skip]').onclick = skip;
     if (replay) dialog.querySelector('[data-onboarding-help]').onclick = () => { close(); openHelp(); };
+    if (trial) {
+      const field = dialog.querySelector('#onboardingTrialCode'), claim = dialog.querySelector('[data-onboarding-claim]'), feedback = dialog.querySelector('#onboardingTrialFeedback');
+      field.oninput = () => { feedback.textContent = ''; };
+      dialog.querySelector('[data-onboarding-trial]').onsubmit = async event => {
+        event.preventDefault();
+        if (claim.disabled) return;
+        const code = redeemableCode(field.value);
+        if (!code) { feedback.textContent = '请输入有效的活动码'; field.focus(); return; }
+        claim.disabled = true;
+        claim.textContent = '领取中…';
+        try {
+          await claimTrial(code);
+          // 领取成功后直接去生成图片，功能介绍可以随时从账户菜单打开。
+          if (closeCurrent === close) skip();
+        } catch (error) {
+          feedback.textContent = error.message || '领取失败，请稍后再试';
+          claim.disabled = false;
+          claim.textContent = '领取';
+        }
+      };
+    }
     const begin = dialog.querySelector('[data-onboarding-start]');
     begin.onclick = () => { close(); startTour(); };
     dialog.showModal();

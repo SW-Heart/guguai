@@ -52,6 +52,9 @@ export function createGenerationRouteHandler({
   pricingSnapshot,
   staticPriceVersion,
   modelDiscountBp = () => null,
+  trialUsesLeft = () => 0,
+  takeTrialUse,
+  trialStatus,
   creditsToMicro,
   charLength,
   walletOf,
@@ -335,8 +338,9 @@ export function createGenerationRouteHandler({
   }
 
   // precheck is set only by the HTTP submit route; Agent and API callers reach
-  // submitGeneration directly and are never checked here.
-  async function submitGeneration({ user, scope, input, headerRequestId = '', previewOnly = false, maxCostMicro = Infinity, taskExtras = {}, precheck = false, referenceScope = scope }) {
+  // submitGeneration directly and are never checked here. trial lets the client
+  // and the Agent spend free Midjourney uses; the API never does.
+  async function submitGeneration({ user, scope, input, headerRequestId = '', previewOnly = false, maxCostMicro = Infinity, taskExtras = {}, precheck = false, trial = false, referenceScope = scope }) {
     const res = {};
     const sendJson = (_res, status, data) => { res.result = { status, data }; };
     input = structuredClone(input);
@@ -349,6 +353,7 @@ export function createGenerationRouteHandler({
     const requestInput = { ...input };
     delete requestInput.requestId;
     delete requestInput.expectedPriceVersion;
+    delete requestInput.expectedTrialUses;
     delete requestInput.precheckConfirmed;
     delete requestInput.precheckOutcome;
     delete requestInput.precheckSource;
@@ -571,9 +576,13 @@ export function createGenerationRouteHandler({
     if (routeSelection && input.expectedPriceVersion && input.expectedPriceVersion !== pricingSnapshotValue.priceVersion) return sendJson(res, 409, { error:'当前价格已变化，请刷新价格后重试', code:'PRICE_CHANGED', price:{ credits:pricingSnapshotValue.total, yuan:pricingSnapshotValue.total / 10, priceVersion:pricingSnapshotValue.priceVersion } }), true;
     const batchId = quantity > 1 ? randomId() : '';
     const chargedUnits = isMidjourney ? quantity / midjourneyOutputCount : quantity;
-    const totalCostMicro = pricingSnapshotValue.totalMicro * chargedUnits;
+    // Edits and anything made from a finished picture are always paid for.
+    const freeGroups = trial && isMidjourney && !editing && !midjourneyOptions.masked ? Math.min(chargedUnits, trialUsesLeft(user.id)) : 0;
+    const totalCostMicro = pricingSnapshotValue.totalMicro * (chargedUnits - freeGroups);
     const discountFields = pricingSnapshotValue.discountBp ? { discount:discountRate(pricingSnapshotValue.discountBp), originalCredits:pricingSnapshotValue.originalTotalMicro * chargedUnits / 1000000 } : {};
-    if (previewOnly) return sendJson(res, 200, { modelId, type, quantity, credits:totalCostMicro / 1000000, costMicro:totalCostMicro, ...discountFields, priceVersion:pricingSnapshotValue.priceVersion || '', duration, size, quality:type === 'image' ? imageQuality : videoRequest.quality }), true;
+    if (previewOnly) return sendJson(res, 200, { modelId, type, quantity, credits:totalCostMicro / 1000000, costMicro:totalCostMicro, ...(freeGroups ? { trialUses:freeGroups } : discountFields), priceVersion:pricingSnapshotValue.priceVersion || '', duration, size, quality:type === 'image' ? imageQuality : videoRequest.quality }), true;
+    // The button said free; never charge for it without asking again.
+    if (trial && Number(input.expectedTrialUses) > freeGroups) return sendJson(res, 409, { error:'免费体验次数有变化，请确认费用后重新生成', code:'TRIAL_CHANGED' }), true;
     if (totalCostMicro > maxCostMicro) return sendJson(res, 409, { error:'价格已变化或超出已授权费用，请重新确认', code:'AGENT_BUDGET_EXCEEDED' }), true;
     const tasks = Array.from({ length:quantity }, (_, index) => {
       const outputIndex = isMidjourney ? index % midjourneyOutputCount : null;
@@ -582,6 +591,7 @@ export function createGenerationRouteHandler({
         ? taskIds.slice(groupIndex * midjourneyOutputCount, (groupIndex + 1) * midjourneyOutputCount)
         : [];
       const isIncludedOutput = isMidjourney && outputIndex > 0;
+      const isTrial = groupIndex !== null && groupIndex < freeGroups;
       return {
         ...taskExtras,
         id:taskIds[index], ownerId:user.id, originDeviceId:scope.deviceId, originWorkspaceId:scope.workspaceId, type, prompt, referenceAssetIds, provider,
@@ -602,8 +612,9 @@ export function createGenerationRouteHandler({
         ...(imageRouteFields || {}),
         ...(routeSelection ? { routeId:routeSelection.id, routeVersion:routeSelection.version, routePriority:routeSelection.priority, routeDisplayName:routeSelection.displayName, routeAdapter:routeSelection.adapterType, routeBaseUrl:routeSelection.baseUrl, routeCredentialId:routeSelection.credentialId, routeTextPlaceholderImage:routeSelection.textPlaceholderImage } : {}),
         ...(generationRequestId ? { requestId:generationRequestId } : {}), ...(requestFingerprint ? { requestFingerprint } : {}), ...(quantity > 1 ? { batchId:generationRequestId || batchId, batchIndex:index + 1, batchSize:quantity } : {}),
-        creditCost:isIncludedOutput ? 0 : pricingSnapshotValue.total,
-        creditCostMicro:isIncludedOutput ? 0 : pricingSnapshotValue.totalMicro,
+        creditCost:isIncludedOutput || isTrial ? 0 : pricingSnapshotValue.total,
+        creditCostMicro:isIncludedOutput || isTrial ? 0 : pricingSnapshotValue.totalMicro,
+        ...(isTrial ? { trialUse:true } : {}),
         pricingVersion:pricingSnapshotValue.version, pricingSnapshot:pricingSnapshotValue,
         creditStatus:isIncludedOutput ? 'included' : 'charged', status:'queued', providerTaskId:'', assetId:'', error:'', createdAt:now(), updatedAt:now(), finishedAt:null,
       };
@@ -617,8 +628,14 @@ export function createGenerationRouteHandler({
       if (quantity === 1) return sendJson(res, 202, { ...publicGeneration(existingTasks[0]), balance:walletOf(user.id).balance, ...boundProject }), true;
       return sendJson(res, 202, { tasks:existingTasks.map(publicGeneration), quantity, balance:walletOf(user.id).balance, ...boundProject }), true;
     }
-    const chargeItems = tasks.map((task, index) => ({ generationId:task.id, costMicro:task.creditCostMicro, metadata:{ modelId, contentType:type, provider, pricingVersion:task.pricingVersion, ...discountEntryFields(task.pricingSnapshot, task.creditCostMicro), onCharged:() => { saveGeneration(user.id, task); if (generationRequestId && index === 0) createGenerationRequest({ userId:user.id, idempotencyKey:generationRequestId, requestHash:requestFingerprint, generationIds:taskIds }); if (!task.awaitingReferences && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); } } }));
-    const charged = quantity === 1 ? await chargeGenerationMicro(user.id, tasks[0].id, tasks[0].creditCostMicro, chargeItems[0].metadata) : await chargeGenerationBatchMicro(user.id, chargeItems);
+    const chargeItems = tasks.map((task, index) => ({ generationId:task.id, costMicro:task.creditCostMicro, metadata:{ modelId, contentType:type, provider, pricingVersion:task.pricingVersion, ...discountEntryFields(task.pricingSnapshot, task.creditCostMicro), ...(task.trialUse && !isMidjourneyOutputChild(task) ? { note:'免费体验' } : {}), onCharged:() => { if (task.trialUse && !isMidjourneyOutputChild(task)) takeTrialUse(user.id, task.id); saveGeneration(user.id, task); if (generationRequestId && index === 0) createGenerationRequest({ userId:user.id, idempotencyKey:generationRequestId, requestHash:requestFingerprint, generationIds:taskIds }); if (!task.awaitingReferences && !isMidjourneyOutputChild(task)) enqueueGenerationJob({ userId:user.id, generationId:task.id }); } } }));
+    let charged;
+    try { charged = quantity === 1 ? await chargeGenerationMicro(user.id, tasks[0].id, tasks[0].creditCostMicro, chargeItems[0].metadata) : await chargeGenerationBatchMicro(user.id, chargeItems); }
+    catch (error) {
+      // Another submission spent the last free use first; nothing was saved.
+      if (error.code === 'TRIAL_CHANGED') return sendJson(res, error.statusCode, { error:error.message, code:error.code }), true;
+      throw error;
+    }
     if (charged.error) return sendJson(res, charged.status, { error:charged.error, balance:charged.balance }), true;
     const effectiveTasks = tasks.map(task => findGeneration(user.id, task.id, scope) || task);
     if (bindDramaTasks) { for (const task of effectiveTasks) if (!dramaShot.videoVersions.includes(task.id)) dramaShot.videoVersions.push(task.id); dramaShot.selectedVideoTaskId = effectiveTasks.at(-1).id; await saveDramaProject(user.id, dramaProject); }
@@ -627,7 +644,7 @@ export function createGenerationRouteHandler({
       outcome:precheckOutcomes.has(input.precheckOutcome) ? input.precheckOutcome : precheckMode === 'shadow' ? 'shadow' : 'not_prompted' });
     const boundProject = bindDramaTasks ? { project:publicDramaProject(dramaProject) } : {};
     if (quantity === 1) return sendJson(res, 202, { ...publicGeneration(effectiveTasks[0]), balance:charged.balance, ...boundProject }), true;
-    return sendJson(res, 202, { tasks:effectiveTasks.map(publicGeneration), quantity, balance:charged.balance, ...boundProject }), true;
+    return sendJson(res, 202, { tasks:effectiveTasks.map(publicGeneration), quantity, balance:charged.balance, ...(freeGroups ? { trial:trialStatus(user.id) } : {}), ...boundProject }), true;
   }
 
     await execute();
@@ -640,7 +657,7 @@ export function createGenerationRouteHandler({
     const user = await requireUser(req, res); if (!user) return true;
     const scope = requireDesktopWorkspaceScope(req, res); if (!scope) return true;
     const input = await bodyJson(req);
-    const result = await submitGeneration({ user, scope, input, headerRequestId:String(req.headers['idempotency-key'] || '').trim(), precheck:true });
+    const result = await submitGeneration({ user, scope, input, headerRequestId:String(req.headers['idempotency-key'] || '').trim(), precheck:true, trial:true });
     sendJson(res, result.status, result.data);
     return true;
   }

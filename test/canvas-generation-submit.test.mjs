@@ -29,7 +29,7 @@ function fixture(result,{entity=null,links:linked=[],describe=()=>null,quote={pr
   const draft={id:'canvas-gen-draft',type:'image',prompt:'人物半身照',aspect:'3:4',attachments:[],taskId:'',...(entity?{entity}:{})};
   const workspace={generationDrafts:[draft],links:linked,positions:{[draft.id]:{x:10,y:20,width:280,height:320}}};
   const requests=[],messages=[],saves=[],uploads=[],focused=[],selected=[];
-  const context=vm.createContext({activeGenerationId:draft.id,submittingDrafts:new Map(),epoch:1,generationDraft:id=>workspace.generationDrafts.find(item=>item.id===id),workspace:()=>workspace,
+  const context=vm.createContext({activeGenerationId:draft.id,submittingDrafts:new Map(),shownTrialUses:{id:"",uses:0},epoch:1,generationDraft:id=>workspace.generationDrafts.find(item=>item.id===id),workspace:()=>workspace,
     canvasGenerationPayload:request=>({type:request.type,prompt:request.prompt,referenceAssetIds:request.attachments.map(file=>file.id)}),generationConfig:()=>({}),renderGenerationComposer(){},syncCanvas(){},scheduleCanvasSave:now=>saves.push(now),crypto:{randomUUID},
     closeGenerationMenu(){},canvas:{selectNodes:ids=>{selected.push(...ids);const node=workspace.generationDrafts.find(item=>item.id===ids[0]);context.activeGenerationId=node?.taskId?'':node?.id||'';}},focusNewCanvasContent:ids=>focused.push(...ids),
     describeInput:describe,liveCanvasNodes:()=>[{id:'other',x:386,y:20,width:200,height:200}],nodeRect:node=>({x:node.x,y:node.y,width:node.width,height:node.height}),

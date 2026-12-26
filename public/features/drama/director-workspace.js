@@ -33,6 +33,7 @@ import { projectLoadingMarkup } from '../agent/project-loading.js?v=1';
 import { readCanvasSnapshot, writeCanvasSnapshot } from './local-snapshot.js?v=1';
 import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?v=44';
 import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=33';
+import { trialUsesFor } from '../credits/trial.js?v=1';
 import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, canvasMidjourneyGroupSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=51';
 import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
@@ -2228,6 +2229,8 @@ export function createDirectorWorkspace(host, bridge) {
     renderGenerationMenu();
     updateGenerationCost(draft);
   }
+  // Free uses shown on the composer's button, so a submission never costs more than it said.
+  let shownTrialUses={id:'',uses:0};
   function updateGenerationCost(draft){
     const panel=host.querySelector('.dw-generation-composer'),cost=panel?.querySelector('[data-gen-cost]');
     if(!draft||!cost)return;
@@ -2267,12 +2270,15 @@ export function createDirectorWorkspace(host, bridge) {
       generationCostTimer=setTimeout(async()=>{try{const quote=await bridge.agentApi('/api/model-quote',{method:'POST',body:JSON.stringify(request)});show(quote.credits);if(sequence===generationCostSequence){draft.speechQuote={credits:quote.credits,priceVersion:quote.priceVersion};if(button)button.disabled=!generationConfig().speech?.enabled||(!resolved.prompt.trim());}if(sequence===generationCostSequence&&quote.voiceCredits>0)cost.insertAdjacentHTML('beforeend',`<small>含首次音色费用 ${escape(format(quote.voiceCredits))} 积分</small>`);}catch{if(sequence===generationCostSequence)cost.textContent='暂不可估';}},160);return;
     }
     if(draft.type==='image'){
-      const {config,pricing}=bridge.generationPricing?.()||{config:generationConfig(),pricing:{}};
+      const {config,pricing,trial}=bridge.generationPricing?.()||{config:generationConfig(),pricing:{}};
       const quality=['gpt-image-2.5','nano-banana-2.1','nano-banana-3','gpt-image-2.6','seedream-5.0','seedream-5.5'].includes(draft.modelId)?draft.quality==='1k'?'1K':draft.quality.toUpperCase():isMidjourneyModel(draft.modelId)?midjourneyPriceQuality(draft.midjourney?.resolution,canvasEditing(draft)):'标准';
       const selected=config?.modelPrices?.find(item=>item.modelId===(isMidjourneyModel(draft.modelId)?midjourneyJobModel(draft.modelId,canvasEditing(draft)):draft.modelId)&&String(item.quality).toLowerCase()===quality.toLowerCase()&&item.available!==false);
       const fallback=draft.modelId==='seedream-5.5'?3:draft.modelId==='seedream-5.0'?2:draft.modelId==='nano-banana-3'?({ '1k':1.5,'2k':1.5,'4k':2,'8k':4 }[draft.quality]||1.5):['nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?1:isMidjourneyModel(draft.modelId)?midjourneyCredits(draft.modelId,draft.midjourney?.resolution,canvasEditing(draft)):draft.modelId==='gpt-image-2.5'?({ '1k':1,'2k':2,'4k':4 }[draft.quality]||1):Number(pricing?.image)||1;
-      const unit=Number(selected?.credits??fallback),total=unit*(isMidjourneyModel(draft.modelId)?Number(draft.quantity)/canvasMidjourneyGroupSize(draft):Number(draft.quantity));
-      show(total);return;
+      const unit=Number(selected?.credits??fallback),units=isMidjourneyModel(draft.modelId)?Number(draft.quantity)/canvasMidjourneyGroupSize(draft):Number(draft.quantity);
+      const free=isMidjourneyModel(draft.modelId)?trialUsesFor(trial,units,{editing:canvasEditing(draft)}):0;
+      shownTrialUses={id:draft.id,uses:free};
+      if(free&&free===units)cost.innerHTML=`<b>免费</b><small>剩 ${trial.remaining} 次</small>`;else show(unit*(units-free));
+      return;
     }
     cost.textContent='估算中…';
     const parameters=canvasGenerationOptions(draft,generationConfig()).parameters;
@@ -2339,6 +2345,7 @@ export function createDirectorWorkspace(host, bridge) {
         }
         if(quote.priceVersion)payload.expectedPriceVersion=quote.priceVersion;
       }
+      if(shownTrialUses.id===draft.id&&shownTrialUses.uses)payload.expectedTrialUses=shownTrialUses.uses;
       const payloadKey=JSON.stringify(payload);
       const requestId=payload.type==='audio'&&draft.pendingPayloadKey===payloadKey?draft.pendingRequestId||crypto.randomUUID():crypto.randomUUID();
       if(payload.type==='audio'){draft.pendingRequestId=requestId;draft.pendingPayloadKey=payloadKey;}
@@ -2380,7 +2387,10 @@ export function createDirectorWorkspace(host, bridge) {
       renderGenerationComposer();
       scheduleCanvasSave(true);
       bridge.toast(draft.musicMode?'已开始生成音乐':tasks.length>1?`已开始生成 ${tasks.length} 个`:'已开始生成');
-    }catch(error){if(token===epoch)bridge.toast(error.message);}
+    }catch(error){
+      if(token===epoch)bridge.toast(error.message);
+      if(error.code==='TRIAL_CHANGED')void bridge.agentApi('/api/credits?view=summary').then(()=>{if(token===epoch&&activeGenerationId===draft.id)updateGenerationCost(draft);}).catch(()=>{});
+    }
     finally{
       if(token===epoch){
         const left=(submittingDrafts.get(draft.id)||0)-1;

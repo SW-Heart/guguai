@@ -36,7 +36,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   };
   const { request: requestApi } = createApiClient({ scopeHeaders: () => state.csrf ? { 'X-CSRF-Token': state.csrf } : {}, responseShapeFor: () => 'object' });
 
-  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', announcements: '消息通知', feedback: '建议与需求', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
+  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', trialCodes: '新用户体验', announcements: '消息通知', feedback: '建议与需求', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
   const routeModelLabels = {
     'wan-3.0': 'Wan 3.0',
     'wan-3.0-value': 'Wan 3.0 特价',
@@ -691,7 +691,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     }
   }
 
-  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, announcements: loadAnnouncements, feedback: loadFeedback, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
+  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, trialCodes:async()=>{const {loadTrialCodes}=await import('./features/admin/trial-codes.js?v=1');return loadTrialCodes({root:$('#view-trialCodes'),api,esc,toast,pageHead,showAdminDialog,icon,date,idText,copyText});}, announcements: loadAnnouncements, feedback: loadFeedback, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
   const viewFromHash = () => { const name = location.hash.replace(/^#\/?/, ''); return loaders[name] ? name : 'overview'; };
   function scrollAdminToTop() {
     const scroller = document.scrollingElement || document.documentElement;

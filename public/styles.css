@@ -473,6 +473,7 @@
 .generate { width: 100%; margin-top: 10px; justify-content: space-between; }
 .button-cost { display: flex; align-items: baseline; gap: 4px; padding-left: 12px; border-left: 1px solid rgb(var(--theme-line-rgb, 255 255 255) / 0.25); font-size: 9px; }
 .button-cost b { font: 600 13px var(--mono); }
+.button-cost-trial { font-size: 12px; }
 .button-spinner { width: 16px; height: 16px; border: 2px solid rgb(var(--theme-line-rgb, 255 255 255) / 0.35); border-top-color: var(--theme-line, white); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

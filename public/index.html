@@ -8,11 +8,11 @@
   <title>GuGu AI</title>
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=7">
-  <link rel="stylesheet" href="/styles.css?v=468">
+  <link rel="stylesheet" href="/styles.css?v=469">
   <link rel="stylesheet" href="/payment.css?v=7">
   <link rel="stylesheet" href="/styles/theme.css?v=4">
   <link rel="stylesheet" href="/styles/promotion.css?v=1">
-  <link rel="stylesheet" href="/styles/onboarding.css?v=1">
+  <link rel="stylesheet" href="/styles/onboarding.css?v=2">
 </head>
 <body>
   <a class="skip-link" href="#workspaceMain">跳到创作区</a>
@@ -222,7 +222,7 @@
           <details class="mj-collapsible mj-style-details"><summary><span>风格设置</span><small>默认关闭</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div class="mj-range-grid" role="group" aria-label="风格设置"><label class="mj-range-field" for="imageMjStylize"><span>风格化 <b id="imageMjStylizeValue">100</b></span><input id="imageMjStylize" type="range" min="0" max="1000" step="10" value="100"></label><label class="mj-range-field" for="imageMjChaos"><span>混乱度 <b id="imageMjChaosValue">0</b></span><input id="imageMjChaos" type="range" min="0" max="100" step="1" value="0"></label><label class="mj-range-field" for="imageMjWeird"><span>怪异度 <b id="imageMjWeirdValue">0</b></span><input id="imageMjWeird" type="range" min="0" max="3000" step="10" value="0"></label></div></details>
         </div>
         <div class="image-quantity-control"><label class="field-label" for="imageQuantity">生成数量</label><div class="image-quantity-stepper" role="group" aria-label="生成数量"><button id="imageQuantityDecrease" class="image-quantity-stepper-button" type="button" aria-label="减少生成数量"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button><input id="imageQuantity" type="number" min="1" max="10" step="1" value="1" inputmode="numeric"><button id="imageQuantityIncrease" class="image-quantity-stepper-button" type="button" aria-label="增加生成数量"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
-        <button class="gradient-button generate" type="submit"><span>生成图像</span><span class="button-cost"><b id="imageCost">1</b> 积分</span></button>
+        <button class="gradient-button generate" type="submit"><span>生成图像</span><span class="button-cost"><span id="imageCostCredits"><b id="imageCost">1</b> 积分</span><span id="imageCostTrial" class="button-cost-trial" hidden></span></span></button>
       </form>
       <form id="videoForm" class="generator-form hidden" data-panel="video">
         <span id="videoPromptLabel" class="field-label">创作描述</span><div class="prompt-box"><div id="videoPrompt" class="rich-prompt-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="videoPromptLabel" data-placeholder="输入文字，或@参考内容"></div><div class="prompt-box-meta"><span class="prompt-count"><b id="videoPromptCount">0</b> / <span id="videoPromptLimit">10000</span></span></div></div>
@@ -380,7 +380,7 @@
       <header class="credit-purchase-head"><div class="credit-purchase-heading"><h2 id="creditPurchaseTitle">积分充值</h2><p class="credit-purchase-balance"><span>当前余额</span><b id="creditPurchaseBalance">0</b><span>积分</span></p></div><button id="closeCreditPurchase" class="detail-close" type="button" aria-label="关闭积分充值"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></header>
       <div class="credit-purchase-modes" role="tablist" aria-label="充值方式">
         <button id="creditBuyTab" type="button" role="tab" aria-selected="true" aria-controls="creditBuyPanel">购买积分</button>
-        <button id="creditRedeemTab" type="button" role="tab" aria-selected="false" aria-controls="creditRedeemPanel" tabindex="-1">兑换码兑换</button>
+        <button id="creditRedeemTab" type="button" role="tab" aria-selected="false" aria-controls="creditRedeemPanel" tabindex="-1">兑换码 / 活动码</button>
       </div>
       <section id="creditBuyPanel" class="credit-buy-panel" role="tabpanel" aria-labelledby="creditBuyTab">
       <div class="credit-purchase-body">
@@ -398,11 +398,11 @@
       </section>
       <section id="creditRedeemPanel" class="credit-redeem-panel" role="tabpanel" aria-labelledby="creditRedeemTab" hidden>
         <form id="creditRedeemForm" class="credit-redeem-form" novalidate>
-          <label for="creditRedeemCode">兑换码</label>
-          <p id="creditRedeemHint">输入兑换码，积分将添加至当前账号。同一兑换码，每个账号仅可兑换一次。</p>
-          <input id="creditRedeemCode" type="text" maxlength="40" placeholder="请输入兑换码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="creditRedeemHint creditRedeemFeedback" aria-invalid="false">
+          <label for="creditRedeemCode">兑换码或活动码</label>
+          <p id="creditRedeemHint">兑换码可增加积分，每个码每个账号限用一次。活动码可领取 Midjourney 免费体验，仅限新用户领取一次。</p>
+          <input id="creditRedeemCode" type="text" maxlength="40" placeholder="请输入兑换码或活动码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="creditRedeemHint creditRedeemFeedback" aria-invalid="false">
           <p id="creditRedeemFeedback" class="credit-redeem-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
-          <button id="creditRedeemSubmit" class="alipay-pay-button" type="submit" disabled>兑换积分</button>
+          <button id="creditRedeemSubmit" class="alipay-pay-button" type="submit" disabled>兑换</button>
         </form>
       </section>
     </div>
@@ -481,6 +481,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <script type="module" src="/app.js?v=714"></script>
+  <script type="module" src="/app.js?v=715"></script>
 </body>
 </html>

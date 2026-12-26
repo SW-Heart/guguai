@@ -134,7 +134,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=118/);
+  assert.match(adminHtml, /guguadmin\.js\?v=119/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -358,6 +358,29 @@ test('admin HTTP permissions and core workflows', async t => {
   const userCookie = userResponse.headers.get('set-cookie').split(';')[0];
 
   const userClient = client(base); userClient.cookie = userCookie;
+  await t.test('a campaign code is created by an administrator and claimed in the client only', async () => {
+    const headers = { Origin:base, 'X-CSRF-Token':csrf };
+    assert.equal((await userClient.call('/api/admin/trial-codes')).response.status, 401);
+    assert.equal((await admin.call('/api/admin/trial-codes', { method:'POST', body:{ code:'HTTP2026', maxClaims:5 } })).response.status, 403);
+    const created = await admin.call('/api/admin/trial-codes', { method:'POST', headers, body:{ code:'http2026', maxClaims:5, note:'小红书', expiresAt:'' } });
+    assert.deepEqual([created.response.status, created.data.trialCode.code, created.data.trialCode.status], [201, 'HTTP2026', 'active']);
+    const register = await fetch(`${base}/api/auth/register`, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ username:'trial_client', password:'trial-password-123' }) });
+    const newcomer = client(base); newcomer.cookie = register.headers.get('set-cookie').split(';')[0];
+    assert.equal((await newcomer.call('/api/credits?view=summary')).data.trial.canClaim, true);
+    const claim = extra => newcomer.call('/api/credits/redeem', { method:'POST', headers:extra, body:{ code:'http2026' } });
+    const web = await claim({});
+    assert.equal(web.response.status, 409); assert.match(web.data.error, /客户端/);
+    const desktop = { 'X-GuGu-Desktop':'1', 'X-GuGu-Device-Id':'trial-device-1', 'X-GuGu-Workspace-Id':'trial-workspace-1' };
+    const claimed = await claim(desktop);
+    assert.deepEqual([claimed.response.status, claimed.data.trial.remaining, claimed.data.balance], [200, 2, 0]);
+    assert.equal((await claim(desktop)).response.status, 409);
+    assert.equal((await newcomer.call('/api/credits?view=summary')).data.trial.remaining, 2);
+    const claims = await admin.call('/api/admin/trial-codes/HTTP2026/claims');
+    assert.deepEqual(claims.data.items.map(item => [item.username, item.used, item.total]), [['trial_client', 0, 2]]);
+    assert.equal((await admin.call('/api/admin/trial-codes/HTTP2026', { method:'PATCH', headers, body:{ enabled:false } })).data.trialCode.status, 'disabled');
+    assert.equal((await admin.call('/api/admin/trial-codes')).data.items[0].claimCount, 1);
+  });
+
   await t.test('admin redemption codes can be managed and redeemed by a client account', async () => {
     const headers = { Origin:base, 'X-CSRF-Token':csrf };
     assert.equal((await admin.call('/api/admin/redemption-codes', { method:'POST', body:{ credits:10, quantity:1 } })).response.status, 403);
