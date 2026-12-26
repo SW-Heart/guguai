@@ -108,7 +108,7 @@ import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
-import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
+import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
 import { generationFailureCode, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
@@ -3505,6 +3505,7 @@ const generationRoute = createGenerationRouteHandler({
   selectModelRoute,
   selectAndClaimModelRoute,
   modelRoutePromptLimit,
+  modelRouteReferenceProblem,
   publicRoutePriceVersion,
   currentPricing,
   pricingSnapshot,

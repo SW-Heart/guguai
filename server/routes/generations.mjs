@@ -43,6 +43,7 @@ export function createGenerationRouteHandler({
   selectModelRoute,
   selectAndClaimModelRoute = selectModelRoute,
   modelRoutePromptLimit = () => Infinity,
+  modelRouteReferenceProblem = () => '',
   // Picks the channel for a new image; without it each image model keeps its
   // fixed provider, as before image routes existed.
   selectImageRoute = null,
@@ -209,10 +210,13 @@ export function createGenerationRouteHandler({
     const referenceAssetIds = await validateReferenceAssets(user.id, input.referenceAssetIds, request.referenceLimits, { requireReadable:false, scope });
     const quotedReferenceCounts = referenceAssetIds.length ? referenceAssetCounts(user.id, referenceAssetIds, scope) : suppliedReferenceCounts;
     assertReferenceCountsWithinLimits(quotedReferenceCounts, request.referenceLimits);
-    const route = request.provider === 'route'
-      ? selectModelRoute({ logicalModelId:request.modelId, availableOnly:true, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, generationType:request.generationType, referenceCounts:quotedReferenceCounts })
-      : null;
-    if (request.provider === 'route' && !route) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
+    const routeRequest = { logicalModelId:request.modelId, quality:request.quality, duration:request.duration, aspectRatio:request.aspectRatio, generationType:request.generationType, referenceCounts:quotedReferenceCounts };
+    const route = request.provider === 'route' ? selectModelRoute({ ...routeRequest, availableOnly:true }) : null;
+    if (request.provider === 'route' && !route) {
+      const referenceProblem = modelRouteReferenceProblem(routeRequest);
+      if (referenceProblem) return sendJson(res, 400, { error:referenceProblem }), true;
+      return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
+    }
     if (route) {
       const referenceVideoSeconds = !billsReferenceVideoSeconds(request.modelId) || !quotedReferenceCounts.video ? 0
         : referenceAssetIds.length ? await billedReferenceVideoSeconds(user.id, request.modelId, referenceAssetIds, scope)
@@ -522,6 +526,8 @@ export function createGenerationRouteHandler({
     if (type === 'video' && videoRequest.provider === 'route' && !routeSelection) {
       const promptLimit = modelRoutePromptLimit(routeRequest);
       if (charLength(prompt) > promptLimit) return sendJson(res, 400, { error:`当前模型的描述最多 ${promptLimit} 个字符，请精简后重试，或换用其他模型` }), true;
+      const referenceProblem = modelRouteReferenceProblem(routeRequest);
+      if (referenceProblem) return sendJson(res, 400, { error:referenceProblem }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
     const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
