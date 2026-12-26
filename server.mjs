@@ -112,7 +112,7 @@ import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listMo
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
-import { generationFailureCode, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
+import { generationFailureCode, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
@@ -586,6 +586,12 @@ function generationFailure(task) {
   }
   if (code === 'REQUEST_REJECTED' && Array.isArray(task.referenceAssetIds) && task.referenceAssetIds.length === 0) {
     return { ...base, message: '画面描述未通过生成检查', suggestion: '请修改画面描述中可能敏感或违规的内容后重试。' };
+  }
+  const wording = code === 'UNSUPPORTED_PARAMETER' ? refusedPromptWording(task) : null;
+  if (wording) {
+    const words = wording.words.map(word => `“${word}”`).join('、');
+    return { code: 'CONTENT_REJECTED', action: 'edit_input', message: words ? `画面描述中的${words}未通过检查` : '画面描述中有词语未通过检查',
+      suggestion: words ? '请换个说法后重试。' : '请修改可能涉及血腥、裸露等敏感内容的词语后重试，尤其是 blood-spattered 这类带连字符的词。' };
   }
   if (code === 'CONTENT_REJECTED') {
     const named = text => refusedPromptWords(raw, text);
