@@ -2884,10 +2884,19 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   function stringifyLogDetails(value, pretty = false) {
     try { return JSON.stringify(value, null, pretty ? 2 : 0) || '暂无详情'; } catch { return String(value); }
   }
+  // Midjourney 一次任务会得到一组图片，日志只列一条，每张图的编号放在展开区。
+  function generationPictures(item) {
+    const ids = item.details?.midjourneyOutputIds;
+    return Array.isArray(ids) && ids.length > 1 ? ids : [];
+  }
+  function generationPicturesMarkup(item) {
+    const ids = generationPictures(item);
+    return ids.length ? `<ol class="log-pictures" aria-label="图片编号">${ids.map((id, index) => `<li><span>第 ${index + 1} 张</span>${idText(id, '图片编号')}</li>`).join('')}</ol>` : '';
+  }
   function logDetailCells(item, category, detailId, colspan, trailing = '') {
     const summary = logSummary(item, category).replace(/\s+/g, ' ').trim();
     const short = summary.length > 240 ? `${summary.slice(0, 240)}…` : summary;
-    return `${trailing}</tr><tr id="${detailId}" class="log-detail-row" hidden><td colspan="${colspan}"><div class="log-detail-panel"><div class="log-detail-head"><strong>记录摘要</strong><button class="btn btn-sm" type="button" data-log-full="${esc(item.id)}" aria-haspopup="dialog">查看详情</button></div><p class="log-summary-text">${esc(short)}</p></div></td></tr>`;
+    return `${trailing}</tr><tr id="${detailId}" class="log-detail-row" hidden><td colspan="${colspan}"><div class="log-detail-panel"><div class="log-detail-head"><strong>记录摘要</strong><button class="btn btn-sm" type="button" data-log-full="${esc(item.id)}" aria-haspopup="dialog">查看详情</button></div><p class="log-summary-text">${esc(short)}</p>${category === 'generations' ? generationPicturesMarkup(item) : ''}</div></td></tr>`;
   }
   // 整行可点击展开；行内的复制、下载等控件自己处理点击，不触发展开。
   const logRow = (item, category, index, cells, colspan, trailing = '') => {
@@ -2913,9 +2922,10 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const names = { ...routeModelLabels, 'gpt-image-2': 'GPT Image 2', 'gpt-image-2.5': 'GPT Image 2.5', 'gpt-image-2.6': 'GPT Image 2.6', midjourney: 'Midjourney V9', 'midjourney-v8.2': 'Midjourney V8.2', 'midjourney-niji-8': 'Niji 8 动漫', 'midjourney-4k': 'Midjourney 4K 超分', grok: 'Grok 1.5', oai: 'Omni Flash', 'veo-31': 'Veo 3.1', veo: 'Veo 3.1 Fast', 'minimax-h3': 'Minimax H3', 'video-upscale': '视频高清放大', 'seedance-2.0-text': 'Seedance 2.0', 'seedance-2.0-img': 'Seedance 2.0' };
     const name = item.modelName || names[item.modelId] || item.modelId || '—';
     const doc = item.details || {};
-    const quality = item.quality || item.resolution || doc.quality || doc.resolution || '';
+    const pictures = generationPictures(item).length;
+    const quality = pictures ? String(doc.midjourneyOptions?.resolution || '').toUpperCase() : item.quality || item.resolution || doc.quality || doc.resolution || '';
     const seconds = Number(item.duration ?? item.seconds ?? doc.duration ?? doc.seconds);
-    const specs = [quality, Number.isFinite(seconds) && seconds > 0 ? `${seconds}秒` : ''].filter(Boolean);
+    const specs = [quality, Number.isFinite(seconds) && seconds > 0 ? `${seconds}秒` : '', pictures ? `${pictures} 张` : ''].filter(Boolean);
     const suffix = specs.length ? `（${specs.join('，')}）` : '';
     return `<span class="log-model" title="${esc(name + suffix)}"><span class="log-model-name">${esc(name)}</span>${suffix ? `<span class="log-model-specs">${esc(suffix)}</span>` : ''}</span>`;
   }

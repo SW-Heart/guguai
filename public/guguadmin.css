@@ -472,6 +472,9 @@ tr:hover .id-text .icon-button, .id-text .icon-button:focus-visible { opacity: 1
 .log-detail-head strong { color: var(--text-soft); font-weight: 600; }
 .log-detail-head > div { display: flex; align-items: center; gap: 8px; }
 .log-detail-panel pre { max-height: 380px; margin: 0; padding: 12px; overflow: auto; color: var(--text-soft); font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 16px; margin: 0; padding: 12px 14px; border-top: 1px solid var(--line-soft); list-style: none; font-size: 12px; }
+.log-pictures li { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.log-pictures li > span:first-child { flex: none; color: var(--muted); }
 .log-summary-text { margin: 0; padding: 14px; color: var(--text-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
 .log-table-region { position: relative; min-width: 0; }
 .log-sticky-header { position: sticky; z-index: 5; overflow: hidden; pointer-events: none; background: #f8f9fc; box-shadow: 0 1px 0 var(--line); }

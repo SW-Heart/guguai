@@ -93,6 +93,10 @@ test('admin HTTP permissions and core workflows', async t => {
   sql(`INSERT INTO generations(id, user_id, type, status, created_at, updated_at, doc_json)
        VALUES(:id, :userId, 'video', 'failed', :createdAt, :createdAt, :docJson)`)
     .run({ id: taskId, userId: refundedUserId, createdAt, docJson: JSON.stringify({ id: taskId, status: 'failed' }) });
+  const pictureIds = [0, 1, 2, 3].map(index => `admin-mj-${index}`);
+  pictureIds.forEach((id, index) => sql(`INSERT INTO generations(id, user_id, type, status, credit_status, model_id, created_at, updated_at, doc_json)
+       VALUES(:id, :userId, 'image', 'completed', :credit, 'midjourney', :createdAt, :createdAt, :docJson)`)
+    .run({ id, userId: phoneUserId, credit: index ? 'included' : 'charged', createdAt, docJson: JSON.stringify({ id, midjourneyOutputIndex: index, midjourneyOutputIds: pictureIds, midjourneyPrimaryId: pictureIds[0] }) }));
   await chargeGenerationMicro(refundedUserId, taskId, 1_000_000);
   await refundGenerationMicro(refundedUserId, taskId, 1_000_000);
   configureLedger({ llmRates:llmRatesFromEnv({ LLM_CACHE_READ_PRICE_YUAN_PER_MILLION:'0.3', LLM_CACHE_CREATION_PRICE_YUAN_PER_MILLION:'3.75' }), llmProtocol:'openai-compatible', llmModel:'cache-test' });
@@ -130,7 +134,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=117/);
+  assert.match(adminHtml, /guguadmin\.js\?v=118/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -651,6 +655,13 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(audit.data.items.find(item => item.action === 'user.credit_adjustment').actorNickname, 'http_admin');
   const taskGenerations = await admin.call(`/api/admin/logs/generations?taskId=${taskId}`);
   assert.deepEqual(taskGenerations.data.items.map(item => item.id), [taskId]);
+  // 一次 Midjourney 任务只列一条，用任意一张图的编号都能找到它。
+  const pictureTasks = await admin.call('/api/admin/logs/generations?modelId=midjourney');
+  assert.deepEqual(pictureTasks.data.items.map(item => item.id), ['admin-mj-0']);
+  assert.equal(pictureTasks.data.total, 1);
+  assert.deepEqual((await admin.call('/api/admin/logs/generations?taskId=admin-mj-2')).data.items.map(item => item.id), ['admin-mj-0']);
+  assert.equal((await admin.call(`/api/admin/users/${phoneUserId}`)).data.user.generations, 1);
+  assert.equal((await admin.call('/api/admin/overview')).data.generations.total, (await admin.call('/api/admin/logs/generations?limit=1')).data.total);
   // 未读角标：只数给定时间之后新增的生成任务和客户端日志，缺少或非法时间不计数。
   const totalGenerations = (await admin.call('/api/admin/logs/generations?limit=1')).data.total;
   const totalClientLogs = (await admin.call('/api/admin/logs/client?limit=1')).data.total;

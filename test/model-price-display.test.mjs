@@ -155,7 +155,7 @@ test('per-request video prices reach cards and preserve credit units', () => {
 test('video billing changes refresh the admin and workspace cache entries', async () => {
   const { readFile } = await import('node:fs/promises');
   const admin = await readFile(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.match(admin, /guguadmin\.js\?v=117/);
+  assert.match(admin, /guguadmin\.js\?v=118/);
 });
 
 test('Nano Banana costs 1 credit at 1K and 2 credits at 2K/4K regardless of the generic image price', () => {

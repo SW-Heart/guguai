@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { openDatabase, closeDatabase, sql, resetForTests } from '../lib/db.mjs';
 import { adminInsights, modelPerformance, signupFunnel } from '../lib/admin-insights.mjs';
+import { countedTaskId } from '../lib/generation-tasks.mjs';
 
 const NOW = '2026-10-20T00:00:00.000Z';
 
@@ -80,6 +81,24 @@ test('admin insights funnel and model performance', async t => {
     assert.equal(image.revenueYuan, 2);
     assert.equal(image.costYuan, null);
     assert.equal(image.grossProfitYuan, null);
+  });
+
+  await t.test('a Midjourney job of four pictures counts as one task', () => {
+    const ids = ['m0', 'm1', 'm2', 'm3'];
+    ids.forEach((id, index) => sql(`INSERT INTO generations(id, user_id, type, status, credit_cost_micro, credit_status, model_id, created_at, updated_at, doc_json)
+      VALUES(:id, 'a', 'image', 'completed', :cost, :credit, 'midjourney', '2026-10-12T00:00:00.000Z', '2026-10-12T00:01:00.000Z', :doc)`).run({
+      id, cost: index ? 0 : 10_000_000, credit: index ? 'included' : 'charged',
+      doc: JSON.stringify({ midjourneyOutputIndex: index, midjourneyOutputIds: ids, midjourneyPrimaryId: 'm0' }),
+    }));
+    const job = modelPerformance().find(item => item.modelId === 'midjourney');
+    assert.equal(job.total, 1);
+    assert.equal(job.completed, 1);
+    assert.equal(job.revenueYuan, 1);
+    const found = id => sql(`SELECT id FROM generations WHERE id = ${countedTaskId(':id')}`).all({ id }).map(row => row.id);
+    assert.deepEqual(found('m2'), ['m0']);
+    assert.deepEqual(found('m0'), ['m0']);
+    assert.deepEqual(found('a1'), ['a1']);
+    assert.deepEqual(found('missing'), []);
   });
 
   await t.test('model range filters by generation time', () => {
