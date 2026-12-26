@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { refusedPromptWording } from '../lib/generation-failure-code.mjs';
+import { createTuziMidjourneyProvider, withoutStrandedHyphens } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed } from '../services/generation-retry.mjs';
 
 const UNNAMED = '400 Invalid request, check the prompt parameters (request id: a)';
@@ -33,12 +34,27 @@ test('the user is told to change the words, and the job is still not sent again'
   try {
     const { __test } = await import('../server.mjs');
     const unnamed = __test.generationFailure(task(UNNAMED, PROMPT));
-    assert.equal(unnamed.code, 'CONTENT_REJECTED');
-    assert.equal(unnamed.message, '画面描述中有词语未通过检查');
+    assert.equal(unnamed.code, 'UNSUPPORTED_PARAMETER');
+    assert.equal(unnamed.message, '画面描述中有无法识别的内容');
     assert.match(unnamed.suggestion, /连字符/);
-    assert.equal(__test.generationFailure(task(NAMED, PROMPT)).message, '画面描述中的“blood-spattered”未通过检查');
-    assert.equal(__test.generationFailure(task(UNNAMED, 'teapot --zzzfoo')).code, 'UNSUPPORTED_PARAMETER');
+    assert.equal(__test.generationFailure(task(NAMED, PROMPT)).message, '画面描述中的“blood-spattered”无法识别');
+    assert.equal(__test.generationFailure(task(UNNAMED, 'teapot --zzzfoo')).message, '当前模型不支持所填的参数');
     const error = Object.assign(new Error(UNNAMED), { upstreamStatus:400 });
     assert.equal(generationRetryAllowed(task('', PROMPT), error, new Date().toISOString(), { hasNextRoute:true }), false);
   } finally { await rm(dir, { recursive:true, force:true }); }
+});
+
+test('a word Tuzi drops never leaves a hyphen behind that reads as a parameter', async () => {
+  assert.equal(withoutStrandedHyphens('Blood-spattered tunic, (bare-chested) man, thick–rimmed glasses'), 'Blood spattered tunic, (bare chested) man, thick rimmed glasses');
+  for (const same of ['close-up, off-white, semi-thick, bloodstains, cold-blooded', 'https://a.example/blood-red.png teapot --ar 1:1 --v 9', 'thick - soft light', 'blood --no text']) {
+    assert.equal(withoutStrandedHyphens(same), same);
+  }
+  const sent = [];
+  const provider = createTuziMidjourneyProvider({ baseUrl:'https://tuzi.example', apiKey:'k', fetchJson:async (url, options) => { sent.push(JSON.parse(options.body).prompt); return { code:1, result:'j' }; },
+    sleep:async () => {}, trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 1000, videoPollRequestSignal:() => undefined, videoPollTimeoutError:() => new Error('timeout'),
+    videoPollStartedAt:() => 0, imageMaxPollDurationMs:1000, upstreamRequestErrorDetail:error => error.message, errorMessage:value => value });
+  const job = { modelId:'midjourney', prompt:PROMPT, midjourneyOptions:{ version:'9' } };
+  await provider.createImage(job, [], { deferPolling:true });
+  assert.match(sent[0], /^Wearing a blood spattered off-white linen tunic/);
+  assert.equal(job.prompt, PROMPT, 'the description the user sees is unchanged');
 });

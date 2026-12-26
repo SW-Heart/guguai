@@ -590,8 +590,8 @@ function generationFailure(task) {
   const wording = code === 'UNSUPPORTED_PARAMETER' ? refusedPromptWording(task) : null;
   if (wording) {
     const words = wording.words.map(word => `“${word}”`).join('、');
-    return { code: 'CONTENT_REJECTED', action: 'edit_input', message: words ? `画面描述中的${words}未通过检查` : '画面描述中有词语未通过检查',
-      suggestion: words ? '请换个说法后重试。' : '请修改可能涉及血腥、裸露等敏感内容的词语后重试，尤其是 blood-spattered 这类带连字符的词。' };
+    return { ...base, message: words ? `画面描述中的${words}无法识别` : '画面描述中有无法识别的内容',
+      suggestion: words ? '请把其中的连字符换成空格，或换个说法后重试。' : '请把 blood-spattered 这类词中的连字符换成空格，并删除多余的符号后重试。' };
   }
   if (code === 'CONTENT_REJECTED') {
     const named = text => refusedPromptWords(raw, text);

@@ -46,6 +46,16 @@ function removedWords(before, after) {
   });
 }
 
+// The words it has been seen to drop. It cuts them out of hyphenated words too:
+// "blood-spattered" becomes "-spattered", which Midjourney takes for an unknown
+// parameter and refuses. With a space instead the rest stays an ordinary word.
+const DROPPED_WORDS = 'blood|thick|bare|clothes|wound|crotch|intimate|seductive|petite|sultry|crack|sensual|sensuality|corpse|voluptuous';
+const DROPPED_BEFORE_HYPHEN = new RegExp(`(?<![\\w-])(${DROPPED_WORDS})[-‐‑–—]+(?=[a-z])`, 'gi');
+
+/** The prompt with those hyphens written as spaces; links and parameter names stay as they are. */
+export const withoutStrandedHyphens = prompt => String(prompt || '').replace(/\S+/g,
+  word => /^--|:\/\//.test(word) ? word : word.replace(DROPPED_BEFORE_HYPHEN, '$1 '));
+
 /**
  * Midjourney through Tuzi: imagine creates one job of four images, fetch reads
  * it back. imageUrl is the grid; imageUrls[] holds the four single pictures in
@@ -210,7 +220,7 @@ export function createTuziMidjourneyProvider({
     if (followUpOf(task)) return createFollowUp(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
     const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
-    const prompt = midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true });
+    const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true }));
     let taskId;
     try { taskId = await submitJob(task, 'imagine', { prompt }, hooks); }
     catch (error) {
