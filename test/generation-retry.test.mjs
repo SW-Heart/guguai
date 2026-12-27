@@ -228,3 +228,10 @@ test('failed routed attempts preserve the model and price before a retry changes
   assert.equal(attempt.pricingSnapshot.unitPrice, 3.6);
   assert.equal(attempt.pricingSnapshot.totalMicro, 108000000);
 });
+
+test('a description too long for the last channel is not sent there again', () => {
+  const error = Object.assign(new Error('400 Prompts must be 1024 or fewer in length.'), { upstreamStatus:400 });
+  const task = { type:'image', prompt:'a'.repeat(1104), createdAt:'2026-01-01T00:00:00Z' };
+  assert.equal(prepareGenerationRetry({ ...task }, error), false);
+  assert.equal(prepareGenerationRetry({ ...task }, error, undefined, { hasNextRoute:true }), true, 'another channel may still take it');
+});

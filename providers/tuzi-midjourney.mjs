@@ -1,5 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
-import { causedByUserInput, generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, generationFailureCode, refusedPromptWording } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
@@ -55,6 +55,10 @@ const DROPPED_BEFORE_HYPHEN = new RegExp(`(?<![\\w-])(${DROPPED_WORDS})[-‐‑�
 /** The prompt with those hyphens written as spaces; links and parameter names stay as they are. */
 export const withoutStrandedHyphens = prompt => String(prompt || '').replace(/\S+/g,
   word => /^--|:\/\//.test(word) ? word : word.replace(DROPPED_BEFORE_HYPHEN, '$1 '));
+
+/** The prompt without any hyphen inside a word, for when a word not listed above was cut out of one. */
+export const withoutWordHyphens = prompt => String(prompt || '').replace(/\S+/g,
+  word => /^--|:\/\//.test(word) ? word : word.replace(/(?<=[\p{L}\p{N}])[-‐‑–—]+(?=\p{L})/gu, ' '));
 
 /**
  * Midjourney through Tuzi: imagine creates one job of four images, fetch reads
@@ -167,7 +171,8 @@ export function createTuziMidjourneyProvider({
     .find(item => item?.customId && (button instanceof RegExp ? button.test(item.customId) : item.label === button))?.customId || '';
 
   // Sends one job and hands back its ID.
-  async function submitJob(task, action, payload, hooks) {
+  // willReword(error) says that a refusal is answered with a reworded prompt, so it is no failure yet.
+  async function submitJob(task, action, payload, hooks, { willReword = () => false } = {}) {
     const body = JSON.stringify(payload);
     return trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
@@ -193,7 +198,7 @@ export function createTuziMidjourneyProvider({
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
           // Only errors reach the issue center; a refusal of the user's own input is not one.
-          console[causedByUserInput(error, task) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          console[causedByUserInput(error, task) || willReword(error) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;
@@ -222,8 +227,16 @@ export function createTuziMidjourneyProvider({
     const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
     const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true }));
     let taskId;
-    try { taskId = await submitJob(task, 'imagine', { prompt }, hooks); }
-    catch (error) {
+    try {
+      // A refused prompt was not accepted, so sending it once more never draws, or costs, twice.
+      const reworded = withoutWordHyphens(prompt);
+      const willReword = error => reworded !== prompt && !error.submissionUncertain && Boolean(refusedPromptWording({ ...task, error:error.message }));
+      taskId = await submitJob(task, 'imagine', { prompt }, hooks, { willReword }).catch(error => {
+        if (!willReword(error)) throw error;
+        console.warn('[image] Tuzi Midjourney prompt sent again without hyphens', { generationId:task.id });
+        return submitJob(task, 'imagine', { prompt:reworded }, hooks);
+      });
+    } catch (error) {
       // A setting V9 takes and V8.2 does not is no fault of the user: the next channel draws V9 again.
       if (asV82 && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
       throw error;

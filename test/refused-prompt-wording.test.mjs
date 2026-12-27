@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { refusedPromptWording } from '../lib/generation-failure-code.mjs';
-import { createTuziMidjourneyProvider, withoutStrandedHyphens } from '../providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, withoutStrandedHyphens, withoutWordHyphens } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed } from '../services/generation-retry.mjs';
 
 const UNNAMED = '400 Invalid request, check the prompt parameters (request id: a)';
@@ -57,4 +57,36 @@ test('a word Tuzi drops never leaves a hyphen behind that reads as a parameter',
   await provider.createImage(job, [], { deferPolling:true });
   assert.match(sent[0], /^Wearing a blood spattered off-white linen tunic/);
   assert.equal(job.prompt, PROMPT, 'the description the user sees is unchanged');
+});
+
+test('a refusal over an unlisted hyphenated word is answered once with the hyphens written as spaces', async t => {
+  assert.equal(withoutWordHyphens('https://a.example/a-b.png knob-operated, 8-year-old, sci–fi - soft --ar 2:1 --no close-up'), 'https://a.example/a-b.png knob operated, 8 year old, sci fi - soft --ar 2:1 --no close up');
+  const errors = t.mock.method(console, 'error', () => {}), warnings = t.mock.method(console, 'warn', () => {});
+  const run = async (prompt, answers) => {
+    const sent = [];
+    const provider = createTuziMidjourneyProvider({ baseUrl:'https://tuzi.example', apiKey:'k', fetchJson:async (url, options) => {
+      sent.push(JSON.parse(options.body).prompt);
+      const answer = answers[sent.length - 1];
+      if (answer) throw Object.assign(new Error(answer), { upstreamStatus:400 });
+      return { code:1, result:'j' };
+    }, sleep:async () => {}, trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 1000, videoPollRequestSignal:() => undefined, videoPollTimeoutError:() => new Error('timeout'),
+      videoPollStartedAt:() => 0, imageMaxPollDurationMs:1000, upstreamRequestErrorDetail:error => error.message, errorMessage:value => value });
+    const job = { id:'g', modelId:'midjourney', prompt, midjourneyOptions:{ version:'9' } };
+    const result = await provider.createImage(job, [], { deferPolling:true }).catch(error => error);
+    assert.equal(job.prompt, prompt, 'the description the user sees is unchanged');
+    return { sent, result };
+  };
+  const accepted = await run('old knob-operated instruments', [UNNAMED]);
+  assert.equal(accepted.result.taskId, 'j');
+  assert.equal(accepted.sent.length, 2);
+  assert.match(accepted.sent[1], /^old knob operated instruments /);
+  assert.equal(errors.mock.callCount(), 0, 'a refusal that is put right is no issue');
+  assert.ok(warnings.mock.callCount() > 0);
+  const refused = await run('old knob-operated instruments', [UNNAMED, UNNAMED]);
+  assert.equal(refused.sent.length, 2);
+  assert.match(refused.result.message, /check the prompt parameters/);
+  assert.equal(errors.mock.callCount(), 1, 'a second refusal is reported');
+  assert.equal((await run('old instruments', [UNNAMED])).sent.length, 1, 'nothing to reword');
+  assert.equal((await run('old knob-operated instruments --zzzfoo', [UNNAMED])).sent.length, 1, 'a parameter the user typed stays at fault');
+  assert.equal((await run('old knob-operated instruments', ['400 banned prompt words：knob'])).sent.length, 1, 'other refusals are left alone');
 });

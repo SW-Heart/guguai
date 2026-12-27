@@ -304,3 +304,17 @@ test('refunds cannot be requested directly unless self-service refunds are enabl
     }
   }
 });
+
+test('a gateway failure asks for a new order, or to check an existing one, and leaves its cause in the log', async t => {
+  setup(t);
+  const warn = t.mock.method(console, 'warn', () => {});
+  const down = async () => { throw Object.assign(new TypeError('fetch failed'), { cause:{ code:'ECONNRESET' } }); };
+  await assert.rejects(create(down), error => error.statusCode === 502 && /请重新下单/.test(error.message));
+  const { name, code, operation } = warn.mock.calls[0].arguments[1];
+  assert.deepEqual({ name, code, operation }, { name:'TypeError', code:'ECONNRESET', operation:'do' });
+  await assert.rejects(create(async () => ({ ok:false, status:504 })), /请重新下单/);
+  assert.equal(warn.mock.calls[1].arguments[1].status, 504);
+  const { order } = await create();
+  await assert.rejects(queryWechatOrder('wx-user', order.outTradeNo, env, down), /请稍后刷新订单/);
+  assert.ok(!JSON.stringify(warn.mock.calls.map(call => call.arguments)).includes(env.XUNHUPAY_SECRET));
+});

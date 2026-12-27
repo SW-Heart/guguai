@@ -113,7 +113,8 @@ test('an edit is charged by its own price, retried on its channel and refunded w
     };
     await refuses(submit('midjourney-v8.2', 'a girl', { edit:true }), /添加角色图/);
     await refuses(submit('midjourney-v8.2', `a girl --edit ${A} ${B} ${S}`), /最多使用 2 张/);
-    await refuses(submit('midjourney-v8.2', `${'a'.repeat(4001)} --edit ${A}`), /最多 4000 个字符/);
+    // Only the description counts, not its links and parameters.
+    await refuses(submit('midjourney-v8.2', `${'a'.repeat(1025)} --edit ${A}`), /最多 1024 个字符/);
     assert.equal(walletOf(user.id).balance, 30);
 
     const urls = [];
@@ -138,6 +139,8 @@ test('an edit is charged by its own price, retried on its channel and refunded w
     assert.equal(read().styleReferenceSkipped, false);
     assert.equal(walletOf(user.id).balance, 21);
     assert.ok(urls.length > 1 && urls.every(([url, body]) => url.startsWith('https://api.ttapi.io/') && body.mode === 'fast' && body.prompt.includes(`--edit ${A} --sref 123 --v 8.2`) && !/--q /.test(body.prompt)));
+    // The limit is for the description alone, so parameters and links may come on top of it.
+    assert.equal((await submit('midjourney-v8.2', `${'a'.repeat(1024)} --no text, watermark --edit ${A}`)).status, 202);
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });

@@ -181,7 +181,7 @@ function editSection(model) {
       <li>改图会重新绘制整张画面，每组返回 4 张新图片，原图保留。</li>
       <li>每组 4 张：标准清晰度 ${formatNumber(standard.credits, 4)} 积分${large ? `，2K 高清 ${formatNumber(large.credits, 4)} 积分` : ''}。失败会自动退回积分。</li>
       <li>得到的图片暂不支持${model.upscale ? ' 4K 超分、' : ''}变体和平移，需要更大的尺寸时请直接使用 <code>resolution: "2k"</code>。</li>
-      <li>描述最多 4000 个字符。</li>
+      <li>描述最多 1024 个字符，不含图片链接和参数。</li>
     </ul>` }, ...maskSection];
 }
 

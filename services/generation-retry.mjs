@@ -115,9 +115,14 @@ function refusedForDescription(task, error) {
   return task.type === 'image' && DESCRIPTION_FAULT_CODES.has(generationFailureCode({ error:error.message, prompt:task.prompt, referenceAssetIds:task.referenceAssetIds }));
 }
 
+// With no other channel left, a description too long for this one stays too long.
+function tooLongForLastChannel(task, error, hasNextRoute) {
+  return task.type === 'image' && !task.routeId && !hasNextRoute && generationFailureCode({ error:error.message, prompt:task.prompt }) === 'PROMPT_TOO_LONG';
+}
+
 /** hasNextRoute: another image channel is waiting, so the job goes on past the usual number of retries. */
 export function generationRetryAllowed(task, error, at = new Date().toISOString(), { hasNextRoute = false } = {}) {
-  return !(refusedForDescription(task, error) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
+  return !(refusedForDescription(task, error) || tooLongForLastChannel(task, error, hasNextRoute) || !['image', 'video'].includes(task.type) || task.sourceUrl || task.archivePending
     || error.submissionUncertain || (error.pollTimedOut && !pollTimeoutRetryAllowed(task, at, hasNextRoute)) || error.retryable === false || [408, 409, 425].includes(Number(error.upstreamStatus))
     || !(error.upstreamTerminal || Number(error.upstreamStatus) >= 400)
     || (task.routeId ? !routedRetryAllowed(task, at) : !hasNextRoute && (Number(task.generationRetryCount) || 0) >= maxGenerationRetries));

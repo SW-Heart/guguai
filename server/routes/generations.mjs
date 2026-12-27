@@ -1,6 +1,6 @@
 import { MASKED_EDIT_BODY_LIMIT } from '../../services/masked-edit.mjs';
 import { MIDJOURNEY_DRAFT_SIZE, MIDJOURNEY_EDIT_IMAGE_LIMIT, MIDJOURNEY_GROUP_SIZE, midjourneyEditModelId, midjourneyModel, midjourneyQuantity, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
-import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
+import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, MIDJOURNEY_MASK_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
 import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
@@ -473,12 +473,16 @@ export function createGenerationRouteHandler({
     const requestedReferenceCount = Array.isArray(input.referenceAssetIds) ? input.referenceAssetIds.map(safeId).filter(Boolean).length : 0;
     const midjourneyOptions = isMidjourney ? normalizeMidjourneyOptions(input.midjourneyOptions, { ...midjourneyModel(drawnModelId), version:midjourneyModel(requestedImageModelId).version }, requestedReferenceCount, prompt) : null;
     const editing = Boolean(midjourneyOptions?.edit);
-    if (editing && charLength(prompt) > MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH) return sendJson(res, 400, { error:`改图的描述最多 ${MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH} 个字符，请精简后重试` }), true;
+    const masked = Boolean(midjourneyOptions?.masked);
+    if (masked && charLength(prompt) > MIDJOURNEY_MASK_PROMPT_MAX_LENGTH) return sendJson(res, 400, { error:`局部重画的描述最多 ${MIDJOURNEY_MASK_PROMPT_MAX_LENGTH} 个字符，请精简后重试` }), true;
+    const editTextTooLong = () => editing && !masked && charLength(parseMidjourneyPrompt(prompt).text) > MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH;
+    if (editTextTooLong()) return sendJson(res, 400, { error:`改图的描述最多 ${MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH} 个字符，请精简后重试` }), true;
     const promptMaxLength = type === 'image' ? 5000 : 10000;
     if (charLength(prompt) > promptMaxLength) return sendJson(res, 400, { error:`${type === 'image' ? '图片' : '视频'}提示词不能超过 ${promptMaxLength} 个字符` }), true;
     const userPrompt = prompt;
     const styleSnapshot = projectDramaStyleSnapshot(dramaProject);
     prompt = applyDramaStyle(prompt,styleSnapshot,{type,generationType:input.generationType || dramaShot?.generation?.type,maxLength:promptMaxLength});
+    if (editTextTooLong()) return sendJson(res, 400, { error:`改图的描述加上项目画风后超过 ${MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH} 个字符，请精简描述后重试` }), true;
     if (type === 'video' && !dramaProjectId && !String(input.modelId ?? input.videoModel ?? '').trim()) return sendJson(res, 400, { error:'请选择视频模型' }), true;
     if (type === 'video' && dramaShot) {
       const requestedDuration = Number(input.duration ?? dramaShot.duration);
