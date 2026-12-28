@@ -1,3 +1,5 @@
+const earlyArchiveRetryMs = [30_000, 60_000, 120_000];
+
 export function createGenerationJobPolicy({
   imagePollIntervalMs,
   oaiPollIntervalMs,
@@ -36,7 +38,7 @@ export function createGenerationJobPolicy({
     return Math.round(waitMs * (1 + random() * 0.5));
   }
   function nextRunAt(task, kind, at = Date.now()) {
-    if (kind === 'generation' && task?.status === 'queued' && Number(task.generationRetryCount) > 0) return at + (busyWaitMs(task) || 5_000);
+    if (kind === 'generation' && task?.status === 'queued' && Number(task.generationRetryCount) > 0) return Math.max(at + (busyWaitMs(task) || 5_000), Date.parse(task.retryNotBefore || '') || 0);
     if (kind === 'reconcile_submission') return providerTaskIdDeadline(task);
     if (kind === 'archive') {
       const failures = Math.max(0, Number(task?.archiveFailureCount) || 0);
@@ -44,7 +46,11 @@ export function createGenerationJobPolicy({
         const deadline = Date.parse(task?.localDeliveryDeadlineAt || '');
         return Math.max(at, Number.isFinite(deadline) ? deadline : at);
       }
-      return at + Math.min(archiveRescheduleMs * 2 ** Math.min(failures - 1, 4), 60 * 60_000);
+      // Result links often fail only briefly and may expire, so the first few
+      // tries come soon; after that the wait grows up to an hour.
+      const early = earlyArchiveRetryMs[failures - 1];
+      if (early) return at + Math.min(early, archiveRescheduleMs);
+      return at + Math.min(archiveRescheduleMs * 2 ** Math.min(failures - earlyArchiveRetryMs.length - 1, 4), 60 * 60_000);
     }
     if (kind === 'poll') {
       const failures = Math.max(0, Number(task?.pollFailureCount) || 0);

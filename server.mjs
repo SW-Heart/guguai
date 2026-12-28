@@ -69,7 +69,7 @@ import { midjourneyActionLabel } from './public/features/generation/midjourney-a
 import { IMAGE_4K_CREDITS, IMAGE_4K_LABEL, IMAGE_4K_MODEL_ID, IMAGE_4K_PRICE_QUALITY, isImage4kTask } from './public/features/generation/image-4k.js';
 import { createMediaRetentionService } from './services/media-retention.mjs';
 import { createOaiProvider } from './providers/oai.mjs';
-import { generationAttemptContext, generationRetryAllowed, isValueVideoTask, prepareGenerationRetry, refreshGenerationRetryRoute } from './services/generation-retry.mjs';
+import { generationAttemptContext, generationRetryAllowed, isValueVideoTask, nextRouteRequest, outageRetryDelayMs, prepareGenerationRetry, refreshGenerationRetryRoute } from './services/generation-retry.mjs';
 import { createGenerationAdminControl } from './services/generation-admin-control.mjs';
 import { isPromptContentRejection, repairGenerationPrompt } from './services/generation-prompt-repair.mjs';
 import { createProviderTransport } from './providers/transport.mjs';
@@ -109,7 +109,7 @@ import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
-import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
+import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRouteForOutageRetry, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
 import { generationFailureCode, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
@@ -2425,6 +2425,13 @@ async function failGeneration(userId, task, error) {
       delete task.imageUpstreamModelId;
       Object.assign(task, imageRouteTaskFields(nextRoute));
     }
+    // During an outage a job with another channel moves on quickly; one without
+    // gives this channel time to come back.
+    const outageDelayMs = outageRetryDelayMs(task, at);
+    if (outageDelayMs) {
+      const referenceCounts = referenceAssetCounts(userId, task.referenceAssetIds, { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId });
+      if (!selectModelRoute(nextRouteRequest(task, referenceCounts))) task.retryNotBefore = new Date(Date.parse(at) + outageDelayMs).toISOString();
+    }
     clearProviderTaskIdTimeout(task.id);
     await saveGenerationWithRetry(userId, task, 'generation-retry-scheduled');
     console.info('[generation] retry scheduled', { generationId:task.id, retryCount:task.generationRetryCount, error:error.message });
@@ -2691,7 +2698,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       if (task.routeId && Number(task.generationRetryCount) > 0) {
         const referenceCounts = referenceAssetCounts(userId, task.referenceAssetIds, { deviceId:task.originDeviceId, workspaceId:task.originWorkspaceId });
         const previousRouteId = task.routeId;
-        const route = refreshGenerationRetryRoute(task, { selectModelRoute:selectAndClaimModelRoute, routeUsable:modelRouteUsable, referenceCounts });
+        const route = refreshGenerationRetryRoute(task, { selectModelRoute:selectAndClaimModelRoute, routeUsable:modelRouteUsable, outageRoute:modelRouteForOutageRetry, referenceCounts });
         console.info('[generation] retry route selected', {
           generationId: task.id,
           retryCount: task.generationRetryCount,

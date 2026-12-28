@@ -34,7 +34,7 @@ test('generation job policy keeps recovery kind and bounded backoff deterministi
   assert.equal(policy.recoveryKind({}), 'generation');
   assert.equal(policy.nextRunAt({ localDeliveryDeadlineAt:'1970-01-01T00:00:01.500Z' }, 'archive', 1_000), 1_500);
   assert.equal(policy.nextRunAt({ localDeliveryDeadlineAt:'1970-01-01T00:00:00.500Z' }, 'archive', 1_000), 1_000);
-  assert.equal(policy.nextRunAt({ archiveFailureCount: 2, localDeliveryDeadlineAt:'1970-01-01T00:00:10.000Z' }, 'archive', 1_000), 1_200);
+  assert.equal(policy.nextRunAt({ archiveFailureCount: 2, localDeliveryDeadlineAt:'1970-01-01T00:00:10.000Z' }, 'archive', 1_000), 1_100);
   assert.equal(policy.nextRunAt({ pollFailureCount: 2, provider: 'oai' }, 'poll', 1_000), 1_080);
   assert.equal(policy.nextRunAt({ deadline: 1_234 }, 'reconcile_submission', 1_000), 1_234);
 });
@@ -59,4 +59,10 @@ test('a rate-limited job waits longer each time, and not at all longer once it h
   assert.equal(at([busy, busy]), 15_000);
   assert.equal(at([{ ...busy, imageRouteId:'other' }]), 5_000);
   assert.equal(at([{ imageRouteId:'relax' }]), 5_000);
+});
+
+test('a result that cannot be downloaded is tried again soon, then less and less often', () => {
+  const minutes = createGenerationJobPolicy({ archiveRescheduleMs:5 * 60_000, providerTaskIdDeadline:() => 0 });
+  const waits = Array.from({ length:9 }, (_, index) => minutes.nextRunAt({ archivePending:true, archiveFailureCount:index + 1 }, 'archive', 0) / 60_000);
+  assert.deepEqual(waits, [0.5, 1, 2, 5, 10, 20, 40, 60, 60]);
 });

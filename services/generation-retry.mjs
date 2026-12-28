@@ -34,6 +34,39 @@ function refusedForLength(task) {
   return last?.routeId === task.routeId && generationFailureCode({ error:last.error, prompt:task.prompt }) === 'PROMPT_TOO_LONG';
 }
 
+// The channel said it did not start the job, or its server could not be reached
+// at all (Cloudflare 521-523). Only then is trying many times sure not to make,
+// and bill, the same video twice.
+export function channelOutage(error) {
+  const status = Number(error?.upstreamStatus);
+  return [521, 522, 523].includes(status) || (status >= 500 && /未发起生成/.test(String(error?.message || '')));
+}
+// Such outages often pass within a minute or two, so a job with no other
+// channel keeps trying at growing intervals, for ten minutes at most.
+const outageRetryDelaysMs = [10_000, 20_000, 30_000, 45_000, 60_000];
+export function outageRetryDelayMs(task, at, random = Math.random) {
+  const failures = (task.generationAttempts || []).filter(attempt => attempt.outage && attempt.routeId === task.routeId).length;
+  if (!failures || !task.generationAttempts.at(-1).outage) return 0;
+  const delay = outageRetryDelaysMs[Math.min(failures, outageRetryDelaysMs.length) - 1] * (1 + random() * 0.2);
+  const left = Date.parse(task.createdAt) + routedRetryWindowMs - Date.parse(at);
+  return Math.round(Math.max(5_000, Number.isFinite(left) ? Math.min(delay, left) : delay));
+}
+/** Channels whose latest attempt hit an outage, the one left alone longest first. */
+function outageRouteIds(task) {
+  const latest = new Map();
+  for (const attempt of task.generationAttempts || []) {
+    if (!attempt.routeId) continue;
+    latest.delete(attempt.routeId);
+    latest.set(attempt.routeId, attempt);
+  }
+  return [...latest].filter(([, attempt]) => attempt.outage).map(([id]) => id);
+}
+function withinOutageWindow(task) {
+  const startedAt = Date.parse(task.createdAt);
+  const failedAt = Date.parse(task.generationAttempts?.at(-1)?.finishedAt);
+  return failedAt - startedAt < routedRetryWindowMs;
+}
+
 function routedRetryAllowed(task, at) {
   const startedAt = Date.parse(task.createdAt);
   const failedAt = Date.parse(at);
@@ -63,17 +96,9 @@ export function applyGenerationRoute(task, route) {
   });
 }
 
-export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsable = () => true, referenceCounts = {} } = {}) {
-  if (!task?.routeId || (Number(task.generationRetryCount) || 0) < 1) return null;
-  // A channel an administrator picked by hand is used as chosen, even when it
-  // is paused, for exactly the next attempt.
-  if (task.adminRouteId === task.routeId) return { id:task.routeId, version:task.routeVersion };
-  // The failed attempts are persisted on the job, so a restart resumes on the
-  // same channel until it has used its retry and only then moves on. A channel
-  // paused or switched off meanwhile gives up its retry.
-  if (attemptsOnCurrentRoute(task) < attemptsPerRoute && !refusedForLength(task) && routeUsable(task.routeId)) return { id:task.routeId, version:task.routeVersion };
-  if (typeof selectModelRoute !== 'function') throw new TypeError('重新选择生成渠道缺少选路器');
-  const route = selectModelRoute({
+/** What to ask the selector for when a job leaves its channel. */
+export function nextRouteRequest(task, referenceCounts = {}) {
+  return {
     logicalModelId: task.videoModelId || task.modelId,
     quality: task.quality,
     duration: task.duration,
@@ -83,7 +108,25 @@ export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsabl
     promptLength: Array.from(String(task.prompt || '')).length,
     excludeRouteIds: [...new Set([task.routeId, ...(task.generationAttempts || []).map(attempt => attempt.routeId).filter(Boolean)])],
     afterPriority: task.routePriority,
-  });
+  };
+}
+
+/** outageRoute(id, request): the channel if a waiting job may still try it, else null. */
+export function refreshGenerationRetryRoute(task, { selectModelRoute, routeUsable = () => true, outageRoute = () => null, referenceCounts = {} } = {}) {
+  if (!task?.routeId || (Number(task.generationRetryCount) || 0) < 1) return null;
+  // A channel an administrator picked by hand is used as chosen, even when it
+  // is paused, for exactly the next attempt.
+  if (task.adminRouteId === task.routeId) return { id:task.routeId, version:task.routeVersion };
+  // The failed attempts are persisted on the job, so a restart resumes on the
+  // same channel until it has used its retry and only then moves on. A channel
+  // paused or switched off meanwhile gives up its retry.
+  if (attemptsOnCurrentRoute(task) < attemptsPerRoute && !refusedForLength(task) && routeUsable(task.routeId)) return { id:task.routeId, version:task.routeVersion };
+  if (typeof selectModelRoute !== 'function') throw new TypeError('重新选择生成渠道缺少选路器');
+  const request = nextRouteRequest(task, referenceCounts);
+  let route = selectModelRoute(request);
+  if (!route && withinOutageWindow(task)) {
+    for (const id of outageRouteIds(task)) if (route = outageRoute(id, request)) break;
+  }
   if (!route) {
     // Every channel has had its turn: report what actually went wrong last
     // rather than a generic "try again later".
@@ -137,6 +180,7 @@ export function prepareGenerationRetry(task, error, at = new Date().toISOString(
     finishedAt: at,
     error: error.message,
     ...(error.pollTimedOut ? { pollTimedOut: true } : {}),
+    ...(task.routeId && !task.providerTaskId && channelOutage(error) ? { outage: true } : {}),
     ...(task.imageRouteId ? { imageRouteId: task.imageRouteId, provider: task.provider } : {}),
     ...(['tuzi', 'ttapi'].includes(task.provider) && task.imageRouteId && imageChannelFailure(error) === 'busy' ? { busy: true } : {}),
     ...(task.routeId ? {
@@ -152,6 +196,7 @@ export function prepareGenerationRetry(task, error, at = new Date().toISOString(
   }];
   task.generationRetryCount = (Number(task.generationRetryCount) || 0) + 1;
   delete task.adminRouteId;
+  delete task.retryNotBefore;
   Object.assign(task, {
     status: 'queued', attemptStartedAt: at, providerTaskId: '', submittedAt: null,
     finishedAt: null, error: '', submissionUncertain: false, submissionUncertainAt: null,
