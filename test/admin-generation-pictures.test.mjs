@@ -21,3 +21,10 @@ test('other tasks keep their specs and show no picture list', () => {
   assert.match(render('logModelName(item)', item), /GPT Image 2.6（4K）/);
   assert.equal(render('generationPicturesMarkup(item)', item), '');
 });
+
+test('edits and masked edits, which have their own price, are marked', () => {
+  const item = options => ({ modelId:'midjourney-v8.2', details:{ midjourneyOptions:{ resolution:'1k', ...options }, midjourneyOutputIds:['a', 'b', 'c', 'd'] } });
+  assert.match(render('logModelName(item)', item({ edit:true })), /Midjourney V8.2（改图，1K，4 张）/);
+  assert.match(render('logModelName(item)', item({ edit:true, masked:true })), /Midjourney V8.2（局部重画，1K，4 张）/);
+  assert.match(render('logModelName(item)', item({ edit:false })), /Midjourney V8.2（1K，4 张）/);
+});

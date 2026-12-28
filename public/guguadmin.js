@@ -2925,7 +2925,9 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const pictures = generationPictures(item).length;
     const quality = pictures ? String(doc.midjourneyOptions?.resolution || '').toUpperCase() : item.quality || item.resolution || doc.quality || doc.resolution || '';
     const seconds = Number(item.duration ?? item.seconds ?? doc.duration ?? doc.seconds);
-    const specs = [quality, Number.isFinite(seconds) && seconds > 0 ? `${seconds}秒` : '', pictures ? `${pictures} 张` : ''].filter(Boolean);
+    // 改图、局部重画的价格与普通出图不同，标出来便于核对积分。
+    const usage = doc.midjourneyOptions?.masked ? '局部重画' : doc.midjourneyOptions?.edit ? '改图' : '';
+    const specs = [usage, quality, Number.isFinite(seconds) && seconds > 0 ? `${seconds}秒` : '', pictures ? `${pictures} 张` : ''].filter(Boolean);
     const suffix = specs.length ? `（${specs.join('，')}）` : '';
     return `<span class="log-model" title="${esc(name + suffix)}"><span class="log-model-name">${esc(name)}</span>${suffix ? `<span class="log-model-specs">${esc(suffix)}</span>` : ''}</span>`;
   }
