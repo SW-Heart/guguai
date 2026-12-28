@@ -807,7 +807,7 @@ systemctl list-timers gugu-ai-backup.timer
 
 ## 每日经营日报
 
-每天北京时间 8 点向飞书群发送前一天的充值、积分消耗、用户排行、模型排行和视频毛利。需要配置 `FEISHU_WEBHOOK`，并安装定时任务：
+每天北京时间 8 点向飞书群发送前一天的充值、积分消耗、新用户数、用户排行和模型排行。需要配置 `FEISHU_WEBHOOK`，并安装定时任务：
 
 ```bash
 sudo cp deploy/gugu-ai-business-report.service.example /etc/systemd/system/gugu-ai-business-report.service
