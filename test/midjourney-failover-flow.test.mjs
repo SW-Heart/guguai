@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { closeDatabase, openDatabase } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes, tuziMidjourneyStall } from '../lib/image-routes.mjs';
-import { insertUser, findGeneration } from '../lib/store.mjs';
+import { ensureDefaultImageRoutes, restoreTuziMidjourneyStall, tuziMidjourneyStall } from '../lib/image-routes.mjs';
+import { insertUser, findGeneration, saveGenerationRecord } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
 test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast without a second charge, and is refunded only when all fail', async () => {
@@ -103,6 +103,23 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     }
     tuziMidjourneyStall.completed('midjourney');
     assert.equal(tuziMidjourneyStall.active(), false);
+    // After a restart the saved jobs bring it back, with the mode each was sent in.
+    assert.equal(restoreTuziMidjourneyStall({ nowMs:Date.now() + 3 * 60 * 60_000 }), 0, 'old jobs do not count');
+    assert.equal(restoreTuziMidjourneyStall(), 4);
+    assert.equal(tuziMidjourneyStall.active(), true);
+    const asked = [];
+    globalThis.fetch = async url => { asked.push(String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1]); return new Response(JSON.stringify(states.started), { status:200, headers:{ 'Content-Type':'application/json' } }); };
+    assert.equal(await tuziMidjourneyStall.probe(job => __test.imageProviderFor(job).jobProgress(job.providerTaskId)), true);
+    assert.deepEqual(asked.sort(), ['fast', 'relax', 'relax', 'turbo']);
+    const drawn = waiting();
+    const second = findGeneration(user.id, stuck.data.tasks[1].id, scope);
+    Object.assign(second, { status:'completed', error:'', provider:'tuzi', finishedAt:new Date(Date.now() + 1000).toISOString() });
+    saveGenerationRecord(user.id, second);
+    assert.equal(restoreTuziMidjourneyStall(), 4, 'a group another channel drew keeps Tuzi on its other pictures');
+    tuziMidjourneyStall.completed('midjourney');
+    Object.assign(drawn, { status:'completed', error:'', provider:'tuzi', finishedAt:new Date(Date.now() + 1000).toISOString() });
+    saveGenerationRecord(user.id, drawn);
+    assert.equal(restoreTuziMidjourneyStall(), 0, 'Tuzi finished one since');
     assert.equal(waiting().creditStatus, 'refunded');
     assert.equal(walletOf(user.id).balance, 13);
   } finally {

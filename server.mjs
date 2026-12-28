@@ -106,7 +106,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, restoreTuziMidjourneyStall, selectImageRoute, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -3153,7 +3153,7 @@ function startVideoUpscaleSourceSweeper() {
 // While Tuzi is stuck, asks it about the jobs it left waiting; a read costs nothing.
 function startTuziMidjourneyStallProbe() {
   let running = false;
-  const timer = setInterval(async () => {
+  const run = async () => {
     if (running || !tuziMidjourneyStall.active()) return;
     running = true;
     try {
@@ -3161,9 +3161,11 @@ function startTuziMidjourneyStallProbe() {
     } catch (error) {
       console.error('[image-routes] Tuzi recovery check failed', error.message);
     } finally { running = false; }
-  }, TUZI_STALL_PROBE_MS);
+  };
+  const timer = setInterval(run, TUZI_STALL_PROBE_MS);
   timer.unref();
   runtimeLifecycle.registerTimer(timer);
+  void run();
   return timer;
 }
 
@@ -4009,6 +4011,11 @@ if (isMainModule && process.env.NODE_ENV !== 'test') {
     apiSiteServer.on('error', error => console.warn(`[api] API 站点端口 ${apiSitePort} 未启用：${error.message}`));
     apiSiteServer.listen(apiSitePort, '127.0.0.1', () => console.log(`GuGu AI API: http://127.0.0.1:${apiSitePort}`));
   }
+  // Before the first job comes in: a restart must not send it to a queue known to be stuck.
+  try {
+    const waiting = restoreTuziMidjourneyStall();
+    if (waiting) console.warn('[image-routes] Tuzi left Midjourney jobs waiting, new jobs use the other channels', { waiting });
+  } catch (error) { console.error('[image-routes] could not look up jobs waiting at Tuzi', error.message); }
   server.listen(port, '127.0.0.1', () => {
     console.log(`GuGu AI: http://127.0.0.1:${port}`);
     // Recovery runs after the port is open so a backlog never delays startup.

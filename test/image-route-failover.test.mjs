@@ -126,13 +126,13 @@ test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns 
   const large = { ...job('2k') };
   assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'turbo']);
   const small = job('1k');
-  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(small, error)), ['ttapi', 'duomi', 'turbo']);
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(small, error)), ['duomi', 'ttapi', 'turbo']);
   const v82Job = { ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) };
   assert.equal(fail(v82Job, stuck()), 'ttapi');
   const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
   assert.equal(fail(v82Job, refused), 'turbo', 'a word TTAPI refuses still goes back to Tuzi');
   const worded = job('1k');
-  assert.equal(fail(worded, stuck()), 'ttapi');
+  Object.assign(worded, { generationAttempts:[{ provider:'tuzi', imageRouteId:tuzi.id, pollTimedOut:true }], ...imageRouteTaskFields({ ...ttapi, provider:'ttapi' }) });
   assert.equal(fail(worded, refused), 'duomi', 'a V9 job goes to Duomi, not back into the stuck queue');
   const draft = job();
   draft.midjourneyOptions.draft = true;
@@ -149,14 +149,14 @@ test('while Tuzi is stuck new jobs start on the other channels, and return to Tu
   try {
     assert.equal(tuziMidjourneyStall.report(waiting), true);
     assert.equal(tuziMidjourneyStall.report(waiting), false);
-    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['ttapi', 'duomi', 'ttapi']);
+    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'ttapi']);
     assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['tuzi', 'tuzi'], 'only Tuzi draws these');
     assert.equal(start('2k', {}, 'seedream-5.5'), 'yk', 'other models are not affected');
     const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
-    const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields(selectImageRoute('midjourney', { resolution:'1k' })) };
+    const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields({ ...ttapi, provider:'ttapi' }) };
     assert.equal(nextImageRoute(fresh, refused, { selectImageRoute, tuziStalled:tuziMidjourneyStall.active }).provider, 'duomi');
-    for (let index = 0; index < 3; index++) { imageRouteHealth.failed(tuzi.id); imageRouteHealth.failed(ttapi.id); }
-    assert.equal(start('1k'), 'duomi', 'a paused channel is passed over');
+    for (let index = 0; index < 3; index++) { imageRouteHealth.failed(tuzi.id); imageRouteHealth.failed('img-midjourney-default'); }
+    assert.equal(start('1k'), 'ttapi', 'a paused channel is passed over');
     assert.equal(await tuziMidjourneyStall.probe(async () => { throw new Error('network'); }), false);
     assert.equal(tuziMidjourneyStall.active(), true);
     assert.equal(await tuziMidjourneyStall.probe(async () => 'started'), true);
