@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { closeDatabase, openDatabase } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, tuziMidjourneyStall } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
@@ -95,6 +95,14 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     }
     assert.equal(first, 0);
     assert.deepEqual(calls, ['relax', 'turbo', 'fast', 'relax']);
+    assert.equal(tuziMidjourneyStall.active(), true, 'the server noticed that Tuzi is stuck');
+    const states = { waiting:{ status:'', startTime:0 }, started:{ status:'IN_PROGRESS', startTime:1 }, gone:{ status:'FAILURE', failReason:'x' } };
+    for (const [expected, reply] of Object.entries(states)) {
+      globalThis.fetch = async () => new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
+      assert.equal(await __test.imageProviderFor(waiting()).jobProgress('stuck-1'), expected);
+    }
+    tuziMidjourneyStall.completed('midjourney');
+    assert.equal(tuziMidjourneyStall.active(), false);
     assert.equal(waiting().creditStatus, 'refunded');
     assert.equal(walletOf(user.id).balance, 13);
   } finally {

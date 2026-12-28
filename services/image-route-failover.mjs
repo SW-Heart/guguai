@@ -88,7 +88,7 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
  * The channel a failed job should try next, or null to stay where it is.
  * Called before the failed attempt is added to task.generationAttempts.
  */
-export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true }) {
+export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true, tuziStalled = () => false }) {
   // Only the channel that drew a picture can work on it, and only one can edit.
   if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || task.midjourneyOptions?.edit) return null;
   const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
@@ -101,6 +101,8 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const tried = [task.imageRouteId, ...earlier];
   const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.
-  const next = (!wordsRefused && stuckOnTuzi(task, error) && select({ excludeProvider:'tuzi' })) || select();
-  return wordsRefused && next?.provider !== 'tuzi' ? null : next;
+  const tuziStuck = stuckOnTuzi(task, error);
+  const next = select({ tuziStuck });
+  // A word only TTAPI refuses is fine with Tuzi, and with Duomi while Tuzi is stuck.
+  return wordsRefused && next?.provider !== 'tuzi' && !(next?.provider === 'duomi' && (tuziStuck || tuziStalled())) ? null : next;
 }

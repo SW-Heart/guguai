@@ -106,7 +106,8 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, selectImageRoute, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRouteForOutageRetry, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
@@ -2314,6 +2315,7 @@ async function completeGenerationResult(userId, task, result) {
   assertGenerationJobLease(task);
   trackModelRouteSuccess(task);
   if (task.imageRouteId && !task.midjourneyAction) imageRouteHealth.succeeded(task.imageRouteId);
+  if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && tuziMidjourneyStall.completed(task.modelId)) console.info('[image-routes] Tuzi draws Midjourney again', { generationId:task.id });
   task.provider = result.provider || task.provider;
   task.providerTaskId = result.taskId || task.providerTaskId;
   task.sourceUrl = result.url;
@@ -2407,7 +2409,10 @@ async function failGeneration(userId, task, error) {
   trackModelRouteFailure(task, error);
   trackImageRouteFailure(task, error);
   const at = now();
-  const nextRoute = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable });
+  if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && task.providerTaskId && error.pollTimedOut && error.neverStarted && tuziMidjourneyStall.report(task)) {
+    console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
+  }
+  const nextRoute = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
   const retryOptions = { hasNextRoute:Boolean(nextRoute) };
   let retry = generationRetryAllowed(task, error, at, retryOptions);
   // Refused by one channel's own word list, the job moves on with its description as written.
@@ -3142,6 +3147,23 @@ function startVideoUpscaleSourceSweeper() {
   timer.unref();
   runtimeLifecycle.registerTimer(timer);
   void run();
+  return timer;
+}
+
+// While Tuzi is stuck, asks it about the jobs it left waiting; a read costs nothing.
+function startTuziMidjourneyStallProbe() {
+  let running = false;
+  const timer = setInterval(async () => {
+    if (running || !tuziMidjourneyStall.active()) return;
+    running = true;
+    try {
+      if (await tuziMidjourneyStall.probe(job => imageProviderFor(job).jobProgress(job.providerTaskId))) console.info('[image-routes] Tuzi draws Midjourney again');
+    } catch (error) {
+      console.error('[image-routes] Tuzi recovery check failed', error.message);
+    } finally { running = false; }
+  }, TUZI_STALL_PROBE_MS);
+  timer.unref();
+  runtimeLifecycle.registerTimer(timer);
   return timer;
 }
 
@@ -3992,6 +4014,7 @@ if (isMainModule && process.env.NODE_ENV !== 'test') {
     // Recovery runs after the port is open so a backlog never delays startup.
     generationRecoverySweeper = startGenerationRecoverySweeper();
     generationJobPoller = startGenerationJobPoller();
+    startTuziMidjourneyStallProbe();
     startVideoUpscaleSourceSweeper();
     startMediaRetentionSweeper();
     apiPlatformSweeper = startApiPlatformSweeper();

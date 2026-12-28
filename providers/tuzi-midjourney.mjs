@@ -97,7 +97,7 @@ export function createTuziMidjourneyProvider({
     // What the channel last said is the only clue to why a job got stuck.
     const timedOut = () => {
       console.warn('[image] Tuzi Midjourney job timed out', { taskId, mode, limitMs, status:lastState?.status ?? null, progress:lastState?.progress ?? null, failReason:lastState?.failReason || '', description:lastState?.description || '', startTime:lastState?.startTime ?? null });
-      return videoPollTimeoutError('图片', taskId);
+      return Object.assign(videoPollTimeoutError('图片', taskId), { neverStarted:!Number(lastState?.startTime) });
     };
     let consecutiveErrors = 0;
     let firstRequest = true;
@@ -263,6 +263,14 @@ export function createTuziMidjourneyProvider({
     return state;
   }
 
+  /** Whether a job left behind by a timeout has been taken up since: 'waiting', 'started' or 'gone'. */
+  async function jobProgress(taskId) {
+    const state = await fetchJson(`${root}/task/${encodeURIComponent(taskId)}/fetch`, { headers:{ Authorization:authorization }, signal:AbortSignal.timeout(20_000) });
+    const status = String(state?.status || '').trim().toUpperCase();
+    if (status === 'FAILURE' || GONE.test(state?.description || '')) return 'gone';
+    return status === 'SUCCESS' || Number(state?.startTime) > 0 ? 'started' : 'waiting';
+  }
+
   async function press(task, taskId, state, button, hooks) {
     const customId = buttonOf(state, button);
     if (!customId) throw state?.status === 'SUCCESS' ? gone(task) : terminal('图片处理暂时无法开始');
@@ -299,5 +307,5 @@ export function createTuziMidjourneyProvider({
     return task.image4k ? { provider:'tuzi', taskId, url:state.imageUrl } : groupResult(taskId, state);
   }
 
-  return { createImage, pollImage, pollFollowUp };
+  return { createImage, pollImage, pollFollowUp, jobProgress };
 }

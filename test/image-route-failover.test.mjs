@@ -2,8 +2,9 @@ import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, selectImageRoute, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, selectImageRoute, tuziMidjourneyStall, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
 import { createImageRouteHealth, imageChannelFailure, nextImageRoute, IMAGE_ROUTE_PAUSE_MS } from '../services/image-route-failover.mjs';
+import { createTuziMidjourneyStall, TUZI_STALL_TRIAL_MS } from '../services/tuzi-midjourney-stall.mjs';
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
 
@@ -123,18 +124,60 @@ test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns 
   sql("UPDATE image_model_routes SET admin_enabled = 1").run();
   const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
   const large = { ...job('2k') };
-  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['ttapi', 'duomi', 'turbo'], 'the other channels go in their listed order');
-  assert.equal(fail(job('1k'), stuck()), 'ttapi', 'Duomi only draws 2K');
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'turbo']);
+  const small = job('1k');
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(small, error)), ['ttapi', 'duomi', 'turbo']);
   const v82Job = { ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) };
   assert.equal(fail(v82Job, stuck()), 'ttapi');
   const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
   assert.equal(fail(v82Job, refused), 'turbo', 'a word TTAPI refuses still goes back to Tuzi');
+  const worded = job('1k');
+  assert.equal(fail(worded, stuck()), 'ttapi');
+  assert.equal(fail(worded, refused), 'duomi', 'a V9 job goes to Duomi, not back into the stuck queue');
   const draft = job();
   draft.midjourneyOptions.draft = true;
   assert.equal(fail(draft, stuck()), 'turbo', 'only Tuzi draws drafts');
   const niji = { ...job(), modelId:'midjourney-niji-8', ...imageRouteTaskFields(selectImageRoute('midjourney-niji-8')) };
   assert.equal(fail(niji, stuck()), 'turbo');
   assert.equal(fail(job(), limited()), 'tuzi', 'a busy Tuzi is still tried again');
+});
+
+test('while Tuzi is stuck new jobs start on the other channels, and return to Tuzi once a waiting job starts', async () => {
+  sql("UPDATE image_model_routes SET admin_enabled = 1").run();
+  const start = (resolution, options = {}, model = 'midjourney') => selectImageRoute(model, { resolution, claim:true, ...options }).provider;
+  const waiting = { modelId:'midjourney', providerTaskId:'stuck-1' };
+  try {
+    assert.equal(tuziMidjourneyStall.report(waiting), true);
+    assert.equal(tuziMidjourneyStall.report(waiting), false);
+    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['ttapi', 'duomi', 'ttapi']);
+    assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['tuzi', 'tuzi'], 'only Tuzi draws these');
+    assert.equal(start('2k', {}, 'seedream-5.5'), 'yk', 'other models are not affected');
+    const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
+    const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields(selectImageRoute('midjourney', { resolution:'1k' })) };
+    assert.equal(nextImageRoute(fresh, refused, { selectImageRoute, tuziStalled:tuziMidjourneyStall.active }).provider, 'duomi');
+    for (let index = 0; index < 3; index++) { imageRouteHealth.failed(tuzi.id); imageRouteHealth.failed(ttapi.id); }
+    assert.equal(start('1k'), 'duomi', 'a paused channel is passed over');
+    assert.equal(await tuziMidjourneyStall.probe(async () => { throw new Error('network'); }), false);
+    assert.equal(tuziMidjourneyStall.active(), true);
+    assert.equal(await tuziMidjourneyStall.probe(async () => 'started'), true);
+    assert.equal(selectImageRoute('midjourney', { resolution:'1k' }).id, tuzi.id, 'relax is used again at once');
+  } finally { tuziMidjourneyStall.completed('midjourney'); }
+});
+
+test('a stall also ends with a finished job of a stuck version, and one new job tries Tuzi every 15 minutes', async () => {
+  let at = 0;
+  let recovered = 0;
+  const stall = createTuziMidjourneyStall({ nowMs:() => at, onRecovered:() => { recovered += 1; } });
+  assert.equal(stall.claimTrial(), false);
+  stall.report({ modelId:'midjourney', providerTaskId:'a' });
+  assert.equal(stall.claimTrial(), false);
+  await stall.probe(async () => 'gone');
+  assert.equal(stall.active(), true, 'dropped jobs say nothing about new ones');
+  at = TUZI_STALL_TRIAL_MS;
+  assert.deepEqual([stall.claimTrial(), stall.claimTrial()], [true, false]);
+  assert.equal(stall.completed('midjourney-niji-8'), false);
+  assert.equal(stall.completed('midjourney'), true);
+  assert.deepEqual([stall.active(), recovered], [false, 1]);
 });
 
 test('refused content, bad parameters and unknown submissions stay on their channel', () => {
