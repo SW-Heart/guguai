@@ -119,6 +119,24 @@ test('timeouts, missing balance or access, and a paused channel move the job at 
   assert.equal(fail(task, broken()), 'turbo');
 });
 
+test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns only when neither can take it', () => {
+  sql("UPDATE image_model_routes SET admin_enabled = 1").run();
+  const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
+  const large = { ...job('2k') };
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['ttapi', 'duomi', 'turbo'], 'the other channels go in their listed order');
+  assert.equal(fail(job('1k'), stuck()), 'ttapi', 'Duomi only draws 2K');
+  const v82Job = { ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) };
+  assert.equal(fail(v82Job, stuck()), 'ttapi');
+  const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
+  assert.equal(fail(v82Job, refused), 'turbo', 'a word TTAPI refuses still goes back to Tuzi');
+  const draft = job();
+  draft.midjourneyOptions.draft = true;
+  assert.equal(fail(draft, stuck()), 'turbo', 'only Tuzi draws drafts');
+  const niji = { ...job(), modelId:'midjourney-niji-8', ...imageRouteTaskFields(selectImageRoute('midjourney-niji-8')) };
+  assert.equal(fail(niji, stuck()), 'turbo');
+  assert.equal(fail(job(), limited()), 'tuzi', 'a busy Tuzi is still tried again');
+});
+
 test('refused content, bad parameters and unknown submissions stay on their channel', () => {
   for (const error of [failure('Banned prompt detected'), failure('[Invalid parameter] Unrecognized parameter(s): `--foo`'), failure('fetch failed', { submissionUncertain:true })]) {
     assert.equal(imageChannelFailure(error), '', error.message);

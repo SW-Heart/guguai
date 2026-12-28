@@ -1,6 +1,7 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { GPT_IMAGE_25_MODEL_ID } from '../lib/gpt-image-25.mjs';
 import { GPT_IMAGE_26_MODEL_ID } from '../lib/gpt-image-26.mjs';
+import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
 // A job tries its first channel this many times, then each backup once. A
@@ -42,6 +43,14 @@ const VAGUE_REFUSAL_CODES = new Set(['REQUEST_REJECTED', 'INVALID_REFERENCE', 'I
 function vaguelyRefused(task, error) {
   return triesEachRouteOnce(task) && !error?.submissionUncertain && !isPromptContentRejection(error)
     && VAGUE_REFUSAL_CODES.has(generationFailureCode({ error:String(error?.message || '') }));
+}
+
+// A Midjourney job Tuzi accepted but did not draw in time is stuck in Tuzi's own
+// queue, and its other modes get stuck along with it (December 2026).
+function stuckOnTuzi(task, error) {
+  if (!midjourneyModel(task.modelId)) return false;
+  return (task.provider === 'tuzi' && Boolean(error?.pollTimedOut))
+    || (task.generationAttempts || []).some(attempt => attempt.provider === 'tuzi' && attempt.pollTimedOut);
 }
 
 function switchesNow(error) {
@@ -90,6 +99,8 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const allowed = triesEachRouteOnce(task) || earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
   if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
-  const next = selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true });
+  const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
+  // Tuzi's other modes still get their turn when no other channel can take the job.
+  const next = (!wordsRefused && stuckOnTuzi(task, error) && select({ excludeProvider:'tuzi' })) || select();
   return wordsRefused && next?.provider !== 'tuzi' ? null : next;
 }
