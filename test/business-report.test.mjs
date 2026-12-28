@@ -110,8 +110,26 @@ test('the card lists ten rows and folds the rest, and a quiet day still makes a 
 
   const quiet = businessReportCard(businessReport('2026-12-20')).card;
   assert.equal(quiet.elements.some(item => item.tag === 'table'), false);
-  assert.match(JSON.stringify(quiet), /充值\*\* ¥0，0 笔/);
+  assert.match(JSON.stringify(quiet), /0 笔，0 人/);
+  assert.match(JSON.stringify(quiet), /和前一天持平/);
   assert.doesNotMatch(JSON.stringify(quiet), /NaN|undefined|-0/);
+});
+
+test('the summary shows one figure per tile and says whether the day went up or down', () => {
+  const report = {
+    date: '2026-12-27', refundYuan: 4, newUsers: 4, giftCredits: 50, users: [], models: [],
+    recharge: { yuan: 205, orders: 7, users: 6, previousYuan: 76, weekAverageYuan: 163.6 },
+    consumption: { credits: 1596, users: 11, previousCredits: 2000, weekAverageCredits: 1109 },
+    video: { saleYuan: 59.22, costYuan: 48.87, profitYuan: 10.35, rate: 17.48, complete: true },
+  };
+  const rows = card => card.card.elements.filter(item => item.tag === 'column_set').map(row => row.columns.map(column => column.elements.map(item => item.content)));
+  const [main, side] = rows(businessReportCard(report));
+  assert.deepEqual(main, [
+    ["<font color='grey'>充值</font>", '**¥205**', '7 笔，6 人', "比前一天<font color='green'>多 ¥129</font>", '近 7 天日均 ¥164', "<font color='red'>另有退款 ¥4</font>"],
+    ["<font color='grey'>积分消耗</font>", '**1,596**', '约合 ¥159.6，11 人', "比前一天<font color='red'>少 404</font>", '近 7 天日均 1,109'],
+  ]);
+  assert.deepEqual(side.map(column => column[1]), ['**4 人**', '**50 积分**', '**¥10.35**']);
+  assert.equal(rows(businessReportCard({ ...report, video: null }))[1].length, 2);
 });
 
 test('the command previews without sending and refuses an unfinished day', async t => {
