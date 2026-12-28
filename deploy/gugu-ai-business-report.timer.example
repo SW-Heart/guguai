@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily GuGu AI business report at 08:00 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Asia/Shanghai
+# 机器在计划时间关机时，开机后补发一次。
+Persistent=true
+
+[Install]
+WantedBy=timers.target

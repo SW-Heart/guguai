@@ -805,6 +805,22 @@ systemctl list-timers gugu-ai-backup.timer
 3. 删除同目录的 `studio.db-wal` 和 `studio.db-shm`。
 4. 重新启动服务，并执行 `npm run db:check`。
 
+## 每日经营日报
+
+每天北京时间 8 点向飞书群发送前一天的充值、积分消耗、用户排行、模型排行和视频毛利。需要配置 `FEISHU_WEBHOOK`，并安装定时任务：
+
+```bash
+sudo cp deploy/gugu-ai-business-report.service.example /etc/systemd/system/gugu-ai-business-report.service
+sudo cp deploy/gugu-ai-business-report.timer.example /etc/systemd/system/gugu-ai-business-report.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now gugu-ai-business-report.timer
+
+# 只看内容，不发送
+node --env-file=.env scripts/business-report.mjs preview --date 2026-12-27
+# 补发某一天
+node --env-file=.env scripts/business-report.mjs send --date 2026-12-27
+```
+
 ## 常见问题
 
 ### 上传或生成结果归档失败

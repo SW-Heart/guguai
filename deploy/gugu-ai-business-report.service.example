@@ -1,0 +1,23 @@
+[Unit]
+Description=GuGu AI daily business report (Feishu)
+After=network-online.target
+Wants=network-online.target
+# 发送失败时最多再试 3 次，之后等人工补发。
+StartLimitIntervalSec=3600
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=gugu
+Group=gugu
+WorkingDirectory=/opt/gugu-ai
+ExecStart=/usr/bin/node --env-file=.env scripts/business-report.mjs send
+Restart=on-failure
+RestartSec=300
+TimeoutStartSec=120
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/gugu-ai
