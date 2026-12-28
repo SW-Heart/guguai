@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_YK_MAX_REFERENCES, GPT_IMAGE_26_YK_UPSTREAM_MODEL, gptImage26YkSize } from '../lib/gpt-image-26.mjs';
+import { SEEDREAM_55_MODEL_ID, SEEDREAM_55_YK_MAX_REFERENCES, SEEDREAM_55_YK_UPSTREAM_MODEL, seedream55YkSize } from '../lib/seedream.mjs';
 import { isPreconnectFailure, transportErrorCodes, transportErrorDiagnostics } from './transport.mjs';
 
 // Models this adapter can draw, with the YK model name, the size the channel
@@ -8,6 +9,10 @@ const YK_IMAGE_MODELS = Object.freeze({
   [GPT_IMAGE_26_MODEL_ID]:Object.freeze({
     label:'GPT Image 2.6', upstreamModel:GPT_IMAGE_26_YK_UPSTREAM_MODEL, maxReferences:GPT_IMAGE_26_YK_MAX_REFERENCES,
     size:task => gptImage26YkSize(task.size || '1:1', task.quality || '1k'),
+  }),
+  [SEEDREAM_55_MODEL_ID]:Object.freeze({
+    label:'Seedream 5.5', upstreamModel:SEEDREAM_55_YK_UPSTREAM_MODEL, maxReferences:SEEDREAM_55_YK_MAX_REFERENCES,
+    size:task => seedream55YkSize(task.size || '1:1', task.quality),
   }),
 });
 

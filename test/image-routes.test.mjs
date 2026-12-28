@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on WJ flare first', () => {
-  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'tuzi', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'yk', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
@@ -49,7 +49,26 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 18);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 19);
+});
+
+test('Seedream 5.5 goes to YK first, and to Tuzi for whatever YK cannot draw', () => {
+  // A database seeded before YK drew Seedream 5.5.
+  sql("DELETE FROM image_model_routes WHERE id = 'img-seedream-5-5-yk'").run();
+  sql("UPDATE image_model_routes SET priority = 1 WHERE id = 'img-seedream-5-5-default'").run();
+  ensureDefaultImageRoutes();
+  assert.deepEqual(listImageRoutes().filter(route => route.modelId === 'seedream-5.5').map(route => [route.id, route.priority, route.adminEnabled]),
+    [['img-seedream-5-5-yk', 1, true], ['img-seedream-5-5-default', 2, true]]);
+  const provider = options => selectImageRoute('seedream-5.5', options).provider;
+  for (const size of ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2560x1440']) assert.equal(provider({ size, quality:'2k' }), 'yk', size);
+  assert.equal(provider({ size:'2560x1440' }), 'yk');
+  for (const quality of ['1k', '1.5k']) assert.equal(provider({ size:'1:1', quality }), 'tuzi', quality);
+  assert.equal(provider({ size:'1024x1024' }), 'tuzi');
+  for (const size of ['2:1', '1:2', '5:4', '4:5']) assert.equal(provider({ size, quality:'2k' }), 'tuzi', size);
+  assert.equal(provider({ size:'1:1', quality:'2k', promptLength:3000 }), 'yk');
+  assert.equal(provider({ size:'1:1', quality:'2k', promptLength:3001 }), 'tuzi');
+  delete process.env.YK_API_KEY;
+  assert.equal(provider({ size:'1:1', quality:'2k' }), 'tuzi');
 });
 
 test('GPT Image 2.6 starts on YK when the WJ key is missing', () => {
@@ -128,14 +147,14 @@ test('routes only accept channels whose protocol can draw the model', () => {
 
 test('a fixed route wins while usable; disabling or deleting it falls back to priority order', () => {
   const second = createImageRoute({ modelId: 'seedream-5.5', credentialId: 'tuzi-image', upstreamModelId: 'doubao-seedream-5-5-alt', priority: 2 }, {});
-  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-default');
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-yk');
   const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get();
   updateImageRoutePolicy('seedream-5.5', second.id, { expectedVersion: policy.version });
   assert.equal(selectImageRoute('seedream-5.5').id, second.id);
   assert.throws(() => updateImageRoutePolicy('seedream-5.0', second.id, {}), /不属于当前模型/);
   const disabled = updateImageRoute(second.id, { adminEnabled: false }, { expectedVersion: second.version });
   assert.equal(disabled.status, 'disabled');
-  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-default');
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-yk');
   assert.throws(() => deleteImageRoute(second.id, { expectedVersion: second.version }), /已被其他管理员修改/);
   deleteImageRoute(second.id, { expectedVersion: disabled.version });
   assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);

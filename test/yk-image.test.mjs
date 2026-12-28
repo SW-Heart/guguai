@@ -22,6 +22,19 @@ function provider(fetchJson) {
 const done = (id, url) => ({ id, status:'succeeded', jobs:[{ id:'job', status:'succeeded', url }], data:[{ url }] });
 const gptTask = (extra = {}) => ({ id:'gen-1', modelId:'gpt-image-2.6', model:'gpt-image-2.6', prompt:'白猫', size:'1:1', quality:'1k', ...extra });
 
+test('Seedream 5.5 asks YK for its native 2K model, with at most ten references', async () => {
+  const task = { id:'gen-5', modelId:'seedream-5.5', model:'seedream-5.5', prompt:'白猫', size:'16:9', quality:'2k' };
+  const bodies = [];
+  const yk = provider(async (url, options) => { bodies.push([url, JSON.parse(options.body)]); return done('req-5', 'https://yk.example/v1/files/s'); });
+  await yk.createImage(task, []);
+  await yk.createImage(task, Array.from({ length:12 }, (_, index) => `https://cdn.example/${index}.png`));
+  assert.deepEqual(bodies[0], ['https://yk.example/v1/images/generations', { model:'yk-seedream-55-native', prompt:'白猫', size:'2048x1152', n:1, response_format:'url' }]);
+  assert.equal(bodies[1][0], 'https://yk.example/v1/images/edits');
+  assert.equal(bodies[1][1].image_urls.length, 10);
+  const refuse = provider(() => assert.fail('unsupported requests must not be submitted'));
+  for (const change of [{ size:'2:1' }, { quality:'1k' }]) await assert.rejects(refuse.createImage({ ...task, ...change }, []), error => error.upstreamTerminal === true);
+});
+
 test('the YK size table covers every aspect ratio and tier GPT Image 2.6 offers', () => {
   assert.deepEqual(Object.keys(GPT_IMAGE_26_YK_DIMENSIONS), Object.keys(GPT_IMAGE_26_DIMENSIONS));
   assert.equal(gptImage26YkSize('1:1', '4k'), '4096x4096');

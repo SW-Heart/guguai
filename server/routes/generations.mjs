@@ -539,7 +539,7 @@ export function createGenerationRouteHandler({
       if (referenceProblem) return sendJson(res, 400, { error:referenceProblem }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
-    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute() : selectImageRoute(modelId, { promptLength:charLength(prompt), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, quality:imageQuality, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;

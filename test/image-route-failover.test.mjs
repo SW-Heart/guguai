@@ -173,3 +173,14 @@ test('with TTAPI first, a full queue is waited out before Tuzi, and Duomi only b
     assert.equal(task.generationAttempts[0].busy, true);
   }
 });
+
+test('a Seedream 5.5 job that keeps failing on YK moves to Tuzi once', () => {
+  for (const id of ['img-seedream-5-5-yk', 'img-seedream-5-5-default']) imageRouteHealth.succeeded(id);
+  const task = { id:'s', type:'image', modelId:'seedream-5.5', size:'16:9', quality:'2k', prompt:'山', createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) };
+  assert.equal(task.provider, 'yk');
+  assert.equal(fail(task, broken()), 'yk');
+  assert.equal(fail(task, broken()), 'tuzi');
+  assert.equal(nextImageRoute(task, broken(), { selectImageRoute, routeUsable:imageRouteUsable }), null);
+  const slow = { ...task, generationAttempts:[], ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) };
+  assert.equal(nextImageRoute(slow, failure('timeout', { pollTimedOut:true }), { selectImageRoute, routeUsable:imageRouteUsable }).provider, 'tuzi');
+});
