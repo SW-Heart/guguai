@@ -1,4 +1,4 @@
-import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { channelBusy, generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { GPT_IMAGE_25_MODEL_ID } from '../lib/gpt-image-25.mjs';
 import { GPT_IMAGE_26_MODEL_ID } from '../lib/gpt-image-26.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
@@ -23,7 +23,7 @@ export function imageChannelFailure(error) {
   if (!error || error.submissionUncertain || isPromptContentRejection(error)) return '';
   const code = generationFailureCode({ error:String(error.message || '') });
   if (['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED'].includes(code)) return '';
-  if (code === 'RATE_LIMITED' || [429, 499].includes(Number(error.upstreamStatus))) return 'busy';
+  if (channelBusy(error)) return 'busy';
   if (error.pollTimedOut || CHANNEL_FAILURE_CODES.has(code)) return 'fault';
   // Each channel has a length limit of its own, so another one may take it.
   return ['UNKNOWN', 'PROMPT_TOO_LONG'].includes(code) ? 'unknown' : '';

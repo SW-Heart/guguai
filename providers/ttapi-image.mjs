@@ -1,5 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
-import { causedByUserInput } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, channelBusy } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs';
 
@@ -147,8 +147,8 @@ export function createTtapiImageProvider({
             generationAttempt:(Number(task.generationRetryCount) || 0) + 1,
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
-          // Only errors reach the issue center; a refusal of the user's own input is not one.
-          console[causedByUserInput(error, task) ? 'warn' : 'error']('[image] TTAPI submission failure', { generationId:task.id, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          // Only errors reach the issue center; a refusal of the user's own input or a busy channel is not one.
+          console[causedByUserInput(error, task) || channelBusy(error) ? 'warn' : 'error']('[image] TTAPI submission failure', { generationId:task.id, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;

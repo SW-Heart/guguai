@@ -107,6 +107,14 @@ test('a description too long for TTAPI skips it, and a refusal for length moves 
   assert.equal(nextImageRoute(last, limited(), { selectImageRoute })?.provider === 'ttapi', false, 'busy stays the reported reason');
 });
 
+test('TTAPI takes V8.2 descriptions of up to 1024 characters only', () => {
+  sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE model_id = 'midjourney-v8.2'").run();
+  const stuck = failure('图片任务等待超时', { pollTimedOut:true });
+  const start = length => ({ ...job(), modelId:'midjourney-v8.2', prompt:'a'.repeat(length), ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { promptLength:length })) });
+  assert.equal(fail(start(1024), stuck), 'ttapi');
+  assert.equal(fail(start(1025), stuck), 'turbo');
+});
+
 test('an unknown parameter is refused once and not sent again', () => {
   for (const message of ['400 Unrecognized parameter(s): `--zzzfoo` (request id: a)', '400 Invalid request, check the prompt parameters (request id: a)']) {
     assert.equal(prepareGenerationRetry(job(), Object.assign(new Error(message), { upstreamStatus:400 })), false, message);

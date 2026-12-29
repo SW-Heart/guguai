@@ -1,5 +1,5 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
-import { causedByUserInput, generationFailureCode, refusedPromptWording } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, channelBusy, generationFailureCode, refusedExclusions, refusedPromptWording } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt } from './midjourney-prompt.mjs';
 
@@ -197,8 +197,8 @@ export function createTuziMidjourneyProvider({
             generationAttempt:(Number(task.generationRetryCount) || 0) + 1,
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
-          // Only errors reach the issue center; a refusal of the user's own input is not one.
-          console[causedByUserInput(error, task) || willReword(error) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          // Only errors reach the issue center; a refusal of the user's own input or a busy channel is not one.
+          console[causedByUserInput(error, task) || channelBusy(error) || willReword(error) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;
@@ -238,7 +238,8 @@ export function createTuziMidjourneyProvider({
       });
     } catch (error) {
       // A setting V9 takes and V8.2 does not is no fault of the user: the next channel draws V9 again.
-      if (asV82 && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
+      // A refused word in what to leave out is refused by every version.
+      if (asV82 && !refusedExclusions({ error:error.message }) && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
       throw error;
     }
     if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };

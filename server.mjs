@@ -113,7 +113,7 @@ import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listMo
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRouteForOutageRetry, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
-import { generationFailureCode, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
+import { channelBusy, generationFailureCode, refusedExclusions, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
@@ -587,6 +587,10 @@ function generationFailure(task) {
   }
   if (code === 'REQUEST_REJECTED' && Array.isArray(task.referenceAssetIds) && task.referenceAssetIds.length === 0) {
     return { ...base, message: '画面描述未通过生成检查', suggestion: '请修改画面描述中可能敏感或违规的内容后重试。' };
+  }
+  const exclusions = code === 'UNSUPPORTED_PARAMETER' ? refusedExclusions(task) : null;
+  if (exclusions) {
+    return { ...base, message: exclusions.length ? `排除内容中的${exclusions.map(item => `“${item}”`).join('、')}无法使用` : '排除内容中有无法使用的词', suggestion: '请删除或换个说法后重试。' };
   }
   const wording = code === 'UNSUPPORTED_PARAMETER' ? refusedPromptWording(task) : null;
   if (wording) {
@@ -2457,6 +2461,10 @@ async function failGeneration(userId, task, error) {
   }
   if(task.type==='audio'&&!task.musicMode){speech.releaseVoice(userId,task);const source=path.join(assetFilesDir(userId),`${task.id}.speech-source`);await Promise.all([fs.unlink(source).catch(()=>{}),fs.unlink(`${source}.json`).catch(()=>{})]);}
   const includedOutput = isMidjourneyGridChild(task) || Boolean(task.musicParentId);
+  // Each busy reply along the way is only a warning; a job lost to them is an issue.
+  if (!includedOutput && task.type === 'image' && midjourneyModel(task.modelId) && channelBusy(error)) {
+    console.error('[image] Midjourney job failed, every channel busy', { generationId:task.id, provider:task.provider, detail:error.message });
+  }
   if (!includedOutput && task.type !== 'lyrics') dispatchGenerationFailureNotification(userId, task, error);
   if (isMidjourneyGridTask(task) && !includedOutput) {
     for (const outputTask of findMidjourneyGridTasks(userId, task)) {

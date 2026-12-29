@@ -35,7 +35,7 @@ test('only refusals of what the user wrote count as user input', () => {
   assert.equal(causedByUserInput(new Error('socket closed'), task('teapot')), false);
 });
 
-test('Midjourney channels keep user input refusals out of the error log', async () => {
+test('Midjourney channels keep user input refusals and busy replies out of the error log', async () => {
   const shared = {
     baseUrl:'https://mj.example', apiKey:'k', sleep:async () => {}, trackProviderSubmission:promise => promise,
     videoPollRemainingMs:() => 60_000, videoPollRequestSignal:() => AbortSignal.timeout(1_000), videoPollTimeoutError:() => new Error('timeout'),
@@ -47,7 +47,7 @@ test('Midjourney channels keep user input refusals out of the error log', async 
   for (const level of ['warn', 'error']) console[level] = message => logged.push([level, message]);
   try {
     for (const create of [createTuziMidjourneyProvider, createTtapiImageProvider]) {
-      for (const message of [SAFETY, DNS]) {
+      for (const message of [SAFETY, '400 Rate limit exceeded, please retry later (request id: a)', DNS]) {
         const provider = create({ ...shared, fetchJson:async () => { throw refusal(message); } });
         const task = { modelId:'midjourney', prompt:'teapot', midjourneyOptions:{ version:'9' }, referenceAssetIds:['ref'] };
         await assert.rejects(provider.createImage(task), error => error.message === message);
@@ -55,7 +55,7 @@ test('Midjourney channels keep user input refusals out of the error log', async 
     }
   } finally { Object.assign(console, original); }
   assert.deepEqual(logged, [
-    ['warn', '[image] Tuzi Midjourney submission failure'], ['error', '[image] Tuzi Midjourney submission failure'],
-    ['warn', '[image] TTAPI submission failure'], ['error', '[image] TTAPI submission failure'],
+    ['warn', '[image] Tuzi Midjourney submission failure'], ['warn', '[image] Tuzi Midjourney submission failure'], ['error', '[image] Tuzi Midjourney submission failure'],
+    ['warn', '[image] TTAPI submission failure'], ['warn', '[image] TTAPI submission failure'], ['error', '[image] TTAPI submission failure'],
   ]);
 });

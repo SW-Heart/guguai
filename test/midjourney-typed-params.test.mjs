@@ -118,6 +118,8 @@ test('styled clothing is dropped from what to leave out only when the job allows
   assert.match(task.prompt, /modern clothes/, 'the saved description is untouched');
   const only = midjourneyPrompt({ modelId:'midjourney', prompt:'a scholar', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:'modern clothes' } }, []);
   assert.doesNotMatch(only, /--no/);
+  const plain = midjourneyPrompt({ modelId:'midjourney', prompt:'a bride', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:'scar, plain clothes, plain background' } }, []);
+  assert.match(plain, /--no scar, plain background --v 9/);
   // Leaving out clothing altogether is a different request and is sent as written.
   for (const text of ['clothes', 'all clothes', 'her clothes', '衣服', 'modern clothes on the floor']) {
     assert.ok(midjourneyPrompt({ modelId:'midjourney', prompt:'a scholar', dropExcludedClothing:true, midjourneyOptions:{ ...defaults, version:'9', negativePrompt:text } }, []).includes(`--no ${text} `), text);

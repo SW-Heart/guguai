@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { refusedPromptWording } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, generationFailureCode, refusedExclusions, refusedPromptWording } from '../lib/generation-failure-code.mjs';
 import { createTuziMidjourneyProvider, withoutStrandedHyphens, withoutWordHyphens } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed } from '../services/generation-retry.mjs';
 
 const UNNAMED = '400 Invalid request, check the prompt parameters (request id: a)';
 const NAMED = '400 Unrecognized parameter(s): `-spattered`, `linen`, `tunic` (request id: a)';
 const task = (error, prompt, midjourneyOptions = {}) => ({ type:'image', modelId:'midjourney', status:'failed', error, prompt, midjourneyOptions, referenceAssetIds:[] });
+const EXCLUDED = '400 Invalid --no value: clothes (request id: a) (request id: b)';
 const PROMPT = 'Wearing a blood-spattered off-white linen tunic, 8k detail.';
 
 test('a refusal over parameters nobody typed points at the wording', () => {
@@ -39,6 +40,10 @@ test('the user is told to change the words, and the job is still not sent again'
     assert.match(unnamed.suggestion, /连字符/);
     assert.equal(__test.generationFailure(task(NAMED, PROMPT)).message, '画面描述中的“blood-spattered”无法识别');
     assert.equal(__test.generationFailure(task(UNNAMED, 'teapot --zzzfoo')).message, '当前模型不支持所填的参数');
+    const excluded = __test.generationFailure(task(EXCLUDED, 'a bride', { negativePrompt:'text, plain clothes, scar' }));
+    assert.equal(excluded.message, '排除内容中的“plain clothes”无法使用');
+    assert.match(excluded.suggestion, /删除或换个说法/);
+    assert.equal(__test.generationFailure(task(EXCLUDED, 'a bride')).message, '排除内容中有无法使用的词');
     const error = Object.assign(new Error(UNNAMED), { upstreamStatus:400 });
     assert.equal(generationRetryAllowed(task('', PROMPT), error, new Date().toISOString(), { hasNextRoute:true }), false);
   } finally { await rm(dir, { recursive:true, force:true }); }
@@ -89,4 +94,26 @@ test('a refusal over an unlisted hyphenated word is answered once with the hyphe
   assert.equal((await run('old instruments', [UNNAMED])).sent.length, 1, 'nothing to reword');
   assert.equal((await run('old knob-operated instruments --zzzfoo', [UNNAMED])).sent.length, 1, 'a parameter the user typed stays at fault');
   assert.equal((await run('old knob-operated instruments', ['400 banned prompt words：knob'])).sent.length, 1, 'other refusals are left alone');
+});
+
+test('a refused thing to leave out is named as the user wrote it and never sent again', async t => {
+  const options = { version:'9', negativePrompt:'text, Plain clothes, clothespin' };
+  assert.deepEqual(refusedExclusions(task(EXCLUDED, 'a bride --no her clothes, scar', options)), ['her clothes', 'Plain clothes']);
+  assert.deepEqual(refusedExclusions(task(EXCLUDED, 'a bride in clothes')), []);
+  assert.equal(refusedExclusions(task(UNNAMED, PROMPT, options)), null);
+  assert.equal(generationFailureCode({ error:'400 Invalid --no value: nsfw' }), 'UNSUPPORTED_PARAMETER');
+  const error = Object.assign(new Error(EXCLUDED), { upstreamStatus:400 });
+  assert.equal(causedByUserInput(error, task('', 'a bride', options)), true);
+  assert.equal(causedByUserInput(error, task('', 'a bride')), false, 'an item the user did not write is ours to look into');
+  assert.equal(generationRetryAllowed(task('', 'a bride', options), error, undefined, { hasNextRoute:true }), false);
+
+  // V9 drawn as V8.2 is refused for good as well, not passed on to the next channel.
+  const errors = t.mock.method(console, 'error', () => {}); t.mock.method(console, 'warn', () => {});
+  const provider = createTuziMidjourneyProvider({ baseUrl:'https://tuzi.example', apiKey:'k', fetchJson:async () => { throw error; },
+    sleep:async () => {}, trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 1000, videoPollRequestSignal:() => undefined, videoPollTimeoutError:() => new Error('timeout'),
+    videoPollStartedAt:() => 0, imageMaxPollDurationMs:1000, upstreamRequestErrorDetail:item => item.message, errorMessage:value => value });
+  for (const imageUpstreamModelId of ['', 'v8.2-relax']) {
+    await assert.rejects(provider.createImage({ ...task('', 'a bride', options), imageUpstreamModelId }, [], { deferPolling:true }), item => item === error);
+  }
+  assert.equal(errors.mock.callCount(), 0);
 });
