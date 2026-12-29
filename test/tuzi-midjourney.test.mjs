@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
-import { generationRetryAllowed } from '../services/generation-retry.mjs';
+import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
 const midjourneyOptions = { aspectRatio:'3:4', version:'9', resolution:'2k', imageWeight:2 };
@@ -143,6 +143,38 @@ test('a retried 4K job keeps the picture already picked', async () => {
   jobs.picked = { status:'SUCCESS', imageUrl:'https://cdn.example/p.png', buttons:buttons('Upscale (Subtle)') };
   assert.equal((await provider.createImage(upscaleTask({ pickedTaskId:'picked' }), [], { deferPolling:true })).taskId, 'large1');
   assert.deepEqual(actions, [{ taskId:'picked', customId:'MJ::Upscale (Subtle)::0' }]);
+});
+
+test('a change refused after the pick ends the attempt instead of being sent at every poll', async () => {
+  const refusing = fail => {
+    const calls = [];
+    const provider = setup(async url => {
+      if (!url.endsWith('/submit/action')) return { status:'SUCCESS', imageUrl:'https://cdn.example/p.png', buttons:[...buttons('Upscale (Subtle)'), { label:'Vary', customId:'MJ::JOB::high_variation::1' }] };
+      calls.push(url);
+      throw fail();
+    });
+    return { provider, calls };
+  };
+  const limited = () => Object.assign(new Error('400 Rate limit exceeded, please retry later'), { upstreamStatus:400 });
+  for (const followUp of [{ image4k:{ sourceTaskId:'group', index:0, pickedTaskId:'picked' } }, { midjourneyAction:{ kind:'vary', sourceTaskId:'group', index:0, pickedTaskId:'picked' } }]) {
+    const { provider, calls } = refusing(limited);
+    const job = { id:'t', type:'image', provider:'tuzi', imageRouteId:'turbo', status:'running', createdAt:new Date().toISOString(), providerTaskId:'picked', ...followUp };
+    const refused = await provider.pollFollowUp(job, {}, Date.now(), once).catch(error => error);
+    assert.equal(refused.upstreamTerminal, true);
+    assert.equal(imageChannelFailure(refused), 'busy');
+    // Three more tries, each keeping the picked picture, then the job is over and refunded.
+    let error = refused;
+    while (prepareGenerationRetry(job, error)) {
+      assert.equal(job.generationAttempts.at(-1).busy, true);
+      error = await provider.createImage(job, [], { deferPolling:true }).catch(reason => reason);
+    }
+    assert.equal(calls.length, 4);
+  }
+  // Whether it was accepted is unknown: it must not be paid for twice.
+  const { provider } = refusing(() => new Error('socket closed'));
+  const lost = await provider.pollFollowUp({ id:'t', type:'image', providerTaskId:'picked', image4k:{ sourceTaskId:'group', index:0, pickedTaskId:'picked' } }, {}, Date.now(), once).catch(error => error);
+  assert.equal(lost.upstreamTerminal && lost.submissionUncertain, true);
+  assert.equal(generationRetryAllowed({ type:'image' }, lost), false);
 });
 
 test('4K tells a picture that is gone from a channel that is only busy', async () => {

@@ -300,7 +300,10 @@ export function createTuziMidjourneyProvider({
     if (taskId === followUpOf(task).pickedTaskId) {
       const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:Math.round(item.progress * 0.2) }) }, pollStartedAt, options);
       if (state.pending) return state;
-      taskId = await press(task, taskId, state, followUpButton(task), hooks);
+      // The job on record is the finished pick, so a refused change has nothing left to wait for.
+      // Left open it would be sent again at every poll, forever: it fails, and the usual retries apply.
+      taskId = await press(task, taskId, state, followUpButton(task), hooks)
+        .catch(error => { throw Object.assign(error, { provider:'tuzi', upstreamTerminal:true }); });
       if (options.pollOnce) return { pending:true, provider:'tuzi', taskId };
     }
     const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:20 + Math.round(item.progress * 0.8) }) }, pollStartedAt, options);
