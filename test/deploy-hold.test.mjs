@@ -86,7 +86,9 @@ test('a deployment waits for pictures being drawn and keeps new ones queued unti
     assert.equal(result.status, 200, JSON.stringify(result.body));
   };
 
-  const reject = res => { res.writeHead(400, { 'Content-Type':'application/json' }); res.end(JSON.stringify({ error:{ message:'bad request' } })); };
+  // A refused description is final. Any other refusal is tried again seconds
+  // later, and that submission would be counted with the interrupted picture's.
+  const reject = res => { res.writeHead(400, { 'Content-Type':'application/json' }); res.end(JSON.stringify({ error:{ message:'The prompt was rejected by the safety system' } })); };
 
   await generate('gpt-image-2.6');
   await until(() => slow.length === 1, () => `the first picture did not start: ${output}`);
@@ -108,6 +110,7 @@ test('a deployment waits for pictures being drawn and keeps new ones queued unti
   await until(() => hold.code !== null, () => hold.text, 5_000);
   assert.equal(hold.code, 0, hold.text);
   assert.equal(slow.length, 2, 'the new picture stays queued');
+  assert.doesNotMatch(output, /retry scheduled/, 'the refused pictures are finished');
 
   const stopped = new Promise(resolve => child.once('close', resolve));
   child.kill('SIGTERM');
