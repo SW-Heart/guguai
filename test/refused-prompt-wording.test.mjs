@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { causedByUserInput, generationFailureCode, refusedExclusions, refusedPromptWording } from '../lib/generation-failure-code.mjs';
 import { createTuziMidjourneyProvider, withoutStrandedHyphens, withoutWordHyphens } from '../providers/tuzi-midjourney.mjs';
+import { withoutWordDashes } from '../lib/midjourney-dashes.mjs';
+import { midjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { generationRetryAllowed } from '../services/generation-retry.mjs';
 
 const UNNAMED = '400 Invalid request, check the prompt parameters (request id: a)';
@@ -62,6 +64,16 @@ test('a word Tuzi drops never leaves a hyphen behind that reads as a parameter',
   await provider.createImage(job, [], { deferPolling:true });
   assert.match(sent[0], /^Wearing a blood spattered off-white linen tunic/);
   assert.equal(job.prompt, PROMPT, 'the description the user sees is unchanged');
+});
+
+test('a dash stuck to a word in another script is not sent as a parameter', () => {
+  const sent = (prompt, options = {}) => midjourneyPrompt({ modelId:'midjourney', prompt, midjourneyOptions:{ version:'9', ...options } }, []);
+  assert.match(sent('девочка -лицо с референса'), /^девочка - лицо с референса /);
+  assert.match(sent('-少女 站在雪地 –微笑'), /^- 少女 站在雪地 – 微笑 /);
+  assert.match(sent('a girl', { negativePrompt:'text, -文字' }), /--no text, - 文字 /);
+  for (const same of ['teapot -raw -s 200', 'Жан-Клод - актёр', '夜晚——城市 ——灯光', '--没有人', 'at -5 degrees']) assert.equal(withoutWordDashes(same), same);
+  // Should the channel still refuse it, the dash is not blamed on the user and other hyphens are tried.
+  assert.deepEqual(refusedPromptWording(task(UNNAMED, 'девочка -лицо, sci-fi')), { words:[] });
 });
 
 test('a refusal over an unlisted hyphenated word is answered once with the hyphens written as spaces', async t => {

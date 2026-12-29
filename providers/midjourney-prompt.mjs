@@ -1,5 +1,5 @@
 import { withoutStyledClothing } from '../lib/midjourney-exclusions.mjs';
-import { withParameterDashes } from '../lib/midjourney-dashes.mjs';
+import { withoutWordDashes, withParameterDashes } from '../lib/midjourney-dashes.mjs';
 import { midjourneyEditModelId, midjourneyModel } from '../lib/midjourney-models.mjs';
 
 // Midjourney 提示词组装，各线路共用，保证换线路后出图参数一致。
@@ -120,7 +120,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   if (model?.exp !== false && Number(number('exp')) > 0) add('exp');
   const excluded = [...typed.negative, String(options.negativePrompt || '').trim()].filter(Boolean).join(', ');
   const negative = task.dropExcludedClothing ? withoutStyledClothing(excluded) : excluded;
-  if (negative) flags.push(`--no ${negative}`);
+  if (negative) flags.push(`--no ${withoutWordDashes(negative)}`);
   if (edits.length) flags.push(`--edit ${edits.join(' ')}`);
   else if (refs.length) add('iw');
   const profiles = [...new Set([...list(options.profileCodes), ...typed.profiles])];
@@ -138,5 +138,5 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   // Drafts only come in the standard size.
   if (!options.edit && options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
   if (options.resolution === '2k') flags.push('--hd');
-  return [...(edits.length ? [] : refs), typed.text, flags.join(' ')].filter(Boolean).join(' ').trim();
+  return [...(edits.length ? [] : refs), withoutWordDashes(typed.text), flags.join(' ')].filter(Boolean).join(' ').trim();
 }
