@@ -1,6 +1,6 @@
 // Guide pages of the API reference: everything that is not specific to one model.
 import { escapeHtml, isMidjourney, state } from './core.js?v=11';
-import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=24';
+import { LYRICS_CREDITS, codeBlock, responseText, sampleResponse, sampleWidgetHtml } from './docs.js?v=25';
 
 /** Each page: id, nav group, title, one-line summary, its endpoints, content and the sample blocks to fill in. */
 export function guidePages(catalog) {

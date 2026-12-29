@@ -1,7 +1,7 @@
 // Public home page: popular models with live prices, a ready-to-copy call and
 // the muted film loops.
 import { $, $$, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelLogoHtml, state, typeLabel } from './core.js?v=11';
-import { mountSampleWidget, sampleWidgetHtml } from './docs.js?v=24';
+import { mountSampleWidget, sampleWidgetHtml } from './docs.js?v=25';
 import { icon } from './icons.js?v=2';
 import { startLoginDemo } from './login-demo.js?v=2';
 
@@ -21,21 +21,33 @@ export function popularModels(catalog, type) {
 
 function modelRow(model) {
   const price = lowestPrice(model);
-  return `<li><button type="button" data-model-open="${escapeHtml(model.id)}">
+  return `<li><a href="/docs/models/${escapeHtml(model.id)}" data-model-open="${escapeHtml(model.id)}">
     ${modelLogoHtml(model)}
     <span class="home-model-main"><b>${escapeHtml(model.name)}</b><small>${escapeHtml(model.description || '')}</small></span>
     <span class="home-model-price">${price ? `<b>${formatNumber(price.credits, 4)}</b> 积分 / ${escapeHtml(price.unit)}${price.from ? ' 起' : ''}` : ''}</span>
-  </button></li>`;
+  </a></li>`;
 }
 
 // Writing lyrics is a call of its own rather than a model, so it links to its guide.
 const lyricsRow = `<li><a href="/docs/lyrics" data-route="/docs/lyrics"><span class="model-logo is-icon">${icon('mic')}</span>
   <span class="home-model-main"><b>AI 写词</b><small>说出主题就能写出歌词，满意后再拿去生成歌曲</small></span></a></li>`;
 
+export function homeModelsHtml(catalog) {
+  return Object.keys(POPULAR).map(type => [type, popularModels(catalog, type)]).filter(([, items]) => items.length)
+    .map(([type, items]) => `<section class="home-model-group"><h3>${icon(type)}${typeLabel(type)}</h3><ul>${items.map(modelRow).join('')}${type === 'music' && items.length < SHOWN ? lyricsRow : ''}</ul></section>`).join('');
+}
+
+const sampleModel = catalog => catalog.find(model => model.id === 'gpt-image-2') || catalog.find(model => model.type === 'image') || catalog[0];
+export function homeSampleHtml(catalog, baseUrl) {
+  state.baseUrl = baseUrl;
+  const sample = sampleModel(catalog);
+  return sample ? sampleWidgetHtml('home', sample) : '';
+}
+
 let builtFor = null;
 async function renderCatalog() {
   const box = $('#homeModels');
-  if (!state.catalog) box.innerHTML = '<div class="home-model-group skeleton"></div>'.repeat(3);
+  if (!state.catalog && !box.childElementCount) box.innerHTML = '<div class="home-model-group skeleton"></div>'.repeat(3);
   try { await loadCatalog(); }
   catch (error) {
     box.innerHTML = `<div class="empty-panel compact"><p>模型读取失败</p><span>${escapeHtml(error.message)}</span></div>`;
@@ -45,9 +57,8 @@ async function renderCatalog() {
   builtFor = state.catalog;
   $('#homeAllModels').textContent = `查看全部 ${state.catalog.length} 个模型`;
   if (state.baseUrl) $('#homeBaseUrl').textContent = state.baseUrl;
-  box.innerHTML = Object.keys(POPULAR).map(type => [type, popularModels(state.catalog, type)]).filter(([, items]) => items.length)
-    .map(([type, items]) => `<section class="home-model-group"><h3>${icon(type)}${typeLabel(type)}</h3><ul>${items.map(modelRow).join('')}${type === 'music' && items.length < SHOWN ? lyricsRow : ''}</ul></section>`).join('');
-  const sample = state.catalog.find(model => model.id === 'gpt-image-2') || state.catalog.find(model => model.type === 'image') || state.catalog[0];
+  box.innerHTML = homeModelsHtml(state.catalog);
+  const sample = sampleModel(state.catalog);
   if (!sample) return;
   $('#homeSample').innerHTML = sampleWidgetHtml('home', sample);
   mountSampleWidget('home', sample);

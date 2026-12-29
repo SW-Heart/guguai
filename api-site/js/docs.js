@@ -409,6 +409,8 @@ const widgets = new Map();
 
 export function sampleWidgetHtml(name, model, { response = false } = {}) {
   const scenarios = sampleScenarios(model);
+  // The first example is written in, so it reads without scripts; mounting adds the switches.
+  const first = scenarios[0]?.id || 'text';
   return `<div class="sample-widget">
     ${scenarios.length > 1 ? `<div class="segmented scenario-tabs" role="tablist" aria-label="调用场景" data-scenario-tabs="${escapeHtml(name)}">${scenarios.map((item, index) => `<button type="button" role="tab" data-scenario="${item.id}" aria-selected="${index === 0}">${escapeHtml(item.label)}</button>`).join('')}</div>` : ''}
     <div class="code-card">
@@ -416,11 +418,11 @@ export function sampleWidgetHtml(name, model, { response = false } = {}) {
         <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="${escapeHtml(name)}"></div>
         <div class="code-card-actions"><button class="code-key-button" type="button" data-action="create-key">${icon('key')}创建密钥</button><button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button></div>
       </div>
-      <pre class="code-block" data-sample-output="${escapeHtml(name)}"></pre>
+      <pre class="code-block" data-sample-output="${escapeHtml(name)}">${highlightCode(modelSamples(model, first).python)}</pre>
     </div>
     <p class="sample-note" data-sample-note="${escapeHtml(name)}" hidden></p>
     ${response ? `<h4>返回示例</h4>
-    <pre class="code-block" data-sample-response="${escapeHtml(name)}"></pre>
+    <pre class="code-block" data-sample-response="${escapeHtml(name)}">${highlightCode(responseText(sampleResponse(model, first)))}</pre>
     <p class="sample-note" data-response-note="${escapeHtml(name)}"></p>` : ''}
   </div>`;
 }

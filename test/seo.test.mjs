@@ -29,10 +29,9 @@ test('every marketing page names one canonical address, a share card and a singl
   }
 });
 
-test('robots.txt keeps app and admin addresses out of search and hides the API host', () => {
-  const robots = robotsTxt('guguai.xyz');
+test('robots.txt keeps app and admin addresses out of search', () => {
+  const robots = robotsTxt();
   for (const line of ['Disallow: /api/', 'Disallow: /guguadmin', 'Disallow: /projects', 'Sitemap: https://guguai.xyz/sitemap.xml']) assert.ok(robots.includes(line), line);
-  assert.equal(robotsTxt('api.guguai.xyz'), 'User-agent: *\nDisallow: /\n');
 });
 
 test('sitemap lists the four public pages', async () => {

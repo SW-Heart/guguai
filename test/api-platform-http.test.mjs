@@ -176,18 +176,26 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
 
   const page = await call('GET', '/');
   assert.equal(page.status, 200);
-  assert.match(page.body, /<title>GuGu AI 开放平台<\/title>/);
+  assert.match(page.body, /<title>[^<]*GuGu AI 开放平台<\/title>/);
+  assert.match(page.body, /home-model-group/, 'the home page arrives with its models');
   assert.equal((await call('GET', '/api/generations')).status, 404, 'creator workspace APIs stay off the API site');
   const clientDownload = await call('GET', '/downloads/windows');
   assert.equal(clientDownload.status, 302, 'creators can download the client straight from the API site');
   assert.match(clientDownload.headers.get('location'), /\.exe$/);
   // The platform is its own front end: website pages and files never show
   // up on the API host, and platform files never show up on the website.
-  for (const pathname of ['/dashboard', '/models', '/tasks', '/usage', '/pricing', '/help', '/docs/errors', '/docs/models/seedance-2.5']) {
+  for (const pathname of ['/dashboard', '/models', '/tasks', '/usage', '/docs/errors', '/docs/models/gpt-image-2']) {
     const view = await call('GET', pathname);
     assert.equal(view.status, 200, pathname);
-    assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
+    assert.match(view.body, /<title>[^<]*GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
   }
+  for (const pathname of ['/pricing', '/help', '/docs/nothing', '/docs/models/no-such-model', '/docs/%E0%A4%A']) {
+    const view = await call('GET', pathname);
+    assert.equal(view.status, 404, pathname);
+    assert.match(view.body, /<title>页面不存在 · GuGu AI 开放平台<\/title>/, `${pathname} says so on the platform's own page`);
+  }
+  assert.match((await call('GET', '/sitemap.xml')).body, /\/docs\/models\/gpt-image-2<\/loc>/);
+  assert.match((await call('GET', '/robots.txt')).body, /Sitemap: http/);
   assert.equal((await call('GET', '/styles/console.css?v=7')).status, 200);
   assert.equal((await call('GET', '/media/works/color-poster.webp?v=1')).status, 200, 'the home page shows the shared works');
   assert.equal((await call('GET', '/media/gugu-film.mp4')).status, 404, 'other website media stays on the website');

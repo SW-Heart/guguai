@@ -1,13 +1,15 @@
 // GuGu AI 开放平台: public pages, sign-in, routing, overview, model plaza, keys, logs and top-up.
-import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=11';
-import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=24';
-import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=14';
+import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=11';
+import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=25';
+import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=15';
 import { hydrateIcons, icon } from './icons.js?v=2';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=15';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
 import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=2';
 import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=9';
-import { pauseHome, renderHome } from './home.js?v=1';
+import { pauseHome, renderHome } from './home.js?v=2';
+import { PAGE_META, fullTitle } from './page-meta.js?v=1';
+import { modelCard } from './plaza.js?v=1';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -152,7 +154,8 @@ function route() {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  document.title = path === '/' ? 'GuGu AI 开放平台' : `${view ? view.title : '页面不存在'} · GuGu AI 开放平台`;
+  // Pages inside the docs name themselves once drawn.
+  if (path !== '/docs' || currentPath() === '/docs') document.title = fullTitle(PAGE_META[path]?.title || (view ? view.title : '页面不存在'));
   setMenu(false);
   closeAccountMenu();
   closeClientMenu();
@@ -223,27 +226,10 @@ async function renderRecentTasks() {
 
 const plaza = { filter:'all', query:'' };
 
-function modelCard(model) {
-  const price = lowestPrice(model);
-  const facts = modelFacts(model);
-  return `<article class="model-card" data-type="${model.type}">
-    <header class="model-card-head">
-      ${modelLogoHtml(model)}
-      <div class="model-card-title"><h2>${escapeHtml(model.name)}</h2><span>${escapeHtml(typeLabel(model.type))} · ${escapeHtml(modelModeText(model))}</span></div>
-    </header>
-    <p class="model-card-desc">${escapeHtml(model.description || `${typeLabel(model.type)}生成模型`)}</p>
-    <dl class="model-facts">${facts.map(fact => `<div>${icon(fact.icon)}<dt>${escapeHtml(fact.label)}</dt><dd>${escapeHtml(fact.value)}</dd></div>`).join('')}</dl>
-    <footer class="model-card-foot">
-      <div class="model-price">${price ? `<b>${formatNumber(price.credits, 4)}</b><span>积分 / ${escapeHtml(price.unit)}${price.from ? ' 起' : ''}</span>` : '<span>暂无价格</span>'}</div>
-      <button class="model-id" type="button" data-copy="${escapeHtml(model.id)}" aria-label="复制模型 ID ${escapeHtml(model.id)}" title="复制模型 ID"><code>${escapeHtml(model.id)}</code>${icon('copy')}</button>
-    </footer>
-    <button class="model-card-link" type="button" data-model-open="${escapeHtml(model.id)}">查看 ${escapeHtml(model.name)} 的价格与调用示例</button>
-  </article>`;
-}
-
 async function renderModels() {
   const grid = $('#modelGrid');
-  if (!state.catalog) grid.innerHTML = '<div class="model-card skeleton"></div>'.repeat(6);
+  // The page may already carry the cards the server drew.
+  if (!state.catalog && !grid.childElementCount) grid.innerHTML = '<div class="model-card skeleton"></div>'.repeat(6);
   try {
     const catalog = await loadCatalog();
     const counts = { all:catalog.length };
@@ -819,7 +805,13 @@ document.addEventListener('click', event => {
   const copySample = event.target.closest('[data-copy-sample]');
   if (copySample) { copyText(copySample.closest('.code-card').querySelector('[data-sample-output]').textContent); return; }
   const modelOpen = event.target.closest('[data-model-open]');
-  if (modelOpen) { openModelDialog(modelOpen.dataset.modelOpen); return; }
+  // Before the models have loaded, or with a modifier key, the link just opens the model's docs.
+  if (modelOpen) {
+    if (!state.catalog || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    openModelDialog(modelOpen.dataset.modelOpen);
+    return;
+  }
   const taskOpen = event.target.closest('[data-task-open]');
   if (taskOpen) { openTask(taskOpen.dataset.taskOpen); return; }
   if (event.target.closest('#accountButton')) { toggleAccountMenu(); return; }

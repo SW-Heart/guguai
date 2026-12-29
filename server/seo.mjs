@@ -9,9 +9,8 @@ export const SITE_ORIGIN = 'https://guguai.xyz';
 const brotli = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 
-// The API host serves the same pages and must not be indexed as a copy of the site.
-export function robotsTxt(host = '') {
-  if (/^api\./i.test(String(host))) return 'User-agent: *\nDisallow: /\n';
+// The API platform answers for its own host (server/api-site-pages.mjs).
+export function robotsTxt() {
   return [
     'User-agent: *',
     'Allow: /',
@@ -90,19 +89,19 @@ export function renderPricingPage(template, payload) {
   return html.replace('<body data-page="pricing" data-price-page>', '<body data-page="pricing" data-price-page data-loaded="true">');
 }
 
-export async function sendText(res, req, body, contentType) {
+export async function sendText(res, req, body, contentType, status = 200) {
   const headers = { 'Content-Type': contentType, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', Vary: 'Accept-Encoding' };
   const encoding = Buffer.byteLength(body) >= 1024 ? staticEncoding(req?.headers?.['accept-encoding']) : '';
   const payload = encoding === 'br'
     ? await brotli(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } })
     : encoding === 'gzip' ? await gzipAsync(body) : Buffer.from(body);
-  res.writeHead(200, { ...headers, ...(encoding ? { 'Content-Encoding': encoding } : {}), 'Content-Length': payload.length });
+  res.writeHead(status, { ...headers, ...(encoding ? { 'Content-Encoding': encoding } : {}), 'Content-Length': payload.length });
   res.end(req?.method === 'HEAD' ? undefined : payload);
 }
 
 // Serves robots.txt, sitemap.xml and the price page with live prices. Returns false for other paths.
 export async function serveSeoRoute(res, req, pathname, { publicDir, priceState }) {
-  if (pathname === '/robots.txt') { await sendText(res, req, robotsTxt(req?.headers?.host), 'text/plain; charset=utf-8'); return true; }
+  if (pathname === '/robots.txt') { await sendText(res, req, robotsTxt(), 'text/plain; charset=utf-8'); return true; }
   if (pathname === '/sitemap.xml') { await sendText(res, req, await sitemapXml(publicDir), 'application/xml; charset=utf-8'); return true; }
   if (pathname === '/pricing' || pathname === '/pricing/') {
     const template = await fs.readFile(path.join(publicDir, 'pricing.html'), 'utf8');

@@ -1,9 +1,10 @@
 // API reference pages: grouped navigation, guide pages, the model directory,
 // one page per model, and search across all of them.
 import { $, $$, defaultSeconds, escapeHtml, formatNumber, loadCatalog, lowestPrice, modelFacts, modelLogoHtml, modelSpecSections, state, typeLabel, valuesText } from './core.js?v=11';
-import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=24';
-import { guidePages } from './docs-guides.js?v=13';
+import { codeBlock, mountSampleWidget, sampleWidgetHtml } from './docs.js?v=25';
+import { guidePages } from './docs-guides.js?v=14';
 import { icon } from './icons.js?v=2';
+import { PAGE_META, fullTitle } from './page-meta.js?v=1';
 
 const TYPES = ['image', 'video', 'music'];
 const MODELS_PATH = '/docs/models';
@@ -302,19 +303,24 @@ function homePage(pages) {
 // ---------------------------------------------------------------- navigation
 
 let builtFor = null;
-function renderNav(pages) {
-  const nav = $('#docsNav');
-  if (builtFor !== state.catalog) {
-    builtFor = state.catalog;
-    searchIndex = null;
+/** The docs menu for the current catalog. */
+export function docsNavHtml(pages = guidePages(state.catalog)) {
     const guideGroup = group => `<div class="docs-nav-group"><b>${group}</b>${group === '入门' ? link('/docs', '快速开始') : ''}${pages.filter(page => page.group === group).map(page => link(`/docs/${page.id}`, page.title)).join('')}</div>`;
     const [start, ...others] = [...new Set(pages.map(page => page.group))];
-    nav.innerHTML = `${guideGroup(start)}
+    return `${guideGroup(start)}
       <div class="docs-nav-group is-directory"><b>模型</b>${link(MODELS_PATH, `全部模型<span>${state.catalog.length}</span>`)}</div>
       ${TYPES.map(type => [type, state.catalog.filter(model => model.type === type)]).filter(([, items]) => items.length).map(([type, items]) => `<div class="docs-nav-group is-models"><b>${typeLabel(type)}</b>${modelFamilies(items).map(family => family.models.length === 1
         ? link(modelPath(family.models[0]), `${modelLogoHtml(family.models[0])}${escapeHtml(family.models[0].name)}`)
         : `<details><summary>${modelLogoHtml(family.models[0])}${escapeHtml(family.name)}<span>${family.models.length}</span>${icon('chevronDown')}</summary>${family.models.map(model => link(modelPath(model), escapeHtml(model.name))).join('')}</details>`).join('')}</div>`).join('')}
       ${others.map(guideGroup).join('')}`;
+}
+
+function renderNav(pages) {
+  const nav = $('#docsNav');
+  if (builtFor !== state.catalog) {
+    builtFor = state.catalog;
+    searchIndex = null;
+    nav.innerHTML = docsNavHtml(pages);
   }
   const path = location.pathname.replace(/(.)\/+$/, '$1');
   $$('a', nav).forEach(item => {
@@ -341,6 +347,45 @@ function markOutline() {
 
 // ---------------------------------------------------------------- render
 
+const MODEL_ALIASES = [[/^kling/, '可灵'], [/^wan/, '万相']];
+function modelMeta(model) {
+  const price = lowestPrice(model);
+  const alias = MODEL_ALIASES.find(([pattern]) => pattern.test(model.id))?.[1];
+  return {
+    metaTitle:`${model.name} API 价格与调用文档`,
+    description:`${model.name}${alias ? `（${alias}）` : ' '}${typeLabel(model.type)}生成 API${model.description ? `：${model.description}` : ''}。${price ? `${formatNumber(price.credits, 4)} 积分 / ${price.unit}${price.from ? '起' : ''}，约 ¥${formatNumber(price.yuan, 4)}。` : ''}兼容 OpenAI 的接口，附参数说明和 Python、Node.js、cURL 示例。`,
+  };
+}
+
+/** The page at a docs address: its HTML plus the title and description search engines show. */
+function buildPage(path) {
+  const pages = guidePages(state.catalog);
+  let id = '';
+  try { id = decodeURIComponent(path.slice('/docs/'.length)); } catch { /* a broken address has no page */ }
+  if (path === '/docs') return { ...homePage(pages), metaTitle:PAGE_META[path].title, description:PAGE_META[path].description };
+  if (path === MODELS_PATH) return { ...directoryPage(), metaTitle:PAGE_META[path].title, description:PAGE_META[path].description };
+  const model = id.startsWith('models/') && state.catalog.find(item => item.id === id.slice('models/'.length));
+  if (model) return { ...modelPage(model), ...modelMeta(model) };
+  const guide = pages.find(page => page.id === id);
+  if (guide) return { ...guidePage(guide, pages), metaTitle:`${guide.title} · 接口文档`, description:`GuGu AI 开放平台接口文档：${guide.summary}` };
+  return { missing:true, title:'页面不存在', metaTitle:'页面不存在', html:`<div class="empty-panel"><p>没有找到这篇文档</p><span>模型可能已更新，可以在全部模型里查找。</span>${link(MODELS_PATH, '查看全部模型', ' class="secondary-button compact"')}</div>` };
+}
+const pageClass = page => `docs-page${page.outline ? ' has-outline' : ''}${page.wide ? ' is-wide' : ''}`;
+
+/** A docs page for the server, drawn from the given catalog. */
+export function docsPageFor(path, { catalog, baseUrl }) {
+  Object.assign(state, { catalog, baseUrl });
+  const page = buildPage(path);
+  const html = path === MODELS_PATH ? page.html.replace('aria-live="polite"></div>', () => `aria-live="polite">${directoryRows()}</div>`) : page.html;
+  return { ...page, html, className:pageClass(page) };
+}
+
+/** Every docs address that can be found through search. */
+export function publicDocPaths({ catalog, baseUrl }) {
+  Object.assign(state, { catalog, baseUrl });
+  return ['/docs', MODELS_PATH, ...guidePages(catalog).map(page => `/docs/${page.id}`), ...catalog.map(modelPath)];
+}
+
 let latest = 0;
 let shown = null;
 export async function renderDocs(path, { redirect = () => {} } = {}) {
@@ -349,7 +394,7 @@ export async function renderDocs(path, { redirect = () => {} } = {}) {
   const hash = decodeURIComponent(location.hash.slice(1));
   if (path === '/docs' && hash && legacyDocsPath(hash)) { redirect(legacyDocsPath(hash)); return; }
   try { await loadCatalog(); }
-  catch (error) { body.innerHTML = `<div class="empty-panel"><p>文档读取失败</p><span>${escapeHtml(error.message)}</span></div>`; return; }
+  catch (error) { if (turn > 1 || body.querySelector('.empty-state')) body.innerHTML = `<div class="empty-panel"><p>文档读取失败</p><span>${escapeHtml(error.message)}</span></div>`; return; }
   if (turn !== latest) return;
   // Moving between sections of the open page only scrolls; the chosen code samples stay.
   if (shown?.path === path && shown.catalog === state.catalog && path !== MODELS_PATH) {
@@ -360,15 +405,11 @@ export async function renderDocs(path, { redirect = () => {} } = {}) {
   }
   shown = { path, catalog:state.catalog };
   const pages = guidePages(state.catalog);
-  const id = decodeURIComponent(path.slice('/docs/'.length));
   if (path === MODELS_PATH && TYPES.includes(hash)) Object.assign(directory, { type:hash, features:[], query:'' });
-  const guide = pages.find(page => page.id === id);
-  const model = id.startsWith('models/') && state.catalog.find(item => item.id === id.slice('models/'.length));
-  const page = path === '/docs' ? homePage(pages) : path === MODELS_PATH ? directoryPage() : model ? modelPage(model) : guide ? guidePage(guide, pages)
-    : { title:'页面不存在', html:`<div class="empty-panel"><p>没有找到这篇文档</p><span>模型可能已更新，可以在全部模型里查找。</span>${link(MODELS_PATH, '查看全部模型', ' class="secondary-button compact"')}</div>` };
-  body.className = `docs-page${page.outline ? ' has-outline' : ''}${page.wide ? ' is-wide' : ''}`;
+  const page = buildPage(path);
+  body.className = pageClass(page);
   body.innerHTML = page.html;
-  document.title = shown.title = path === '/docs' ? '接口文档 · GuGu AI 开放平台' : `${page.title} · 接口文档 · GuGu AI 开放平台`;
+  document.title = shown.title = fullTitle(page.metaTitle);
   for (const [name, item] of page.samples || []) if (item) mountSampleWidget(name, item);
   if (path === MODELS_PATH) renderDirectoryRows();
   if (page.outline) {

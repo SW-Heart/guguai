@@ -86,6 +86,7 @@ import { createRuntimeLifecycle } from './services/runtime-lifecycle.mjs';
 import { bodyBuffer, bodyForm, bodyJson, mutationAllowed, publicHttpErrorBody, publicHttpErrorMessage, requestTraceId, requestUrl, sendJson, sendText } from './server/http-protocol.mjs';
 import { isDesktopRequest, serveFile, serveStatic, staticCacheControl, staticEntryFile } from './server/static.mjs';
 import { serveSeoRoute } from './server/seo.mjs';
+import { serveApiSitePage } from './server/api-site-pages.mjs';
 import { createAuthRouteHandler } from './server/routes/auth.mjs';
 import { createAccountRouteHandler } from './server/routes/account.mjs';
 import { createDramaRouteHandler } from './server/routes/drama.mjs';
@@ -3648,13 +3649,11 @@ const apiSiteDir = path.join(here, 'api-site');
 async function serveApiSite(req, res, url) {
   if (!['GET', 'HEAD'].includes(req.method)) return sendJson(res, 405, { error:'不支持的请求方式' });
   const pathname = url.pathname.replace(/(.)\/+$/, '$1');
-  // Page routes have no file extension; the platform's router decides what
-  // they show, including its own "page not found" view.
-  // Model ids contain dots (/docs/models/seedance-2.5), so docs pages are never files.
-  const file = /\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith('/docs/') ? pathname : '/index.html';
+  // Pages are sent with their text already in place; unknown addresses answer 404.
+  if (await serveApiSitePage(res, req, pathname, { siteDir:apiSiteDir, catalog:apiModelCatalog, origin:apiSiteUrl(req) })) return;
   // Its home page shows the same works as the website, from the same files.
   const shared = /^\/(?:media\/works|images\/showcase)\/[\w-]+\.(?:webp|mp4)$/.test(pathname);
-  return await serveStatic(res, file, req, { publicDir:shared ? publicDir : apiSiteDir, appOnly:false, sendJson });
+  return await serveStatic(res, pathname, req, { publicDir:shared ? publicDir : apiSiteDir, appOnly:false, sendJson });
 }
 function isApiSiteRequest(req) {
   if (apiSitePort && req.socket?.localPort === apiSitePort) return true;
