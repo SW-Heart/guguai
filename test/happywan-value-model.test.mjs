@@ -23,8 +23,8 @@ test('HappyWan 特价 is configured from admin routes like the other special-off
     const model = publicVideoCapabilitiesWithControls().models.find(item => item.id === 'happywan-value');
     assert.equal(model.label, 'HappyWan 特价');
     assert.equal(model.iconKey, 'wan');
-    assert.match(model.description, /按次计费/);
-    assert.match(model.description, /参考视频时长按相同单价另计/);
+    assert.match(model.description, /按次付费/);
+    assert.match(model.description, /参考视频时长另计费/);
     for (const mode of model.modes) assert.deepEqual(mode.qualityOptions, ['480p', '720p', '1080p']);
     for (const route of routes) {
       const request = validateControlledVideoRequest({ modelId: 'happywan-value', quality: route.quality, duration: 10 });

@@ -20,7 +20,7 @@ test('video catalog exposes Minimax H3 as available in launch order', () => {
   ]);
   const minimaxH315s = models.find(model => model.id === VIDEO_MODEL_IDS.MINIMAX_H3_15S);
   assert.equal(minimaxH315s?.availability, 'available');
-  assert.equal(minimaxH315s?.description, '支持最多 9 张参考图片 + 3 段参考音频，1～15 秒视频生成');
+  assert.equal(minimaxH315s?.description, '花费很低，适合社交短视频和批量试稿；大动作场面容易出瑕疵');
   assert.equal(minimaxH315s?.modes.find(mode => mode.generationType === 'TEXT')?.pricing, null, '价格由后台调用线路决定');
   assert.deepEqual(minimaxH315s?.modes.find(mode => mode.generationType === 'REFERENCE')?.referenceLimits, { image: 9, video: 0, audio: 3, total: 12 });
   assert.ok(capabilities.routing.length > 0);

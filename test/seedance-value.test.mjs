@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
-import { publicVideoCapabilities, validateVideoRequest } from '../lib/video-capabilities.mjs';
+import { VIDEO_MODEL_IDS, publicVideoCapabilities, validateVideoRequest } from '../lib/video-capabilities.mjs';
 import { modelControl, publicVideoCapabilitiesWithControls } from '../lib/model-controls.mjs';
 import { createModelRoute, ensureDefaultModelRoutes, listModelRoutes, publicModelPrices, selectModelRoute, updateRoutePolicy, updateModelRoute, modelRouteCharge } from '../lib/model-routes.mjs';
 import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
 
-const description = '按次计费，生成较长的视频更划算；质量与标准版相同，生成时间稍长';
+const description = '与标准版画质相同，按次付费，视频越长越划算；出片稍慢，适合不赶时间时用';
 
 for (const [version, quality] of [['wan-3.0', '480p'], ['wan-3.0', '720p'], ['wan-3.0', '1080p'], ['2.0', '1080p'], ['2.5', '1080p'], ['2.0-fast', '480p'], ['2.0-fast', '720p'], ['2.0-mini', '480p'], ['2.0-mini', '720p'], ['2.0-mini', '1080p']]) {
   test(`${version === 'wan-3.0' ? 'Wan 3.0' : `Seedance ${version}`} 特价 ${quality} has matching capabilities and independent configurable routes`, () => {
@@ -83,6 +83,40 @@ test('stored 特价 descriptions drop the lower-quality and low success-rate wor
     closeDatabase();
     openDatabase({ file });
     assert.equal(stored('wan-3.0-value'), '后台自定义说明');
+  } finally {
+    closeDatabase();
+    resetForTests();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('stored descriptions are replaced once with the strength-based text and later edits are kept', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(tmpdir(), 'model-descriptions-'));
+  const file = path.join(dir, 'studio.db');
+  const reopen = () => { closeDatabase(); openDatabase({ file }); };
+  const stored = modelId => sql('SELECT description FROM model_controls WHERE model_id = :modelId').get({ modelId }).description;
+  const write = (modelId, text) => sql('UPDATE model_controls SET description = :text WHERE model_id = :modelId').run({ modelId, text });
+  try {
+    resetForTests();
+    openDatabase({ file });
+    for (const { model_id: modelId, description: text } of sql('SELECT model_id, description FROM model_controls').all()) {
+      if ([VIDEO_MODEL_IDS.VEO, VIDEO_MODEL_IDS.VEO_31, VIDEO_MODEL_IDS.OAI].includes(modelId)) continue;
+      assert.doesNotMatch(text, /\d+ ?(?:秒|张|段)|\d+p|\dK/, `${modelId} describes strengths, not options`);
+    }
+    sql("DELETE FROM schema_meta WHERE key = 'model_descriptions_by_strength'").run();
+    write('seedance-2.6', '最长 45 秒，支持 720p、1080p、4K');
+    write('midjourney', '后台旧说明');
+    write(VIDEO_MODEL_IDS.VEO_31, '未在售说明');
+    reopen();
+    assert.match(stored('seedance-2.6'), /快节奏动作/);
+    assert.match(stored('midjourney'), /艺术感/);
+    assert.equal(stored(VIDEO_MODEL_IDS.VEO_31), '未在售说明');
+    write('midjourney', '后台新说明');
+    reopen();
+    assert.equal(stored('midjourney'), '后台新说明');
   } finally {
     closeDatabase();
     resetForTests();
