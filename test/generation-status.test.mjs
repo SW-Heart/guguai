@@ -56,7 +56,7 @@ test('canvas cards share status tones and the redesigned modules are cache-buste
   const read=path=>readFileSync(new URL(`../public/${path}`,import.meta.url),'utf8');
   const source=read('features/drama/director-workspace.js');
   const css=read('styles.css');
-  assert.ok(source.includes("./generation-status.js?v=6"));
+  assert.ok(source.includes("./generation-status.js?v=7"));
   assert.ok(source.includes("./canvas-icons.js?v=2"));
   assert.ok(read('features/drama/generation-status.js').includes("./canvas-icons.js?v=2"));
   for(const tone of ['waiting','active','done','danger','locked'])assert.ok(css.includes(`[data-tone=${tone}]`),tone);
@@ -65,10 +65,10 @@ test('canvas cards share status tones and the redesigned modules are cache-buste
   assert.match(css,/\.dw-frame-caption\{position:absolute;left:0;right:0;top:auto;bottom:calc\(100% \+ 6px\)/);
   assert.ok(Number(read('index.html').match(/\/styles\.css\?v=(\d+)\b/)?.[1])>=340);
   assert.ok(Number(read('index.html').match(/\/app\.js\?v=(\d+)\b/)?.[1])>=454);
-  assert.ok(read('app.js').includes("./drama-studio.js?v=365"));
-  assert.ok(read('app.js').includes("./features/agent/workspace.js?v=232"));
-  assert.ok(read('drama-studio.js').includes("./features/drama/director-workspace.js?v=254"));
-  assert.ok(read('features/agent/workspace.js').includes("../drama/director-workspace.js?v=254"));
+  assert.ok(read('app.js').includes("./drama-studio.js?v=366"));
+  assert.ok(read('app.js').includes("./features/agent/workspace.js?v=233"));
+  assert.ok(read('drama-studio.js').includes("./features/drama/director-workspace.js?v=255"));
+  assert.ok(read('features/agent/workspace.js').includes("../drama/director-workspace.js?v=255"));
 });
 
 test('an automatically retried job keeps showing as running instead of queued',()=>{
@@ -76,4 +76,22 @@ test('an automatically retried job keeps showing as running instead of queued',(
   assert.equal(generationTaskStatus({status:'queued',progressStage:'queued'}),'queued');
   assert.equal(generationTaskStatus({status:'failed'}),'failed');
   assert.equal(generationTaskStatus(null),undefined);
+});
+
+test('a failed frame explains the reason and the next step',()=>{
+  const html=renderGenerationPlaceholder('failed',{failure:{message:'画面描述中的“<b>”未通过检查',suggestion:'请换个说法后重试。 本次预扣积分已退回。'}});
+  assert.match(html,/role="alert"/);
+  assert.match(html,/生成失败/);
+  assert.match(html,/dw-frame-failure-reason">画面描述中的“&#60;b&#62;”未通过检查</);
+  assert.match(html,/dw-frame-failure-suggestion">请换个说法后重试。 本次预扣积分已退回。</);
+  // Messages that already say 失败 are not repeated under a second title.
+  const titled=renderGenerationPlaceholder('failed',{failure:{message:'参考图片上传失败',suggestion:'请重新上传'}});
+  assert.match(titled,/dw-frame-state-label">参考图片上传失败</);
+  assert.doesNotMatch(titled,/生成失败|failure-reason/);
+  const unknown=renderGenerationPlaceholder('failed',{failure:{message:'生成失败，服务未返回具体原因'}});
+  assert.match(unknown,/dw-frame-failure-reason">服务未返回具体原因</);
+  assert.doesNotMatch(renderGenerationPlaceholder('failed'),/dw-frame-failure/);
+  assert.doesNotMatch(renderGenerationPlaceholder('running',{failure:{message:'旧原因'}}),/旧原因/);
+  const source=readFileSync(new URL('../public/features/drama/director-workspace.js',import.meta.url),'utf8');
+  assert.equal(source.match(/failure:task\?\.failure/g)?.length,3);
 });

@@ -31,14 +31,31 @@ export function generationFrameState(status,hasMedia=false){
   return Object.hasOwn(presentation,status)?status:'queued';
 }
 
-export function renderGenerationPlaceholder(state,{kind='image',progress=null}={}){
+const escape=value=>String(value).replace(/[&<>"']/g,char=>`&#${char.charCodeAt(0)};`);
+// Why a generation failed and what to do next, in the words the server gives.
+function failureCopy(failure){
+  const message=String(failure?.message||'').trim(),suggestion=String(failure?.suggestion||'').trim();
+  // A message such as "参考图片上传失败" already is the title; do not repeat it.
+  const titled=/失败$/.test(message);
+  return {
+    title:titled?message:presentation.failed.label,
+    reason:titled?'':message.replace(/^生成失败[，,。]\s*/,''),
+    suggestion,
+  };
+}
+
+export function renderGenerationPlaceholder(state,{kind='image',progress=null,failure=null}={}){
   const phase=Object.hasOwn(presentation,state)?state:'queued';
   const {label,icon}=presentation[phase];
+  if(phase==='failed'){
+    const {title,reason,suggestion}=failureCopy(failure);
+    return `<div class="dw-frame-placeholder" data-phase="failed" role="alert"><span class="dw-frame-aura" aria-hidden="true"></span><span class="dw-frame-state-icon" aria-hidden="true">${canvasIcon(icon)}</span><span class="dw-frame-state-text"><span class="dw-frame-state-label">${escape(title)}</span></span>${reason?`<span class="dw-frame-failure-reason">${escape(reason)}</span>`:''}${suggestion?`<span class="dw-frame-failure-suggestion">${escape(suggestion)}</span>`:''}</div>`;
+  }
   const glyph=canvasIcon(phase==='draft'?(kind==='audio'?'music':kind==='video'?'video':'image'):icon);
   const value=Number(progress);
   const percentage=measured.has(phase)&&Number.isFinite(value)&&value>0?Math.min(99,Math.round(value)):null;
   const meter=percentage!==null
     ?`<progress max="100" value="${percentage}" aria-label="生成进度"></progress>`
     :busy.has(phase)?'<span class="dw-frame-meter" aria-hidden="true"></span>':'';
-  return `<div class="dw-frame-placeholder" data-phase="${phase}" role="${phase==='failed'?'alert':'status'}"><span class="dw-frame-aura" aria-hidden="true"></span><span class="dw-frame-state-icon" aria-hidden="true">${glyph}</span><span class="dw-frame-state-text"><span class="dw-frame-state-label">${label}</span>${percentage===null?'':`<span class="dw-frame-progress-label">${percentage}%</span>`}</span>${meter}</div>`;
+  return `<div class="dw-frame-placeholder" data-phase="${phase}" role="status"><span class="dw-frame-aura" aria-hidden="true"></span><span class="dw-frame-state-icon" aria-hidden="true">${glyph}</span><span class="dw-frame-state-text"><span class="dw-frame-state-label">${label}</span>${percentage===null?'':`<span class="dw-frame-progress-label">${percentage}%</span>`}</span>${meter}</div>`;
 }

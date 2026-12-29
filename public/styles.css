@@ -5314,6 +5314,12 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 .dw-generation-frame[data-state=saving]{--tone-line:rgba(99,102,241,.26)}
 .dw-generation-frame[data-state=failed]{--tone:#d4515b;--tone-soft:rgba(228,88,98,.1);--tone-line:rgba(212,81,91,.3);--tone-ink:var(--theme-danger, #b23f4a);--label-ink:var(--theme-danger, #9f3440)}
 .dw-generation-frame[data-state=failed] .dw-frame-placeholder{background:linear-gradient(160deg,var(--theme-panel, #fffbfb),var(--theme-surface, #fff2f3));box-shadow:0 1px 2px rgba(120,40,50,.05),0 10px 26px rgba(178,63,74,.08)}
+/* Failed cards grow with the explanation instead of cutting it off. */
+.dw-frame-placeholder[data-phase=failed]{bottom:auto;min-height:100%;gap:6px;padding:12px;overflow:visible}
+.dw-frame-placeholder[data-phase=failed] .dw-frame-state-icon{width:32px;height:32px}
+.dw-frame-placeholder[data-phase=failed] .dw-frame-state-icon svg{width:16px;height:16px}
+.dw-frame-failure-reason,.dw-frame-failure-suggestion{max-width:100%;overflow-wrap:anywhere;font:500 12px/1.5 var(--sans);color:var(--cv-ink)}
+.dw-frame-failure-suggestion{font-size:11.5px;font-weight:400;color:var(--cv-muted)}
 .dw-generation-frame[data-state=cancelled]{--tone:#8b90a6;--tone-soft:rgba(139,144,166,.1);--tone-line:rgba(139,144,166,.26);--tone-ink:var(--theme-muted, #6b7088);--label-ink:var(--cv-muted)}
 .dw-generation-frame[data-state=cancelled] .dw-frame-placeholder{background:linear-gradient(160deg,var(--theme-panel, #fbfbfd),var(--theme-panel, #f3f4f8));box-shadow:none}
 .dw-generation-frame[data-state=submitting] .dw-frame-state-icon svg{animation:dw-frame-spin 1s linear infinite}

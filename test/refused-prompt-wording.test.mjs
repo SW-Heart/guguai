@@ -46,6 +46,9 @@ test('the user is told to change the words, and the job is still not sent again'
     assert.equal(excluded.message, '排除内容中的“plain clothes”无法使用');
     assert.match(excluded.suggestion, /删除或换个说法/);
     assert.equal(__test.generationFailure(task(EXCLUDED, 'a bride')).message, '排除内容中有无法使用的词');
+    const SAFETY = '400 The prompt or image was rejected by the safety system (request id: a) (request id: b)';
+    assert.equal(__test.generationFailure(task(SAFETY, 'a lantern')).message, '画面描述未通过内容安全检查');
+    assert.equal(__test.generationFailure({ ...task(SAFETY, 'a lantern'), referenceAssetIds:['asset-1'] }).message, '画面描述或参考图片未通过内容安全检查');
     const error = Object.assign(new Error(UNNAMED), { upstreamStatus:400 });
     assert.equal(generationRetryAllowed(task('', PROMPT), error, new Date().toISOString(), { hasNextRoute:true }), false);
   } finally { await rm(dir, { recursive:true, force:true }); }

@@ -28,8 +28,8 @@ test('feedback entry is wired into the account menu and versioned imports', asyn
   assert.ok(menu.includes('id="feedbackButton"'));
   assert.ok(menu.indexOf('id="feedbackButton"') < menu.indexOf('id="accountSettingsButton"'));
   assert.ok(html.includes('id="feedbackDialog"'));
-  assert.ok(html.includes('/app.js?v=715'));
-  assert.ok(html.includes('/styles.css?v=470'));
+  assert.ok(html.includes('/app.js?v=716'));
+  assert.ok(html.includes('/styles.css?v=471'));
   assert.ok(app.includes("./features/feedback/controller.js?v=1"));
   assert.ok(adminHtml.includes('/guguadmin.js?v=121'));
   assert.ok(adminHtml.includes('/guguadmin.css?v=45'));

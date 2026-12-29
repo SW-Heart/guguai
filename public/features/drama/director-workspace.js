@@ -35,7 +35,7 @@ import { mountReferenceCanvas } from '../../vendor/director/reference-canvas.js?
 import { normalizeDirectorWorkspace, persistCanvasSnapshot, applyDirectorEdit } from './director-actions.js?v=33';
 import { trialUsesFor } from '../credits/trial.js?v=1';
 import { canvasGenerationModels, canvasGenerationOptions, canvasGenerationPayload, canvasGenerationModeLabels, canvasGenerationModeDescriptions, canvasGenerationModelIcon, canvasGenerationQualityLabel, canvasGenerationFrameSize, canvasMidjourneyGroupSize, createCanvasGenerationDraft, reconcileCanvasGenerationDraft } from './canvas-generation.js?v=51';
-import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=6';
+import { generationFrameState, generationTaskStatus, renderGenerationPlaceholder } from './generation-status.js?v=7';
 import { generationPromptCodec, generationPromptMarkup, generationPromptSegments, removeGenerationMention, generationSelection, restoreGenerationSelection, bindGenerationRichPrompt } from './canvas-generation-editor.js?v=6';
 import { canvasIcon } from './canvas-icons.js?v=2';
 import { addGenerationReference, admitLinkedReference, hydrateGenerationReferences } from './canvas-generation-references.js?v=43';
@@ -503,8 +503,8 @@ export function createDirectorWorkspace(host, bridge) {
     return `<button type="button" class="dw-frame-action dw-frame-4k" data-upscale-4k="${escape(nodeId)}" data-task-id="${escape(task.id)}" title="${label}" aria-label="${label}">4K</button>`;
   }
   // Every generated picture or clip uses the same frame, whoever asked for it.
-  function resultFrame({state,kind,media,caption,progress,extra=''}){
-    const body=media?.kind==='audio'?`<div class="dw-speech-result">${canvasIcon('music')}<audio controls preload="none" data-canvas-src="${escape(media.url)}" aria-label="${escape(caption)}"></audio></div>`:media?`<${media.kind==='video'?'video controls playsinline preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(caption)}"`:''}>${media.kind==='video'?'</video>':''}`:renderGenerationPlaceholder(state,{kind,progress});
+  function resultFrame({state,kind,media,caption,progress,failure,extra=''}){
+    const body=media?.kind==='audio'?`<div class="dw-speech-result">${canvasIcon('music')}<audio controls preload="none" data-canvas-src="${escape(media.url)}" aria-label="${escape(caption)}"></audio></div>`:media?`<${media.kind==='video'?'video controls playsinline preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(caption)}"`:''}>${media.kind==='video'?'</video>':''}`:renderGenerationPlaceholder(state,{kind,progress,failure});
     return `<div class="dw-generation-frame dw-manual-frame" data-state="${escape(state)}" data-kind="${escape(kind)}" aria-label="${escape(caption)}">${body}${extra}<span class="dw-frame-caption">${escape(caption)}</span></div>`;
   }
   const entityIcons={character:'user-round',location:'map-pin',prop:'package'};
@@ -535,14 +535,14 @@ export function createDirectorWorkspace(host, bridge) {
         // A picture from a character, location or prop card can become its main picture.
         const primary=parent?.entity&&task?.status==='completed'?primaryResult(liveDrafts(),parent,id=>bridge.task(id))?.id===draft.id:null;
         const badge=primary===true?'<span class="dw-frame-badge">主图</span>':primary===false?`<button type="button" class="dw-frame-action" data-set-primary="${escape(draft.id)}">设为主图</button>`:'';
-        return resultFrame({state,kind:draft.type,media,caption,progress:task?.progress,extra:badge+frame4k(n.id,task,media)});
+        return resultFrame({state,kind:draft.type,media,caption,progress:task?.progress,failure:task?.failure,extra:badge+frame4k(n.id,task,media)});
       }
       if(isInlineGenerator(draft)){
         const output=displayedResult(liveDrafts(),draft);
         if(draft.status==='submitting'||output){
           const task=output&&bridge.task(output.taskId),media=draft.status==='submitting'?null:output&&bridge.media(output.taskId);
           const state=generationFrameState(draft.status==='submitting'?'queued':generationTaskStatus(task)||output?.status||'queued',Boolean(media));
-          return resultFrame({state,kind:draft.type,media,caption:renamed||(draft.type==='audio'&&task?.speechMode==='design'?task.voiceName:'')||(draft.status==='submitting'?draft.prompt:output?.prompt)||draft.prompt||n.title,progress:task?.progress});
+          return resultFrame({state,kind:draft.type,media,caption:renamed||(draft.type==='audio'&&task?.speechMode==='design'?task.voiceName:'')||(draft.status==='submitting'?draft.prompt:output?.prompt)||draft.prompt||n.title,progress:task?.progress,failure:task?.failure});
         }
       }
       // Description cards keep their text and display results beside them.
@@ -570,7 +570,7 @@ export function createDirectorWorkspace(host, bridge) {
     if(n.kind==='generation'){
       const task=bridge.task(n.taskId),media=bridge.media(n.taskId);
       const status=n.item.placeholder?n.item.status:generationTaskStatus(task)||'queued';
-      return resultFrame({state:generationFrameState(status,Boolean(media)),kind:n.item.type,media,caption:n.title,progress:task?.progress,extra:frame4k(n.id,task,media)});
+      return resultFrame({state:generationFrameState(status,Boolean(media)),kind:n.item.type,media,caption:n.title,progress:task?.progress,failure:task?.failure,extra:frame4k(n.id,task,media)});
     }
     // Characters, locations, props and shots from older projects.
     const t=bridge.task(n.taskId);const media=n.media||bridge.media(n.taskId);const action=workspace().plan?.actions?.find(a=>a.targetId===n.id&&['running','failed'].includes(a.status));
@@ -584,7 +584,7 @@ export function createDirectorWorkspace(host, bridge) {
     const meta=n.kind==='shot'?`${n.item.duration} 秒 · ${n.item.aspectRatio} · ${n.item.videoVersions?.length||0} 个版本`:'';
     const picture=media?`<${media.kind==='video'?'video controls preload="none"':'img'} ${media.kind==='video'?'data-preview-src':'data-canvas-src'}="${escape(media.url)}" ${media.kind==='image'?`alt="${escape(n.title)}"`:''} class="dw-entity-picture">${media.kind==='video'?'</video>':''}`:'';
     return productionCard({id:n.id,icon:kindIcon,label:kindLabel,name:n.title,state,tone,progress,status:locked?'已锁定':`${status}${progress===null?'':` ${progress}%`}`,media:picture,
-      prompt:String(n.kind==='resource'?n.text:n.item.script||n.item.prompt||n.text||'').trim(),placeholder:'双击填写画面描述',foot:meta?`<span>${escape(meta)}</span>`:''});
+      prompt:String(n.kind==='resource'?n.text:n.item.script||n.item.prompt||n.text||'').trim(),placeholder:'双击填写画面描述',foot:[meta,state==='failed'&&t?.status==='failed'?t.failure?.message:''].filter(Boolean).map(text=>`<span>${escape(text)}</span>`).join('')});
   }
   function nodeBounds(node) {
     const width=Math.max(1,Number(node?.width)||280)*(Number(node?.scaleX)||1);

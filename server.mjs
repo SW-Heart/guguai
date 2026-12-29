@@ -612,6 +612,10 @@ function generationFailure(task) {
     const label = number ? `第 ${number} 张参考图` : '参考图片';
     return { ...base, message: `${label}未通过内容安全检查`, suggestion: `请更换或移除触发检查的${label}后重试。` };
   }
+  // The channel refused "the prompt or image" without saying which one.
+  if (code === 'CONTENT_REJECTED' && /prompt or image/i.test(raw) && task.referenceAssetIds?.length) {
+    return { ...base, message: '画面描述或参考图片未通过内容安全检查', suggestion: '请修改画面描述中可能涉及敏感、违规或侵权的内容，或更换参考图片后重试。' };
+  }
   if (code === 'CONTENT_REJECTED' && isPromptContentRejection({ message: raw })) {
     return { ...base, message: '画面描述未通过内容安全检查', suggestion: '请修改画面描述中可能涉及敏感、违规或侵权的内容后重试。' };
   }
