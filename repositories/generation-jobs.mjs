@@ -143,8 +143,8 @@ const LONG_IMAGE_JOB_SQL = `(generation_jobs.kind = 'generation' AND EXISTS (
         ))`;
 const LANE_SQL = Object.freeze({ all:'', image:`AND ${LONG_IMAGE_JOB_SQL}`, general:`AND NOT ${LONG_IMAGE_JOB_SQL}` });
 
-/** lane: 'image' takes only long-running image jobs, 'general' everything else. */
-export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [], lane = 'all' } = {}) {
+/** lane: 'image' takes only long-running image jobs, 'general' everything else. holdNew leaves generations that have not begun in the queue. */
+export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [], lane = 'all', holdNew = false } = {}) {
   if (!Object.hasOwn(LANE_SQL, lane)) throw new Error('任务分组无效');
   const normalizedOwner = String(owner || '').trim();
   if (!normalizedOwner) throw new Error('任务执行器标识不能为空');
@@ -170,6 +170,7 @@ export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseM
         )
         ${excludedWhere}
         ${LANE_SQL[lane]}
+        ${holdNew ? "AND kind != 'generation'" : ''}
       ORDER BY next_run_at ASC, created_at ASC, id ASC
       LIMIT :limit`).all({ now, limit: candidateLimit, ...excludedParams });
     const claimed = [];
@@ -199,6 +200,15 @@ export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseM
     }
     return claimed;
   });
+}
+
+/** Makes jobs a stopped server process still holds available at once instead of when their lease runs out. */
+export function releaseAbandonedGenerationJobs(owner, now = Date.now()) {
+  return sql(`
+    UPDATE generation_jobs
+    SET state = 'pending', lease_owner = NULL, lease_until = NULL, updated_at = :now
+    WHERE state = 'leased' AND lease_owner != :owner
+  `).run({ owner, now }).changes;
 }
 
 export function renewGenerationJobLease({ id, owner, leaseToken, leaseUntil = Date.now() + 300_000, now = Date.now() } = {}) {

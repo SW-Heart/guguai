@@ -37,7 +37,8 @@ import { closeDatabase, openDatabase, resolveDbFile, sql, tx } from './lib/db.mj
 import { chargeGenerationBatchMicro, chargeGenerationMicro, configureLedger, markLlmBillingReconcile, recentCreditEntries, refundGenerationMicro, releaseLlmCredits, reserveLlmCredits, settleLlmCredits, walletOf } from './lib/ledger.mjs';
 import { onboardingPending } from './lib/onboarding.mjs';
 import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listLyricsGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
-import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
+import { clearGenerationHold, generationHoldActive, lostByRestart, prepareInterruptedResubmission } from './services/generation-hold.mjs';
+import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, releaseAbandonedGenerationJobs, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
 import { STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
 import { callLlm, isLlmConfigured, llmConfigFromEnv } from './lib/llm-client.mjs';
 import { buildVideoPayload, billsReferenceVideoSeconds, VIDEO_MODEL_IDS, LEGACY_VIDEO_MODEL_IDS, MINIMAX_H3_15S_DEFAULT_PRICING_BY_QUALITY } from './lib/video-capabilities.mjs';
@@ -217,6 +218,7 @@ const generationJobPolicy = createGenerationJobPolicy({
   },
 });
 const generationJobOwner = `${process.pid}:${randomUUID()}`;
+const serverStartedAt = Date.now();
 const generationJobGuards = new Map();
 const desktopDirectDeliveryGraceMs = Math.max(10_000, Number(process.env.DESKTOP_DIRECT_DELIVERY_GRACE_SECONDS || 120) * 1_000);
 // The web surface is a public product page. The creator workspace is served
@@ -2894,7 +2896,7 @@ async function reconcileMissingProviderTaskId(userId, task) {
   task.creditStatus = 'charged';
   task.submissionUncertain = true;
   task.submissionUncertainAt ||= task.updatedAt || task.createdAt || now();
-  task.error ||= '服务中断时未能确认上游任务 ID，任务保留待核对且不会自动退款';
+  task.error ||= '服务中断时未能确认上游任务 ID，正在核对结果，超时未返回将自动退款';
   if (providerTaskIdTimedOut(task)) {
     await failMissingProviderTaskId(userId, task);
     return;
@@ -2925,12 +2927,20 @@ async function reconcileGenerationRefund(userId, task) {
   }
 }
 
+async function resubmitInterruptedGeneration(userId, task) {
+  // Saved before anything is sent: another restart must not submit it again.
+  await saveGenerationWithRetry(userId, task, 'generation-resubmitted-after-restart');
+  console.warn('[recovery] interrupted generation submitted again', { generationId:task.id, modelId:task.modelId, provider:task.provider });
+  return startGeneration(userId, task, { deferPolling:true });
+}
+
 function processGenerationTask(userId, task, kind = 'generation') {
   if (kind === 'refund_reconcile') return reconcileGenerationRefund(userId, task);
   if (kind === 'archive') return resumeGenerationArchive(userId, task);
   if (kind === 'reconcile_submission') return reconcileMissingProviderTaskId(userId, task);
   if (isMidjourneyGridChild(task) || task.musicParentId) return Promise.resolve();
   if (task.awaitingReferences) return Promise.resolve();
+  if (!activeGenerations.has(task.id) && prepareInterruptedResubmission(task, serverStartedAt)) return resubmitInterruptedGeneration(userId, task);
   if (task.archivePending && task.sourceUrl && !task.localReadyAt) return resumeGenerationArchive(userId, task);
   const pollOnce = kind === 'poll' || Boolean(task.providerTaskId);
   if (['audio','lyrics'].includes(task.type) && ['queued','running'].includes(task.status)) return startGeneration(userId,task);
@@ -3021,12 +3031,12 @@ function drainGenerationLane(lane) {
   const active = [...activeGenerationJobs.values()].filter(job => job.lane === lane).length;
   const capacity = generationJobConcurrency[lane] - active;
   if (capacity <= 0) return;
-  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds], lane });
+  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds], lane, holdNew:generationHoldActive(dataDir) });
   runtimeMetrics.generationJobsClaimed += jobs.length;
   for (const job of jobs) {
     activeGenerationIds.add(job.generationId);
     const promise = runtimeLifecycle.track(runGenerationJob(job));
-    activeGenerationJobs.set(job.id, { lane, promise });
+    activeGenerationJobs.set(job.id, { lane, promise, userId:job.userId, generationId:job.generationId });
     void promise.finally(() => {
       activeGenerationJobs.delete(job.id);
       activeGenerationIds.delete(job.generationId);
@@ -3209,6 +3219,8 @@ function metricsText() {
     ...queue,
     activeGenerations: activeGenerations.size,
     activeGenerationJobs: activeGenerationJobs.size,
+    generationHold: generationHoldActive(dataDir),
+    generationsLostByRestart: [...activeGenerationJobs.values()].filter(job => lostByRestart(findGeneration(job.userId, job.generationId))).length,
   };
   return Object.entries(values)
     .map(([name, value]) => `gugu_${name} ${Number(value) || 0}`)
@@ -4034,6 +4046,9 @@ if (isMainModule && process.env.NODE_ENV !== 'test') {
   server.listen(port, '127.0.0.1', () => {
     console.log(`GuGu AI: http://127.0.0.1:${port}`);
     // Recovery runs after the port is open so a backlog never delays startup.
+    try { clearGenerationHold(dataDir); } catch (error) { console.error('[generation-job] could not lift the deployment hold', error.message); }
+    // This port has one owner, so jobs still leased belong to a process that is gone.
+    try { releaseAbandonedGenerationJobs(generationJobOwner); } catch (error) { console.error('[generation-job] could not release abandoned jobs', error.message); }
     generationRecoverySweeper = startGenerationRecoverySweeper();
     generationJobPoller = startGenerationJobPoller();
     startTuziMidjourneyStallProbe();
