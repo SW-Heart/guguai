@@ -145,7 +145,7 @@ test('loading a project after returning home cannot remount its canvas',async()=
 
 test('navigation fixes reach both workspace imports and the versioned HTML entry',()=>{
   const html=read('index.html');
-  assert.ok(html.includes('/app.js?v=715'));assert.ok(html.includes('/styles.css?v=469'));
+  assert.ok(html.includes('/app.js?v=715'));assert.ok(html.includes('/styles.css?v=470'));
   assert.ok(app.includes('./features/agent/workspace.js?v=232'));assert.ok(app.includes('./drama-studio.js?v=365'));
   assert.ok(agent.includes('../drama/director-workspace.js?v=254'));
   assert.ok(read('drama-studio.js').includes('./features/drama/director-workspace.js?v=254'));

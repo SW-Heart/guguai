@@ -46,7 +46,7 @@ test('file library loads its layout through the current frontend cache chain', (
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.ok(html.includes('/app.js?v=715'));
-  assert.ok(html.includes('/styles.css?v=469'));
+  assert.ok(html.includes('/styles.css?v=470'));
   assert.ok(app.includes('./features/media/justified-layout.js?v=4'));
 });
 

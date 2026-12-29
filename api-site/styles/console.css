@@ -660,20 +660,23 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .notice-dialog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .notice-dialog-meta span { padding: 0 8px; border-radius: 999px; background: var(--accent-surface); color: var(--blue-deep); font-size: 11.5px; font-weight: 600; line-height: 20px; }
 .notice-dialog-head .icon-button { align-self: start; }
-.notice-dialog-body { flex: 1 1 auto; min-height: 96px; margin: 0 24px; padding: 20px 22px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: #ffffffd9; color: var(--ink-2); font-size: 14px; line-height: 1.85; overflow-wrap: anywhere; overscroll-behavior: contain; scrollbar-width: thin; }
+.notice-dialog-body { flex: 1 1 auto; min-height: 96px; margin: 0 24px; padding: 20px 22px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: #ffffffd9; color: var(--ink-2); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; overscroll-behavior: contain; scrollbar-width: thin; }
 .notice-dialog-body:focus { outline: none; }
 .notice-dialog.is-switching .notice-dialog-body, .notice-dialog.is-switching .notice-dialog-heading { animation: notice-switch .32s var(--ease); }
 @keyframes notice-switch { from { opacity: 0; transform: translateY(6px); } }
-.notice-dialog-body > :first-child { margin-top: 0; }
-.notice-dialog-body > :last-child { margin-bottom: 0; }
-.notice-dialog-body :is(p, div, ul, ol, blockquote) { margin: 0 0 12px; }
+.notice-dialog-body :is(p, div, ul, ol) { margin: 4px 0; }
+.notice-dialog-body p:empty { height: 8px; }
+.notice-dialog-body blockquote { margin: 10px 0; }
 .notice-dialog-body :is(h2, h3) { margin: 18px 0 8px; color: var(--ink); font-size: 15.5px; line-height: 1.5; }
 .notice-dialog-body h3 { font-size: 14.5px; }
 .notice-dialog-body :is(ul, ol) { padding-left: 1.4em; }
 .notice-dialog-body li + li { margin-top: 4px; }
+.notice-dialog-body li::marker { color: var(--blue); }
 .notice-dialog-body blockquote { padding: 8px 14px; border-left: 3px solid #c9c8f3; border-radius: 0 8px 8px 0; background: #f5f5fd; color: var(--muted); }
 .notice-dialog-body a { color: var(--blue-deep); text-decoration: underline; text-decoration-color: #5655da59; }
 .notice-dialog-body a:hover { text-decoration-color: currentColor; }
+.notice-dialog-body > :first-child { margin-top: 0; }
+.notice-dialog-body > :last-child { margin-bottom: 0; }
 .notice-dialog-body img { display: block; max-width: 100%; height: auto; margin: 12px auto; border-radius: 10px; }
 .notice-dialog-body strong, .notice-dialog-body b { color: var(--ink); font-weight: 650; }
 .notice-dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 18px 24px 22px; }

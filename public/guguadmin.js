@@ -1642,7 +1642,8 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const editor = $('#adminAnnouncementEditor');
     if (!editor) return;
     const container = editor.closest('[data-announcement-editor]');
-    editor.innerHTML = /<\/?[a-z][^>]*>/i.test(String(initialContent || '')) ? String(initialContent) : announcementPlainToHtml(initialContent);
+    // An empty paragraph needs a <br> to be clickable while editing.
+    editor.innerHTML = /<\/?[a-z][^>]*>/i.test(String(initialContent || '')) ? String(initialContent).replace(/<p><\/p>/g, '<p><br></p>') : announcementPlainToHtml(initialContent);
     const updateCount = () => { const counter = $('[data-rich-count]', container); if (counter) counter.textContent = richTextPlainText(editor.innerHTML).length.toLocaleString('zh-CN'); };
     editor.addEventListener('keyup', () => rememberAnnouncementSelection(editor));
     editor.addEventListener('mouseup', () => rememberAnnouncementSelection(editor));

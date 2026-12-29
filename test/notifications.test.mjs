@@ -160,3 +160,22 @@ test('targeted messages require existing recipients', () => {
   const broadcast = createAnnouncement({ title: '全员', content: '内容', status: 'draft' }, { actorUserId: 'notification-admin' });
   assert.throws(() => updateAnnouncement(broadcast.id, { audience: 'users' }, { actorUserId: 'notification-admin' }), /至少选择一位/);
 });
+
+test('text pasted line by line is tidied into paragraphs, titles and lists', () => {
+  const pasted = '<p>现已上线。</p><p>&nbsp;&nbsp;</p><p>&nbsp; 1. MAGI 2：1080p</p><p>&nbsp; 4–30 秒可选。</p><p>&nbsp;&nbsp;</p><p><br></p><p>&nbsp; <b>怎么选？</b><b></b></p><p>&nbsp; • 短片选标准版</p><p>&nbsp; • 长片选<b>特价版</b></p><p>&nbsp;&nbsp;</p><p>&nbsp; GuGu AI</p><p>&nbsp;</p>';
+  const expected = '<p>现已上线。</p><p></p><p><strong>1. MAGI 2：1080p</strong></p><p>4–30 秒可选。</p><p></p><p><b>怎么选？</b></p><ul><li>短片选标准版</li><li>长片选<b>特价版</b></li></ul><p></p><p>GuGu AI</p>';
+  const saved = createAnnouncement({ title: '上线', content: pasted, status: 'published' }, { actorUserId: 'notification-admin' });
+  assert.equal(saved.contentHtml, expected);
+  assert.match(saved.contentText, /• 短片选标准版\n• 长片选特价版/);
+  assert.equal(updateAnnouncement(saved.id, { content: saved.contentHtml.replaceAll('<p></p>', '<p><br></p>') }, { actorUserId: 'notification-admin' }).contentHtml, expected, 'saving again changes nothing');
+
+  // Announcements stored before this change are tidied when read.
+  openDatabase().prepare('UPDATE announcements SET content = ? WHERE id = ?').run(pasted, saved.id);
+  assert.equal(getNotification('notification-user-a', saved.id).contentHtml, expected);
+});
+
+test('tidying keeps pictures and ordinary text', () => {
+  const picture = `data:image/webp;base64,${'A'.repeat(400_000)}`;
+  const saved = createAnnouncement({ title: '图', content: `说明<div>&nbsp;<img src="${picture}"></div><div>1. 只有一行</div><div><br></div>`, status: 'published' }, { actorUserId: 'notification-admin' });
+  assert.equal(saved.contentHtml, `说明<div><img src="${picture}"></div><div>1. 只有一行</div>`);
+});

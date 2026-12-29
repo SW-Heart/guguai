@@ -539,7 +539,8 @@ body.log-drawer-open { overflow: hidden; }
 .announcement-editor-divider { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
 .announcement-editor-input { min-height: 220px; max-height: 380px; padding: 12px 14px; overflow: auto; color: var(--text); font-size: 14px; line-height: 1.75; outline: 0; word-break: break-word; }
 .announcement-editor-input:empty::before { color: var(--subtle); content: attr(data-placeholder); pointer-events: none; }
-.announcement-editor-input p, .announcement-editor-input div, .announcement-editor-input h2, .announcement-editor-input h3, .announcement-editor-input blockquote { margin: 0 0 8px; }
+.announcement-editor-input p, .announcement-editor-input div { margin: 4px 0; }
+.announcement-editor-input h2, .announcement-editor-input h3, .announcement-editor-input blockquote { margin: 0 0 8px; }
 .announcement-editor-input blockquote { padding: 6px 12px; border-left: 3px solid var(--brand); color: var(--text-soft); background: var(--brand-soft); }
 .announcement-editor-input ul, .announcement-editor-input ol { margin: 0 0 8px; padding-left: 22px; }
 .announcement-editor-input img { display: block; max-width: 100%; max-height: 240px; margin: 8px 0; border-radius: 6px; object-fit: contain; }

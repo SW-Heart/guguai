@@ -20,7 +20,7 @@ test('notes render only while an update is offered and are reachable through fre
   const app = read('app.js');
   assert.match(html, /<ul id="desktopUpdateNotes" class="desktop-update-notes hidden"/);
   assert.match(html, /\/app\.js\?v=715"/);
-  assert.match(html, /\/styles\.css\?v=469"/);
+  assert.match(html, /\/styles\.css\?v=470"/);
   assert.match(app, /from '\.\/features\/updates\/release-notes\.js\?v=2'/);
   assert.match(app, /\['available', 'downloading', 'downloaded'\]\.includes\(status\)/);
   assert.match(app, /esc\(item\.title\)/);

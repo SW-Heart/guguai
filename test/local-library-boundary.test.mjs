@@ -64,13 +64,13 @@ test('each login activates its account workspace before the legacy claim', () =>
 test('frontend entrypoints use the current immutable cache keys', async () => {
   assert.ok(app.includes('./features/credits/presentation.js?v=12'));
   const admin = await readFile(new URL('../public/guguadmin.html', import.meta.url), 'utf8');
-  assert.ok(admin.includes('/guguadmin.js?v=120'));
-  assert.ok(admin.includes('/guguadmin.css?v=44'));
+  assert.ok(admin.includes('/guguadmin.js?v=121'));
+  assert.ok(admin.includes('/guguadmin.css?v=45'));
   assert.ok(admin.includes('/guguadmin-routes.css?v=10'));
   assert.doesNotMatch(admin, /guguadmin(?:\.js\?v=30|\.css\?v=19|-routes\.css\?v=7)\b/);
   assert.match(index, /\/app\.js\?v=715\b/);
   assert.doesNotMatch(index, /\/app\.js\?v=260\b/);
-  assert.match(index, /\/styles\.css\?v=469/);
+  assert.match(index, /\/styles\.css\?v=470/);
   assert.doesNotMatch(index, /reference-canvas\.css/, 'canvas styles load with the canvas workspaces');
   assert.match(app, /'\/vendor\/director\/reference-canvas\.css\?v=6'/);
   assert.match(index, /\/styles\/base\.css\?v=7\b/);
