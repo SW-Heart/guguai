@@ -1,4 +1,4 @@
-// Login screen code window: types out a call, then "runs" it and prints the
+// Code window on the home page and the login screen: types out a call, then "runs" it and prints the
 // task status until the result link arrives. Purely decorative (aria-hidden).
 
 const BASE = 'https://api.guguai.xyz/v1';
@@ -85,15 +85,22 @@ function outputHtml(scene, steps, done) {
   return lines.join('\n');
 }
 
+const FRAME = `<div class="auth-code-bar"><i></i><i></i><i></i><span data-demo-file>create_video.py</span></div>
+  <div class="auth-code-body">
+    <pre data-demo-code></pre>
+    <div class="auth-term" data-demo-term hidden><div class="auth-term-prompt"><b>$</b> python <em data-demo-run>create_video.py</em><span data-demo-state>运行中</span></div><pre data-demo-output></pre></div>
+  </div>`;
+
 let run = 0;
 
 export function stopLoginDemo() {
   run++;
 }
 
-export function startLoginDemo() {
-  const host = document.querySelector('#authDemo');
+export function startLoginDemo(selector) {
+  const host = document.querySelector(selector);
   if (!host) return;
+  if (!host.childElementCount) host.innerHTML = FRAME;
   const id = ++run;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const code = host.querySelector('[data-demo-code]');

@@ -414,7 +414,7 @@ export function sampleWidgetHtml(name, model, { response = false } = {}) {
     <div class="code-card">
       <div class="code-card-head">
         <div class="segmented dark" role="tablist" aria-label="示例语言" data-sample-tabs="${escapeHtml(name)}"></div>
-        <button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button>
+        <div class="code-card-actions"><button class="code-key-button" type="button" data-action="create-key">${icon('key')}创建密钥</button><button class="icon-button on-dark" type="button" data-copy-sample aria-label="复制示例代码">${icon('copy')}</button></div>
       </div>
       <pre class="code-block" data-sample-output="${escapeHtml(name)}"></pre>
     </div>

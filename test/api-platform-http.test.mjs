@@ -183,12 +183,14 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.match(clientDownload.headers.get('location'), /\.exe$/);
   // The platform is its own front end: website pages and files never show
   // up on the API host, and platform files never show up on the website.
-  for (const pathname of ['/tasks', '/usage', '/pricing', '/help', '/docs/errors', '/docs/models/seedance-2.5']) {
+  for (const pathname of ['/dashboard', '/models', '/tasks', '/usage', '/pricing', '/help', '/docs/errors', '/docs/models/seedance-2.5']) {
     const view = await call('GET', pathname);
     assert.equal(view.status, 200, pathname);
     assert.match(view.body, /<title>GuGu AI 开放平台<\/title>/, `${pathname} opens the platform, not the website`);
   }
   assert.equal((await call('GET', '/styles/console.css?v=7')).status, 200);
+  assert.equal((await call('GET', '/media/works/color-poster.webp?v=1')).status, 200, 'the home page shows the shared works');
+  assert.equal((await call('GET', '/media/gugu-film.mp4')).status, 404, 'other website media stays on the website');
   for (const pathname of ['/marketing.css', '/home.html', '/app.js', '/guguadmin.html']) assert.equal((await call('GET', pathname)).status, 404, `${pathname} is a website file`);
   for (const pathname of ['/styles/console.css', '/js/app.js', '/api-console.html']) assert.equal((await rawRequest(base, pathname, { host:`localhost:${port}` })).status, 404, `${pathname} is not served by the website`);
   assert.notEqual((await rawRequest(base, '/api/console/overview', { host:`localhost:${port}` })).status, 200, 'console APIs stay on the API host');

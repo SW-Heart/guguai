@@ -1,29 +1,32 @@
-// GuGu AI 开放平台: sign-in gate, routing, overview, model plaza, keys, logs and top-up.
+// GuGu AI 开放平台: public pages, sign-in, routing, overview, model plaza, keys, logs and top-up.
 import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, lowestPrice, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=11';
-import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=23';
-import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=13';
+import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=24';
+import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=14';
 import { hydrateIcons, icon } from './icons.js?v=2';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=15';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
-import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=1';
+import { startLoginDemo, stopLoginDemo } from './login-demo.js?v=2';
 import { initNotices, noticePageChanged, startNotices, stopNotices } from './notifications.js?v=9';
+import { pauseHome, renderHome } from './home.js?v=1';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
-  '/':{ title:'概览', render:() => renderOverview() },
-  '/models':{ title:'模型广场', render:() => renderModels() },
-  '/docs':{ title:'接口文档', render:() => renderDocs(currentPath(), { redirect:path => { history.replaceState({}, '', path); route(); } }) },
+  '/':{ title:'', public:true, render:() => renderHome() },
+  '/dashboard':{ title:'概览', render:() => renderOverview() },
+  '/models':{ title:'模型广场', public:true, render:() => renderModels() },
+  '/docs':{ title:'接口文档', public:true, render:() => renderDocs(currentPath(), { redirect:path => { history.replaceState({}, '', path); route(); } }) },
   '/keys':{ title:'API 密钥', render:() => loadKeys() },
   '/tasks':{ title:'任务记录', render:() => loadTasks({ reset:true }) },
   '/usage':{ title:'用量统计', render:() => renderUsage() },
   '/logs':{ title:'调用日志', render:() => loadLogs({ reset:true }) },
   '/billing':{ title:'充值', render:() => renderBilling() },
 });
-Object.assign(state, { logCursor:null, loginMode:'sms', payOrder:null, replacedPayOrders:[], payTimer:null, editingKeyId:null });
+Object.assign(state, { logCursor:null, loginMode:'sms', payOrder:null, replacedPayOrders:[], payTimer:null, editingKeyId:null, sessionReady:false, createKeyNext:false });
 
 // ---------------------------------------------------------------- screens
 
-// The whole platform sits behind sign-in: guests only ever see the login screen.
+// Home, models and docs are open to everyone; console pages ask guests to
+// sign in at their own address, so signing in lands on the page they wanted.
 function showScreen(name) {
   document.body.dataset.screen = name;
   $('#bootScreen').hidden = name !== 'boot';
@@ -31,7 +34,7 @@ function showScreen(name) {
   $('#appShell').hidden = name !== 'app';
 }
 
-function showGuest() {
+function showLogin() {
   stopPayPolling();
   state.payOrder = null;
   state.replacedPayOrders = [];
@@ -39,8 +42,9 @@ function showGuest() {
   closeAccountMenu();
   closeClientMenu();
   $$('dialog[open]').forEach(dialog => dialog.close());
+  $('#loginSub').textContent = state.createKeyNext ? '登录后即可创建 API 密钥' : '使用 GuGu AI 账号登录';
   showScreen('guest');
-  startLoginDemo();
+  startLoginDemo('#authDemo');
   document.title = '登录 · GuGu AI 开放平台';
   refreshCaptcha();
   loadCatalog().then(models => {
@@ -49,17 +53,18 @@ function showGuest() {
   setTimeout(() => $(state.loginMode === 'sms' ? '[name="phone"]' : '[name="identifier"]', $('#loginForm'))?.focus(), 50);
 }
 
-function showApp() {
-  stopLoginDemo();
-  showScreen('app');
+function signedIn() {
   renderAccount();
   route();
   startNotices();
+  if (state.createKeyNext && currentPath() === '/keys') openKeyDialog();
+  state.createKeyNext = false;
 }
 
 // ---------------------------------------------------------------- account
 
 function renderAccount() {
+  $('.account-menu').hidden = !state.user;
   if (!state.user) return;
   const name = state.user.displayName || state.user.username || 'GuGu AI 用户';
   $('#accountName').textContent = name;
@@ -97,7 +102,8 @@ function signedOut() {
   state.wallet = null;
   state.keys = [];
   stopNotices();
-  showGuest();
+  renderAccount();
+  route();
 }
 hooks.onSignedOut = () => { signedOut(); toast('登录已过期，请重新登录'); };
 
@@ -126,18 +132,27 @@ function navigate(path) {
 }
 
 function route() {
-  if (!state.user) { showGuest(); return; }
   const path = currentPath().startsWith('/docs/') ? '/docs' : currentPath();
   const view = VIEWS[path];
+  const open = !view || Boolean(view.public);
+  if (path !== '/keys') state.createKeyNext = false;
+  if (path !== '/') { pauseHome(); stopLoginDemo(); }
+  if (!open && !state.user) {
+    if (state.sessionReady) showLogin(); else showScreen('boot');
+    return;
+  }
+  showScreen('app');
+  $('#appShell').classList.toggle('is-public', open);
+  $('#appShell').classList.toggle('is-home', path === '/');
   const shown = view ? path : 'not-found';
   $$('.view').forEach(element => { element.hidden = element.dataset.view !== shown; });
-  $$('.side-nav [data-route]').forEach(link => {
+  $$('.side-nav [data-route], .top-nav [data-route]').forEach(link => {
     const active = link.dataset.route === path;
     link.classList.toggle('is-active', active);
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  document.title = `${view ? view.title : '页面不存在'} · GuGu AI 开放平台`;
+  document.title = path === '/' ? 'GuGu AI 开放平台' : `${view ? view.title : '页面不存在'} · GuGu AI 开放平台`;
   setMenu(false);
   closeAccountMenu();
   closeClientMenu();
@@ -356,6 +371,16 @@ function openKeyDialog(key = null) {
   form.elements.name.focus();
 }
 
+// "创建密钥" also sits on public pages: guests sign in first, then the form opens.
+function startCreateKey() {
+  if (state.user && ['/dashboard', '/keys'].includes(currentPath())) { openKeyDialog(); return; }
+  state.createKeyNext = true;
+  navigate('/keys');
+  if (!state.user) return;
+  state.createKeyNext = false;
+  openKeyDialog();
+}
+
 async function submitKeyForm(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -380,7 +405,7 @@ async function submitKeyForm(event) {
     }
     state.keys = [];
     if (currentPath() === '/keys') await loadKeys();
-    if (currentPath() === '/') renderOverview();
+    if (currentPath() === '/dashboard') renderOverview();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
@@ -760,7 +785,7 @@ async function submitLogin(event) {
     state.user = data.user;
     form.reset();
     await refreshWallet();
-    showApp();
+    signedIn();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
@@ -769,7 +794,9 @@ async function submitLogin(event) {
 
 async function logout() {
   try { await api('/api/auth/logout', { method:'POST', quiet:true }); } catch { /* the local state resets anyway */ }
+  history.pushState({}, '', '/');
   signedOut();
+  window.scrollTo({ top:0 });
 }
 
 // ---------------------------------------------------------------- events
@@ -801,7 +828,7 @@ document.addEventListener('click', event => {
     closeAccountMenu();
     confirmAction({ title:'退出登录', text:'退出后需要重新登录才能管理密钥和查看用量，已创建的 API 密钥不受影响，可以继续调用。', accept:'退出登录', iconName:'logout', onAccept:logout });
   }
-  if (action === 'create-key') openKeyDialog();
+  if (action === 'create-key') startCreateKey();
   if (action === 'close-dialog') event.target.closest('dialog')?.close();
   if (action === 'close-menu') setMenu(false);
   if (action === 'refresh-captcha') refreshCaptcha();
@@ -898,12 +925,21 @@ $$('dialog').forEach(dialog => {
     pressedOutside = false;
   });
 });
-window.addEventListener('popstate', () => { if (state.user) route(); });
+window.addEventListener('popstate', () => {
+  $$('dialog[open]').forEach(dialog => dialog.close());
+  route();
+});
 
 hydrateIcons();
 initClientDownload();
 enhanceSelects();
 initNotices();
 initDocs({ navigate });
-showScreen('boot');
-loadSession().then(() => (state.user ? showApp() : showGuest()));
+// Public pages open at once; only console pages wait for the session.
+route();
+loadSession().then(() => {
+  state.sessionReady = true;
+  // An open public page stays as it is; only its account entry appears.
+  if ($('#appShell').hidden) state.user ? signedIn() : route();
+  else if (state.user) { renderAccount(); startNotices(); }
+});

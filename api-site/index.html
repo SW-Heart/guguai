@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=19">
+  <link rel="stylesheet" href="/styles/console.css?v=20">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -24,9 +24,9 @@
 
   <div class="auth-screen" id="authScreen" hidden>
     <section class="auth-brand" aria-labelledby="auth-title">
-      <a class="wordmark" href="/"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
+      <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台首页"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
       <div class="auth-copy">
-        <h1 id="auth-title">一个接口，调用主流<br>图片、视频与音乐模型</h1>
+        <h2 class="auth-title" id="auth-title">一个接口，调用主流<br>图片、视频与音乐模型</h2>
         <p>兼容 OpenAI SDK，换一个接口地址即可接入。与 GuGu AI 客户端共用账号和积分。</p>
         <ul class="auth-facts">
           <li><b id="authModelCount">20+</b><span>图片、视频与音乐模型</span></li>
@@ -34,19 +34,13 @@
           <li><b>密钥级额度</b><span>每个密钥单独限额</span></li>
         </ul>
       </div>
-      <figure class="auth-code" id="authDemo" aria-hidden="true">
-        <div class="auth-code-bar"><i></i><i></i><i></i><span data-demo-file>create_video.py</span></div>
-        <div class="auth-code-body">
-          <pre data-demo-code></pre>
-          <div class="auth-term" data-demo-term hidden><div class="auth-term-prompt"><b>$</b> python <em data-demo-run>create_video.py</em><span data-demo-state>运行中</span></div><pre data-demo-output></pre></div>
-        </div>
-      </figure>
+      <figure class="auth-code" id="authDemo" aria-hidden="true"></figure>
     </section>
 
     <section class="auth-panel" aria-labelledby="login-title">
       <form class="login-card" id="loginForm" novalidate>
-        <h2 id="login-title">登录开放平台</h2>
-        <p class="login-sub">使用 GuGu AI 账号登录</p>
+        <h1 id="login-title">登录开放平台</h1>
+        <p class="login-sub" id="loginSub">使用 GuGu AI 账号登录</p>
         <div class="segmented full" role="tablist" aria-label="登录方式">
           <button type="button" role="tab" data-login-mode="sms" aria-selected="true">验证码登录</button>
           <button type="button" role="tab" data-login-mode="password" aria-selected="false">密码登录</button>
@@ -69,6 +63,7 @@
         <p class="form-error" id="loginError" role="alert" hidden></p>
         <button class="primary-button wide" type="submit">登录</button>
         <p class="login-note">未注册的手机号验证后自动创建账号</p>
+        <a class="text-button login-back" href="/" data-route="/">先不登录，返回首页</a>
         <div class="login-creator" id="loginCreator"></div>
       </form>
     </section>
@@ -77,7 +72,8 @@
   <div class="app-shell" id="appShell" hidden>
   <header class="top-bar">
     <button class="icon-button menu-toggle" type="button" aria-label="展开导航" aria-expanded="false" aria-controls="side-navigation"><i data-icon="menu"></i></button>
-    <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台概览"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
+    <a class="wordmark" href="/" data-route="/" aria-label="GuGu AI 开放平台首页"><img src="/favicon.svg?v=1" alt="">GuGu AI <span>开放平台</span></a>
+    <nav class="top-nav" aria-label="公开内容"><a href="/" data-route="/">首页</a><a href="/models" data-route="/models">模型广场</a><a href="/docs" data-route="/docs">接口文档</a></nav>
     <div class="top-actions">
       <div class="client-menu">
         <button class="client-button" type="button" id="clientButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="clientPopover"><i data-icon="download"></i><span>下载客户端</span></button>
@@ -98,7 +94,8 @@
           <div class="notice-list" id="noticeList"></div>
         </section>
       </div>
-      <div class="account-menu">
+      <a class="primary-button console-entry" href="/dashboard" data-route="/dashboard">进入控制台</a>
+      <div class="account-menu" hidden>
         <button class="account-button" type="button" id="accountButton" aria-haspopup="menu" aria-expanded="false" aria-controls="accountPopover">
           <span class="avatar" id="accountAvatar" aria-hidden="true"></span><span class="account-name" id="accountName"></span><i data-icon="chevronDown"></i>
         </button>
@@ -113,15 +110,73 @@
   </header>
 
   <nav class="side-nav" id="side-navigation" aria-label="开放平台导航">
-      <div class="nav-group"><a data-route="/" href="/" title="概览"><i data-icon="dashboard"></i><span>概览</span></a></div>
-      <div class="nav-group"><a data-route="/models" href="/models" title="模型广场"><i data-icon="grid"></i><span>模型广场</span></a><a data-route="/docs" href="/docs" title="接口文档"><i data-icon="book"></i><span>接口文档</span></a></div>
+      <div class="nav-group"><a data-route="/dashboard" href="/dashboard" title="概览"><i data-icon="dashboard"></i><span>概览</span></a></div>
       <div class="nav-group"><a data-route="/keys" href="/keys" title="API 密钥"><i data-icon="key"></i><span>API 密钥</span></a><a data-route="/tasks" href="/tasks" title="任务记录"><i data-icon="tasks"></i><span>任务记录</span></a><a data-route="/usage" href="/usage" title="用量统计"><i data-icon="chart"></i><span>用量统计</span></a><a data-route="/logs" href="/logs" title="调用日志"><i data-icon="logs"></i><span>调用日志</span></a></div>
       <div class="nav-group"><a data-route="/billing" href="/billing" title="充值"><i data-icon="wallet"></i><span>充值</span></a></div>
+      <div class="nav-group is-narrow"><a data-route="/models" href="/models"><i data-icon="grid"></i><span>模型广场</span></a><a data-route="/docs" href="/docs"><i data-icon="book"></i><span>接口文档</span></a></div>
   </nav>
   <div class="nav-scrim" data-action="close-menu" aria-hidden="true"></div>
 
   <main class="console-main" id="main" tabindex="-1">
-    <section class="view" data-view="/" aria-labelledby="overview-title" hidden>
+    <section class="view home-view" data-view="/" aria-labelledby="home-title" hidden>
+      <section class="home-hero">
+        <div class="home-hero-copy">
+          <h1 id="home-title">一个接口，调用主流<br>图片、视频与音乐模型</h1>
+          <p>兼容 OpenAI SDK，换一个接口地址即可接入。<br>按量计费，生成失败自动退回积分。</p>
+          <div class="home-actions">
+            <a class="primary-button home-cta" href="/dashboard" data-route="/dashboard">进入控制台</a>
+            <a class="secondary-button home-cta" href="/docs" data-route="/docs">查看文档</a>
+          </div>
+          <p class="home-hint">创建密钥、查看用量、充值都在控制台，新手机号验证后自动注册</p>
+        </div>
+        <figure class="auth-code" id="homeDemo" aria-hidden="true"></figure>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-works-title">
+        <div class="home-head"><h2 id="home-works-title">用这些模型做出的作品</h2></div>
+        <div class="home-works">
+          <figure class="is-wide"><video data-home-video muted loop playsinline preload="none" poster="/media/works/color-poster.webp?v=1" width="960" height="540" aria-label="《失色之战》片段：少年托起一团彩色光球，世界逐渐褪成黑白"><source src="/media/works/color.mp4?v=1" type="video/mp4"></video><figcaption>视频《失色之战》</figcaption></figure>
+          <figure class="is-tall"><video data-home-video muted loop playsinline preload="none" poster="/media/works/gongque-poster.webp?v=1" width="540" height="960" aria-label="《宫阙》片段：樱花树下，盛装女子在宫殿前缓缓回眸"><source src="/media/works/gongque.mp4?v=1" type="video/mp4"></video><figcaption>视频《宫阙》</figcaption></figure>
+          <figure class="is-tall"><img src="/images/showcase/mecha.webp?v=1" width="573" height="1024" alt="仰视视角下的机甲整备基地" loading="lazy" decoding="async"><figcaption>图片，Midjourney 生成</figcaption></figure>
+          <figure class="is-wide"><video data-home-video muted loop playsinline preload="none" poster="/media/works/soul-poster.webp?v=1" width="960" height="546" aria-label="《出窍》片段：交手的瞬间，女孩的意识离开身体"><source src="/media/works/soul.mp4?v=1" type="video/mp4"></video><figcaption>视频《出窍》</figcaption></figure>
+        </div>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-models-title">
+        <div class="home-head"><h2 id="home-models-title">热门模型</h2><a class="secondary-button" href="/models" data-route="/models" id="homeAllModels">查看全部模型</a></div>
+        <div class="home-models" id="homeModels" aria-live="polite"></div>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-start-title">
+        <div class="home-head"><h2 id="home-start-title">三步接入</h2></div>
+        <div class="panel home-start">
+          <ol class="steps">
+            <li class="step"><span class="step-index">1</span><div class="step-body"><b>创建 API 密钥</b><p>登录后即可创建，每个密钥都能单独限额。</p><button class="primary-button" type="button" data-action="create-key"><i data-icon="key"></i>创建密钥</button></div></li>
+            <li class="step"><span class="step-index">2</span><div class="step-body"><b>设置接口地址</b><p>把 OpenAI SDK 的 base_url 换成下面的地址。</p><div class="endpoint-row"><code id="homeBaseUrl">https://api.guguai.xyz/v1</code><button class="icon-button" type="button" data-copy-target="homeBaseUrl" aria-label="复制接口地址"><i data-icon="copy"></i></button></div></div></li>
+            <li class="step"><span class="step-index">3</span><div class="step-body"><b>创建任务，再查询结果</b><p>请求会立即返回任务 ID，用它查询，完成后拿到下载链接。</p></div></li>
+          </ol>
+          <div id="homeSample"></div>
+        </div>
+      </section>
+
+      <section class="home-section" aria-labelledby="home-billing-title">
+        <div class="home-head"><h2 id="home-billing-title">计费</h2></div>
+        <ul class="home-billing">
+          <li><b>1 元 = 10 积分</b><span>1 元起充，没有月费</span></li>
+          <li><b>用多少付多少</b><span>按张、按秒、按次或按首计费，价格公开</span></li>
+          <li><b>失败自动退回</b><span>生成失败的积分会退回账户</span></li>
+          <li><b>余额通用</b><span>与 GuGu AI 客户端共用账号和积分</span></li>
+        </ul>
+      </section>
+
+      <section class="home-end">
+        <h2>准备好了就开始</h2>
+        <a class="primary-button home-cta" href="/dashboard" data-route="/dashboard">进入控制台</a>
+      </section>
+      <footer class="home-foot"><span>不写代码，只想生成图片和视频？可以使用 GuGu AI 客户端。</span><a class="text-button" data-client-site href="https://guguai.xyz/" target="_blank" rel="noopener">访问官网</a></footer>
+    </section>
+
+    <section class="view" data-view="/dashboard" aria-labelledby="overview-title" hidden>
       <div class="view-head">
         <h1 id="overview-title"><span id="greeting">你好</span></h1>
         <p class="overview-note">与 GuGu AI 客户端共用账号和积分，价格与官网一致。想直接创作图片和视频，请<button class="text-button inline" type="button" data-action="open-client-menu">下载客户端</button>。</p>
@@ -341,7 +396,7 @@
       <div class="empty-panel">
         <h1 id="not-found-title">页面不存在</h1>
         <p>这个地址没有对应的页面。</p>
-        <a class="primary-button" href="/" data-route="/">返回概览</a>
+        <a class="primary-button" href="/" data-route="/">返回首页</a>
       </div>
     </section>
   </main>
@@ -442,6 +497,6 @@
     <label class="palette-field"><i data-icon="search"></i><span class="visually-hidden">搜索文档</span><input type="search" id="docsQuery" placeholder="搜索模型、接口、参数或错误码" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="docsResults"></label>
     <div class="palette-results" id="docsResults" role="listbox" aria-label="搜索结果"></div>
   </dialog>
-  <script type="module" src="/js/app.js?v=37"></script>
+  <script type="module" src="/js/app.js?v=38"></script>
 </body>
 </html>

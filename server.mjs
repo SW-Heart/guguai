@@ -3641,7 +3641,8 @@ const apiSitePort = process.env.API_SITE_PORT !== undefined && process.env.API_S
   ? Number(process.env.API_SITE_PORT) || 0
   : process.env.NODE_ENV === 'production' ? 0 : port + 1;
 // The API platform is its own front end (api-site/), served only on the API
-// host; the website's public/ files are never reachable there, and the
+// host; apart from the showcased works, the website's public/ files are never
+// reachable there, and the
 // platform's files are never reachable on the website.
 const apiSiteDir = path.join(here, 'api-site');
 async function serveApiSite(req, res, url) {
@@ -3651,7 +3652,9 @@ async function serveApiSite(req, res, url) {
   // they show, including its own "page not found" view.
   // Model ids contain dots (/docs/models/seedance-2.5), so docs pages are never files.
   const file = /\.[a-z0-9]+$/i.test(pathname) && !pathname.startsWith('/docs/') ? pathname : '/index.html';
-  return await serveStatic(res, file, req, { publicDir:apiSiteDir, appOnly:false, sendJson });
+  // Its home page shows the same works as the website, from the same files.
+  const shared = /^\/(?:media\/works|images\/showcase)\/[\w-]+\.(?:webp|mp4)$/.test(pathname);
+  return await serveStatic(res, file, req, { publicDir:shared ? publicDir : apiSiteDir, appOnly:false, sendJson });
 }
 function isApiSiteRequest(req) {
   if (apiSitePort && req.socket?.localPort === apiSitePort) return true;
