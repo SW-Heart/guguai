@@ -76,7 +76,7 @@ import { createProviderTransport } from './providers/transport.mjs';
 import { createStorageKeyService } from './storage/keys.mjs';
 import { createGenerationJobPolicy } from './jobs/generation-policy.mjs';
 import { createGenerationLifecycleService } from './services/generations.mjs';
-import { uploadReferenceFileWithRetry } from './services/reference-upload.mjs';
+import { uploadFileWithRetry } from './services/reference-upload.mjs';
 import { createGenerationRecoveryService } from './services/generation-recovery.mjs';
 import { createMediaArchiveService } from './services/media-archive.mjs';
 import { MIDJOURNEY_GROUP_SIZE, MIDJOURNEY_MODELS, midjourneyModel } from './lib/midjourney-models.mjs';
@@ -1480,14 +1480,21 @@ const finalUploadKey = storageKeyService.finalUploadKey;
 function storageUnavailable(label = 'R2') { return Object.assign(new Error(`${label} 文件存储服务尚未配置`), { statusCode: 503 }); }
 async function putObject(key, sourceFile, mimeType) {
   if (!r2) throw storageUnavailable();
-  const body = typeof sourceFile === 'string' ? createReadStream(sourceFile) : sourceFile;
-  const contentLength = typeof sourceFile === 'string' ? (await fs.stat(sourceFile)).size : undefined;
-  await r2.send(new PutObjectCommand({ Bucket: r2Bucket, Key: key, Body: body, ...(contentLength === undefined ? {} : { ContentLength: contentLength }), ContentType: mimeType }));
+  if (typeof sourceFile !== 'string') {
+    await r2.send(new PutObjectCommand({ Bucket: r2Bucket, Key: key, Body: sourceFile, ContentType: mimeType }));
+    return key;
+  }
+  // The SDK cannot resend a file stream after a dropped connection, so the
+  // retry reopens the file. Only the last failure reaches the archive retry.
+  await uploadFileWithRetry({
+    client:r2, bucket:r2Bucket, key, sourceFile, mimeType, sleep,
+    onRetry:({ attempt, error }) => console.warn('[media] upload retry', { key, attempt, message:error.message }),
+  });
   return key;
 }
 async function putR2ReferenceObject(key, sourceFile, mimeType, onRetry) {
   if (!r2Reference) throw storageUnavailable('r2-reference');
-  const attempts = await uploadReferenceFileWithRetry({ client:r2Reference, bucket:r2ReferenceBucket, key, sourceFile, mimeType, sleep, onRetry });
+  const attempts = await uploadFileWithRetry({ client:r2Reference, bucket:r2ReferenceBucket, key, sourceFile, mimeType, sleep, onRetry });
   return { key, attempts };
 }
 async function deleteR2ReferenceObject(key) {

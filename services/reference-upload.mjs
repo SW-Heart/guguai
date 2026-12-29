@@ -2,7 +2,7 @@ import { createReadStream, promises as fs } from 'node:fs';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 
 const transientCodes = new Set([
-  'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND',
+  'ECONNRESET', 'EPIPE', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND',
   'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_SOCKET',
 ]);
@@ -27,14 +27,14 @@ export function retryableReferenceUploadError(error) {
   return transportFailure;
 }
 
-export async function uploadReferenceFileWithRetry({
+export async function uploadFileWithRetry({
   client, bucket, key, sourceFile, mimeType,
   maxAttempts = 4,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
   onRetry = () => {},
 } = {}) {
-  if (!client || typeof client.send !== 'function') throw new TypeError('参考图片上传缺少存储客户端');
-  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) throw new RangeError('参考图片上传重试次数无效');
+  if (!client || typeof client.send !== 'function') throw new TypeError('文件上传缺少存储客户端');
+  if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) throw new RangeError('文件上传重试次数无效');
   const contentLength = (await fs.stat(sourceFile)).size;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // A stream consumed by a failed PUT cannot be reused. Reopen the same
