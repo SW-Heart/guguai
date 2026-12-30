@@ -95,9 +95,9 @@ export function createImageRouteHealth({ nowMs = Date.now } = {}) {
  * The channel a failed job should try next, or null to stay where it is.
  * Called before the failed attempt is added to task.generationAttempts.
  */
-export function nextImageRoute(task, error, { selectImageRoute, routeUsable = () => true, tuziStalled = () => false }) {
-  // Only the channel that drew a picture can work on it, and only one can edit.
-  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || task.midjourneyOptions?.edit) return null;
+export function nextImageRoute(task, error, { selectImageRoute, selectEditRoute = () => null, routeUsable = () => true, tuziStalled = () => false }) {
+  // Only the channel that drew a picture can work on it.
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction) return null;
   const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
   const wordsRefused = !failure && refusedByTtapiWords(task, error);
   const reviewRefused = !failure && refusedByApilio(task, error);
@@ -107,6 +107,8 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const allowed = triesEachRouteOnce(task) || earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
   if (!wordsRefused && !reviewRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
+  // Edits have channels of their own. A word one of them refuses by its own list may pass on the other.
+  if (task.midjourneyOptions?.edit) return selectEditRoute({ masked:Boolean(task.midjourneyOptions.masked), excludeRouteIds:tried, failoverOnly:true });
   const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.
   const tuziStuck = stuckOnTuzi(task, error);

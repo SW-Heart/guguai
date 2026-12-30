@@ -1,7 +1,7 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
 import { causedByUserInput, channelBusy, generationFailureCode, refusedExclusions, refusedPromptWording } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
-import { midjourneyPrompt } from './midjourney-prompt.mjs';
+import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs';
 
 // Relax costs about a sixth of turbo and draws about as quickly, so it is the usual mode.
 // Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
@@ -230,8 +230,10 @@ export function createTuziMidjourneyProvider({
   async function createImage(task, refs = [], hooks = {}) {
     if (followUpOf(task)) return createFollowUp(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
+    const editing = Boolean(task.midjourneyOptions?.edit);
+    if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
     const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
-    const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true }));
+    const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true, thinking:!editing }));
     let taskId;
     try {
       // A refused prompt was not accepted, so sending it once more never draws, or costs, twice.

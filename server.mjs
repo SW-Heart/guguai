@@ -109,7 +109,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { APILIO_EDIT_ROUTE_ID, ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -2418,9 +2418,10 @@ function trackModelRouteSuccess(task) {
   catch (healthError) { console.error('[model-routes] route success tracking failed', { routeId:task.routeId, generationId:task.id, message:healthError.message }); }
 }
 // Like video channels: one job counts at most once per channel. A failed
-// variation says nothing about drawing, so it never pauses the channel.
+// variation says nothing about drawing, so it never pauses the channel. An edit
+// only pauses the channel that has another one behind it.
 function trackImageRouteFailure(task, error) {
-  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || task.midjourneyOptions?.edit || !imageRouteModel(task.modelId)?.failover) return;
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || (task.midjourneyOptions?.edit && task.imageRouteId !== APILIO_EDIT_ROUTE_ID) || !imageRouteModel(task.modelId)?.failover) return;
   if ((task.generationAttempts || []).some(attempt => attempt.imageRouteId === task.imageRouteId)) return;
   if (imageChannelFailure(error) === 'fault' && imageRouteHealth.failed(task.imageRouteId)) console.warn('[image-routes] route paused', { routeId:task.imageRouteId, generationId:task.id });
 }
@@ -2434,7 +2435,7 @@ async function failGeneration(userId, task, error) {
   if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && task.providerTaskId && error.pollTimedOut && error.neverStarted && tuziMidjourneyStall.report(task)) {
     console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
   }
-  const nextRoute = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
+  const nextRoute = nextImageRoute(task, error, { selectImageRoute, selectEditRoute:midjourneyEditRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
   const toDrawingRoute = image4kNeedsDrawingRoute(task, error);
   // Only the channel that drew the picture can say for sure that it is gone.
   if (toDrawingRoute && error.upscaleGone) error.retryable = true;

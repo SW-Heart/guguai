@@ -7,12 +7,13 @@ import path from 'node:path';
 import { closeDatabase, openDatabase } from '../lib/db.mjs';
 import { buildApiModelCatalog, normalizeImageRequest } from '../lib/api-catalog.mjs';
 import { MIDJOURNEY_EDIT_IMAGE_LIMIT, midjourneyEditModelId, MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
-import { ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
+import { APILIO_EDIT_ROUTE_ID, ensureDefaultImageRoutes, imageRouteHealth, midjourneyEditRoute } from '../lib/image-routes.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 import { findGeneration, insertUser } from '../lib/store.mjs';
 import { midjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { createTtapiImageProvider } from '../providers/ttapi-image.mjs';
+import { supportsActions } from '../services/midjourney-actions.mjs';
 import { nextImageRoute } from '../services/image-route-failover.mjs';
 import * as client from '../public/state/midjourney.js';
 import { canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
@@ -27,7 +28,7 @@ test('an edit sends the characters as --edit and leaves out what Midjourney refu
   assert.match(midjourneyPrompt(task('midjourney-v8.2', 'a girl', { edit:false }), [A]), /^https:\/\/img\.example\/a\.png a girl .*--iw 1\.5/, 'a plain reference stays an image prompt');
 });
 
-test('edits run in fast mode, never without a character, and never move to another channel', async () => {
+test('edits on TTAPI run in fast mode, never without a character, and never move to a drawing channel', async () => {
   const sent = [], limits = [];
   const provider = createTtapiImageProvider({
     baseUrl:'https://ttapi.example', apiKey:'k', sleep:async () => {}, trackProviderSubmission:promise => promise,
@@ -142,6 +143,79 @@ test('an edit is charged by its own price, retried on its channel and refunded w
     // The limit is for the description alone, so parameters and links may come on top of it.
     assert.equal((await submit('midjourney-v8.2', `${'a'.repeat(1024)} --no text, watermark --edit ${A}`)).status, 202);
   } finally {
+    globalThis.fetch = originalFetch;
+    closeDatabase({ checkpoint:false });
+    rmSync(dir, { recursive:true, force:true });
+  }
+});
+
+test('an edit goes to Apilio relax first and to TTAPI when Apilio refuses, breaks or is too slow; a masked one only to TTAPI', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mj-edit-apilio-'));
+  Object.assign(process.env, { DATA_DIR:dir, TTAPI_API_KEY:'ttapi-test', TUZI_DEFAULT_API_KEY:'tuzi-test', APILIO_API_KEY:'apilio-test' });
+  const { __test } = await import('../server.mjs');
+  openDatabase({ file:path.join(dir, 'studio.db') });
+  const originalFetch = globalThis.fetch;
+  try {
+    ensureDefaultModelRoutes(); ensureDefaultImageRoutes();
+    imageRouteHealth.succeeded(APILIO_EDIT_ROUTE_ID);
+    assert.deepEqual([midjourneyEditRoute().provider, midjourneyEditRoute({ masked:true }).provider, midjourneyEditRoute({ env:{ TTAPI_API_KEY:'x' } }).provider], ['apilio', 'ttapi', 'ttapi']);
+    assert.equal(midjourneyEditRoute({ masked:true, env:{ APILIO_API_KEY:'x' } }), null);
+    assert.equal(supportsActions(task('midjourney-v8.2', 'a girl'), { upscalable:true }), false);
+    assert.equal(supportsActions(task('midjourney-v8.2', 'a girl', { edit:false }), { upscalable:true }), true);
+    const at = new Date().toISOString();
+    const user = { id:randomUUID(), username:'edit2', passwordHash:'x', role:'user', status:'active', credits:0, creditBalanceMicro:0, creditHeldMicro:0, createdAt:at, updatedAt:at };
+    insertUser(user);
+    await grantSignupBonus(user.id, 100);
+    const scope = { deviceId:'edit-device', workspaceId:'edit-workspace' };
+    let sent = [], refusal;
+    globalThis.fetch = async (url, options = {}) => {
+      if (options.body) sent.push([String(url), JSON.parse(options.body)]);
+      const reply = String(url).includes('ttapi') ? { status:'SUCCESS', data:{ jobId:'tt-job' } } : options.method === 'POST' && refusal ? { code:4, description:refusal } : options.method === 'POST' ? { code:1, result:'ap-job' } : { status:'IN_PROGRESS', startTime:1, progress:'10%' };
+      return new Response(JSON.stringify(reply), { status:200, headers:{ 'Content-Type':'application/json' } });
+    };
+    const start = async modelId => {
+      sent = [];
+      const made = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId, prompt:`a girl --thinking high --edit ${A} ${B}`, quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
+      assert.equal(made.status, 202);
+      const read = () => findGeneration(user.id, made.data.tasks[0].id, scope);
+      return { read, run:() => __test.processGenerationTask(user.id, read()) };
+    };
+    const hosts = () => sent.map(([url]) => url.includes('ttapi') ? 'ttapi' : 'apilio');
+
+    for (const [modelId, version] of [['midjourney', '--v 8.2'], ['midjourney-v8.2', '--v 8.2'], ['midjourney-niji-8', '--niji 8']]) {
+      refusal = '';
+      const job = await start(modelId);
+      await job.run();
+      assert.deepEqual([job.read().provider, job.read().providerTaskId], ['apilio', 'ap-job']);
+      assert.match(sent[0][0], /\/mj-relax\/mj\/submit\/imagine$/, 'its fast mode ignores the pictures');
+      assert.ok(sent[0][1].prompt.includes(`--edit ${A} ${B}`) && sent[0][1].prompt.includes(version) && !sent[0][1].prompt.includes('--thinking'));
+    }
+
+    refusal = '消息包含敏感词汇';
+    const refused = await start('midjourney-v8.2'), balance = walletOf(user.id).balance;
+    await refused.run(); await refused.run();
+    assert.deepEqual(hosts(), ['apilio', 'ttapi']);
+    assert.deepEqual([refused.read().provider, refused.read().imageRouteId, refused.read().providerTaskId], ['ttapi', 'img-midjourney-edit', 'tt-job']);
+    assert.equal(walletOf(user.id).balance, balance, 'moving on is not charged again');
+
+    refusal = '';
+    const slow = await start('midjourney-v8.2');
+    await slow.run();
+    const waiting = slow.read();
+    for (const key of ['submittedAt', 'attemptStartedAt']) waiting[key] = new Date(Date.parse(waiting[key] || waiting.createdAt) - 6.1 * 60_000).toISOString();
+    await __test.processGenerationTask(user.id, waiting);
+    await slow.run();
+    assert.deepEqual(hosts(), ['apilio', 'ttapi']);
+
+    // Three broken jobs pause it: the next edits start on TTAPI at once.
+    imageRouteHealth.succeeded(APILIO_EDIT_ROUTE_ID);
+    refusal = 'service unavailable';
+    for (let count = 0; count < 3; count++) { const job = await start('midjourney-v8.2'); await job.run(); await job.run(); await job.run(); assert.equal(hosts().at(-1), 'ttapi'); }
+    assert.equal(imageRouteHealth.paused(APILIO_EDIT_ROUTE_ID), true);
+    assert.equal((await start('midjourney-v8.2')).read().provider, 'ttapi');
+  } finally {
+    imageRouteHealth.succeeded(APILIO_EDIT_ROUTE_ID);
+    delete process.env.APILIO_API_KEY;
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });
     rmSync(dir, { recursive:true, force:true });

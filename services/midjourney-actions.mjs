@@ -10,9 +10,9 @@ function httpError(statusCode, message, extra = {}) {
   return Object.assign(new Error(message), { statusCode, ...extra });
 }
 
-/** Whether new groups can be made from the pictures of a finished job; asked once, when it completes. */
+/** Whether new groups can be made from the pictures of a finished job; asked once, when it completes. Not from edits: only one of their channels could. */
 export function supportsActions(task, result) {
-  return Boolean(result?.upscalable && midjourneyModel(task?.modelId) && !isMidjourneyDraft(task));
+  return Boolean(result?.upscalable && midjourneyModel(task?.modelId) && !task.midjourneyOptions?.edit && !isMidjourneyDraft(task));
 }
 
 const divisor = (a, b) => b ? divisor(b, a % b) : a;
