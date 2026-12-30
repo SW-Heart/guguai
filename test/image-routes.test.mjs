@@ -35,7 +35,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
-    assert.equal(route.upstreamModelId, { 'gpt-image-2.5':'gpt-image-2.5-flare新', 'gpt-image-2.6':'gpt-image-2.6-flare新', 'midjourney-v8.2':'fast' }[modelId] || '');
+    assert.equal(route.upstreamModelId, { 'gpt-image-2.5':'gpt-image-2.5-flare新', 'gpt-image-2.6':'gpt-image-2.6-flare新' }[modelId] || '');
     const fields = imageRouteTaskFields(route);
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
@@ -164,7 +164,7 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
 const midjourneyRoutes = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => `${route.provider}${route.upstreamModelId ? `-${route.upstreamModelId}` : ''}${route.usable ? '' : ' off'}`);
 const midjourneyOrder = {
   midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off'],
-  'midjourney-v8.2':['apilio-fast', 'apilio', 'tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
+  'midjourney-v8.2':['apilio', 'apilio-fast', 'tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
   'midjourney-niji-8':['tuzi', 'tuzi-turbo', 'tuzi-fast'],
 };
 
@@ -203,7 +203,11 @@ test('Apilio goes ahead of the V8.2 order in production, whose own order and swi
   for (const [id, priority] of [['img-midjourney-v82-tuzi', 1], ['img-midjourney-v82-tuzi-turbo', 2], ['img-midjourney-v82-tuzi-fast', 3], ['img-midjourney-v8-2-default', 4]]) sql('UPDATE image_model_routes SET admin_enabled = :on, priority = :priority WHERE id = :id').run({ id, priority, on:id === 'img-midjourney-v82-tuzi' ? 0 : 1 });
   const v9 = midjourneyRoutes('midjourney');
   ensureDefaultImageRoutes();
-  assert.deepEqual(midjourneyRoutes('midjourney-v8.2'), ['apilio-fast', 'apilio', 'tuzi off', 'tuzi-turbo', 'tuzi-fast', 'ttapi']);
+  assert.deepEqual(midjourneyRoutes('midjourney-v8.2'), ['apilio', 'apilio-fast', 'tuzi off', 'tuzi-turbo', 'tuzi-fast', 'ttapi']);
+  // Where relax alone was already first, fast joins right behind it.
+  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-v82-apilio-fast'").run();
+  ensureDefaultImageRoutes();
+  assert.deepEqual(midjourneyRoutes('midjourney-v8.2'), ['apilio', 'apilio-fast', 'tuzi off', 'tuzi-turbo', 'tuzi-fast', 'ttapi']);
   assert.deepEqual(midjourneyRoutes('midjourney'), v9);
   const { APILIO_API_KEY } = process.env;
   delete process.env.APILIO_API_KEY;

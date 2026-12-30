@@ -264,10 +264,10 @@ const v82Start = () => ({ ...job(), modelId:'midjourney-v8.2', ...imageRouteTask
 
 test('what Apilio refuses, breaks on or does not finish is drawn by Tuzi', () => {
   for (const message of ['消息包含敏感词汇(生成失败的任务不消耗GPU时间)', '参数错误']) assert.equal(fail(v82Start(), failure(message)), 'tuzi', message);
-  assert.equal(imageRouteHealth.paused(apilioFast.id), false, 'a refused description says nothing about the channel');
-  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'apilio', error.message);
+  assert.equal(imageRouteHealth.paused(apilio.id), false, 'a refused description says nothing about the channel');
+  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'fast', error.message);
   const task = v82Start();
-  assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, broken())), ['fast', 'apilio', 'tuzi', 'turbo', 'fast']);
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, broken())), ['apilio', 'fast', 'tuzi', 'turbo', 'fast']);
   assert.equal(prepareGenerationRetry(v82Start(), failure('无法识别的参数: `--foo`, `3`')), false, 'an unknown parameter is refused everywhere');
   assert.equal(nextImageRoute(v82Start(), failure('消息包含敏感词汇', { submissionUncertain:true }), { selectImageRoute }), null);
 });
