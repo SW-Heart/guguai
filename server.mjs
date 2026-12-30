@@ -64,7 +64,7 @@ import { createAutodlProvider } from './providers/autodl.mjs';
 import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
-import { createImage4kService, image4kJob, supports4k } from './services/image-4k.mjs';
+import { createImage4kService, image4kJob, image4kNeedsDrawingRoute, supports4k, useDrawingRoute } from './services/image-4k.mjs';
 import { createMaskedEditService } from './services/masked-edit.mjs';
 import { createMidjourneyActionService, supportsActions } from './services/midjourney-actions.mjs';
 import { midjourneyActionLabel } from './public/features/generation/midjourney-actions.js';
@@ -109,7 +109,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -2435,7 +2435,10 @@ async function failGeneration(userId, task, error) {
     console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
   }
   const nextRoute = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
-  const retryOptions = { hasNextRoute:Boolean(nextRoute) };
+  const toDrawingRoute = image4kNeedsDrawingRoute(task, error);
+  // Only the channel that drew the picture can say for sure that it is gone.
+  if (toDrawingRoute && error.upscaleGone) error.retryable = true;
+  const retryOptions = { hasNextRoute:Boolean(nextRoute) || toDrawingRoute };
   let retry = generationRetryAllowed(task, error, at, retryOptions);
   // Refused by one channel's own word list, the job moves on with its description as written.
   if (retry && !(nextRoute && isPromptContentRejection(error))) {
@@ -2451,7 +2454,7 @@ async function failGeneration(userId, task, error) {
     if (nextRoute) {
       delete task.imageUpstreamModelId;
       Object.assign(task, imageRouteTaskFields(nextRoute));
-    }
+    } else if (toDrawingRoute) useDrawingRoute(task);
     // During an outage a job with another channel moves on quickly; one without
     // gives this channel time to come back.
     const outageDelayMs = outageRetryDelayMs(task, at);
@@ -3458,6 +3461,7 @@ const image4k = createImage4kService({
   publicGeneration,
   safeId,
   available:image4kAvailable,
+  firstRoute:(modelId, drawn) => { const route = relaxRouteFor4k(modelId, drawn); return route && imageRouteTaskFields(route); },
   now,
 });
 const midjourneyActions = createMidjourneyActionService({

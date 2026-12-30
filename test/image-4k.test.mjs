@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { canUpscaleTo4k, image4kCredits, image4kResultOf } from '../public/features/generation/image-4k.js';
-import { createImage4kService, image4kJob } from '../services/image-4k.mjs';
+import { createImage4kService, image4kJob, image4kNeedsDrawingRoute, useDrawingRoute } from '../services/image-4k.mjs';
+import { imageRouteTaskFields, relaxRouteFor4k, updateImageRoute, imageRoute, ensureDefaultImageRoutes } from '../lib/image-routes.mjs';
+import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
 import { insertUser, saveAssetRecord } from '../lib/store.mjs';
 import { __test } from '../server.mjs';
@@ -95,4 +97,52 @@ test('a picture drawn in turbo mode is enlarged in the same mode', () => {
   const task = { providerTaskId:'job', imageRouteId:'r', imageRouteAdapter:'tuzi-image' };
   assert.equal(image4kJob({ ...task, imageUpstreamModelId:'turbo' }).route.imageUpstreamModelId, 'turbo');
   assert.equal('imageUpstreamModelId' in image4kJob(task).route, false);
+});
+
+test('the 4K copy of a turbo picture starts in relax mode, unless relax is off', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'image-4k-route-'));
+  resetForTests();
+  openDatabase({ file:path.join(dir, 'studio.db') });
+  t.after(() => { closeDatabase(); rmSync(dir, { recursive:true, force:true }); });
+  ensureDefaultImageRoutes();
+  const env = { TUZI_DEFAULT_API_KEY:'key' };
+  const drawn = id => imageRouteTaskFields(imageRoute(id, { env }));
+  for (const [modelId, relax] of [['midjourney', 'img-midjourney-tuzi'], ['midjourney-v8.2', 'img-midjourney-v82-tuzi']]) {
+    assert.equal(relaxRouteFor4k(modelId, drawn(`${relax}-turbo`), { env })?.id, relax);
+    assert.equal(relaxRouteFor4k(modelId, drawn(relax), { env }), null);
+    assert.equal(relaxRouteFor4k(modelId, drawn(`${relax}-fast`), { env }), null);
+  }
+  assert.equal(relaxRouteFor4k('midjourney', { ...drawn('img-midjourney-tuzi-turbo'), imageRouteCredentialId:'other' }, { env }), null, 'another key cannot reach the picture');
+  updateImageRoute('img-midjourney-tuzi', { adminEnabled:false });
+  assert.equal(relaxRouteFor4k('midjourney', drawn('img-midjourney-tuzi-turbo'), { env }), null);
+});
+
+test('a 4K copy refused in relax mode goes back to the channel that drew the picture', async () => {
+  const relax = { provider:'tuzi', imageRouteId:'relax', imageRouteAdapter:'tuzi-image' };
+  const turbo = { ...relax, imageRouteId:'turbo', imageUpstreamModelId:'turbo' };
+  const make = async () => {
+    const { create, source } = service({ firstRoute:() => relax });
+    source.midjourney4kSource.route = turbo;
+    const { task } = await create();
+    assert.deepEqual([task.imageRouteId, task.imageUpstreamModelId, task.image4k.drawnRoute], ['relax', undefined, turbo]);
+    task.image4k.pickedTaskId = 'picked';
+    return task;
+  };
+  const busy = () => Object.assign(new Error('400 Rate limit exceeded, please retry later'), { upstreamStatus:400 });
+  const fail = (task, error) => {
+    const move = image4kNeedsDrawingRoute(task, error);
+    assert.equal(prepareGenerationRetry(task, error, new Date().toISOString(), { hasNextRoute:move }), true);
+    if (move) useDrawingRoute(task);
+    return task.imageRouteId;
+  };
+  const task = await make();
+  assert.equal(fail(task, busy()), 'relax');
+  assert.equal(task.image4k.pickedTaskId, 'picked', 'the second try keeps the picked picture');
+  assert.equal(fail(task, busy()), 'turbo');
+  assert.equal(task.imageUpstreamModelId, 'turbo');
+  assert.deepEqual(task.image4k, { sourceGenerationId:'src', sourceTaskId:'job', index:1 });
+  assert.equal(fail(task, busy()), 'turbo');
+  assert.equal(generationRetryAllowed(task, busy()), false, 'the usual number of retries still ends it');
+  for (const extra of [{ upscaleGone:true }, { pollTimedOut:true }, { upstreamStatus:402 }]) assert.equal(image4kNeedsDrawingRoute(await make(), Object.assign(busy(), extra)), true);
+  assert.equal(image4kNeedsDrawingRoute(await make(), Object.assign(busy(), { upscaleGone:true, submissionUncertain:true })), false);
 });

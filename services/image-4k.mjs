@@ -31,6 +31,27 @@ export function image4kJob(task) {
   };
 }
 
+/** How often the first channel of a 4K copy is tried before the one that drew the picture takes over. */
+export const IMAGE_4K_FIRST_ROUTE_ATTEMPTS = 2;
+
+/**
+ * Hands a failed 4K copy back to the channel that drew its picture; false when
+ * it stays where it is. Called before the failed attempt is recorded.
+ */
+export function image4kNeedsDrawingRoute(task, error) {
+  const drawn = task?.image4k?.drawnRoute;
+  if (!drawn || task.imageRouteId === drawn.imageRouteId || error.submissionUncertain) return false;
+  const attempts = (task.generationAttempts || []).filter(attempt => attempt.imageRouteId === task.imageRouteId).length + 1;
+  return attempts >= IMAGE_4K_FIRST_ROUTE_ATTEMPTS || Boolean(error.upscaleGone || error.pollTimedOut) || [401, 402, 403].includes(Number(error.upstreamStatus));
+}
+
+export function useDrawingRoute(task) {
+  // The picture is picked again: a pick made in the other mode may not be known here.
+  const { drawnRoute, pickedTaskId, ...image4k } = task.image4k;
+  delete task.imageUpstreamModelId;
+  Object.assign(task, drawnRoute, { image4k });
+}
+
 /**
  * Offers 4K on pictures drawn before it existed. Every job is read back from
  * its channel first, so no button appears on one that is no longer there.
@@ -55,7 +76,7 @@ export async function backfillImage4k({ groups, outputs, readJob, mark }) {
 export function createImage4kService({
   findGeneration, saveGeneration, findAsset, enqueueGenerationJob, chargeGenerationMicro, walletOf,
   currentPricing, pricingSnapshot, creditsToMicro, modelPrice, discountedSnapshot, discountEntryFields, modelDiscountBp,
-  publicGeneration, safeId, available, now = () => new Date().toISOString(),
+  publicGeneration, safeId, available, firstRoute = () => null, now = () => new Date().toISOString(),
 } = {}) {
   /** Safe to call for every task in a list: reads only the task itself. */
   function eligible(task) {
@@ -97,6 +118,8 @@ export function createImage4kService({
     const snapshot = price(user.id);
     if (snapshot.totalMicro > maxCostMicro) throw httpError(409, '费用超过本次预算', { code:'AGENT_BUDGET_EXCEEDED' });
     const origin = source.midjourney4kSource;
+    // Another mode of the same account may be tried first; its fields replace the drawing channel's.
+    const first = firstRoute(source.modelId, origin.route);
     const createdAt = now();
     const task = {
       ...taskExtras,
@@ -105,8 +128,8 @@ export function createImage4kService({
       type:'image', prompt:String(visibleGenerationPrompt(source) || ''), referenceAssetIds:[],
       provider:'tuzi', model:'', modelId:IMAGE_4K_MODEL_ID, size:source.size || '', quality:'4k', aspectRatio:source.aspectRatio || '',
       // Only the account that drew the picture can enlarge it.
-      ...origin.route,
-      image4k:{ sourceGenerationId:source.id, sourceTaskId:origin.taskId, index:origin.index },
+      ...(first || origin.route),
+      image4k:{ sourceGenerationId:source.id, sourceTaskId:origin.taskId, index:origin.index, ...(first ? { drawnRoute:origin.route } : {}) },
       creditCost:snapshot.total, creditCostMicro:snapshot.totalMicro, pricingVersion:snapshot.version, pricingSnapshot:snapshot,
       creditStatus:'charged', status:'queued', providerTaskId:'', assetId:'', error:'', createdAt, updatedAt:createdAt, finishedAt:null,
     };
