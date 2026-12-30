@@ -1,5 +1,6 @@
 import { API_LOG_RETENTION_DAYS } from '../../repositories/api-platform.mjs';
 import { normalizeEmail } from '../../lib/balance-alerts.mjs';
+import { listRechargeBills } from '../../lib/recharge-bills.mjs';
 
 // Endpoints behind the API console pages. They use the normal account
 // session; API keys themselves never authenticate here.
@@ -112,6 +113,10 @@ export function createApiConsoleRoute({
       return true;
     }
 
+    if (url.pathname === '/api/console/bills' && req.method === 'GET') {
+      sendJson(res, 200, listRechargeBills(user.id, { before:String(url.searchParams.get('before') || '').slice(0, 120) }));
+      return true;
+    }
     if (url.pathname === '/api/console/balance-alert' && req.method === 'GET') {
       sendJson(res, 200, balanceAlerts.status(user.id));
       return true;

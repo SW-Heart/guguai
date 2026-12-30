@@ -10,7 +10,7 @@ import { initNotices, noticePageChanged, startNotices, stopNotices } from './not
 import { pauseHome, renderHome } from './home.js?v=2';
 import { PAGE_META, fullTitle } from './page-meta.js?v=1';
 import { modelCard } from './plaza.js?v=1';
-import { initBalanceAlert, loadBalanceAlert, renderAlertStatus } from './balance-alert.js?v=1';
+import { initBalanceAlert, loadBalanceAlert, renderAlertStatus } from './balance-alert.js?v=2';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -526,7 +526,7 @@ async function renderBilling() {
     selectedAmount = amounts[0];
     updateRechargeButton();
   }
-  loadLedger();
+  loadBills();
   loadBalanceAlert();
 }
 
@@ -542,27 +542,43 @@ function updateRechargeButton() {
   $('#rechargeSummary').innerHTML = valid ? `到账 <b>${formatNumber(amount * 10, 0)}</b> 积分` : '请选择或输入充值金额';
 }
 
-// 有折扣的记录在金额旁标出折扣，原价放在悬停提示里。
-function discountBadge(item) {
-  const rate = Number(item?.discount);
-  if (!(rate > 0 && rate < 1)) return '';
-  const label = `${Number((rate * 10).toFixed(2))}折`;
-  const original = Math.abs(Number(item.originalAmount) || 0);
-  const hint = original ? `原价 ${formatNumber(original, 4)} 积分` : '';
-  return ` <span class="discount-badge"${hint ? ` title="${escapeHtml(hint)}" aria-label="${escapeHtml(`${label}，${hint}`)}"` : ''}>${escapeHtml(label)}</span>`;
+const BILL_METHODS = { wechat:'微信支付', alipay:'支付宝', code:'兑换码' };
+const BILL_STATUSES = { paid:['ok', '已到账'], refunding:['progress', '退款中'], partially_refunded:['muted', '部分退款'], refunded:['muted', '已退款'] };
+let billCursor = '';
+let billRequest = 0;
+
+function billRow(bill) {
+  const [kind, label] = BILL_STATUSES[bill.status] || BILL_STATUSES.paid;
+  const refund = bill.refundedYuan ? `<span class="bill-extra">已退 ¥${formatNumber(bill.refundedYuan, 2)}</span>` : '';
+  const bonus = bill.bonusCredits ? `<span class="bill-extra">含赠送 ${formatNumber(bill.bonusCredits, 2)}</span>` : '';
+  return `<tr>
+    <td data-label="时间" class="nowrap">${formatTime(bill.time)}</td>
+    <td data-label="充值方式">${BILL_METHODS[bill.method] || '充值'}</td>
+    <td data-label="金额" class="num">${bill.amountYuan === null ? '—' : `¥${formatNumber(bill.amountYuan, 2)}${refund}`}</td>
+    <td data-label="到账积分" class="num">${formatNumber(bill.credits + bill.bonusCredits, 2)}${bonus}</td>
+    <td data-label="状态"><span class="status status-${kind}">${label}</span></td>
+    <td data-label="订单号">${bill.orderId ? `<button class="id-button" type="button" data-copy="${escapeHtml(bill.orderId)}" title="复制订单号">${escapeHtml(bill.orderId)}${icon('copy')}</button>` : '—'}</td>
+  </tr>`;
 }
 
-async function loadLedger() {
-  const body = $('#ledgerTable tbody');
-  const labels = { generation_charge:'生成扣费', generation_refund:'失败退回', alipay_purchase:'充值', wechat_purchase:'微信充值', signup_bonus:'注册赠送', code_redemption:'兑换码兑换', admin_credit_adjustment:'积分调整', llm:'智能助手', llm_capture:'智能助手', alipay_refund:'退款', wechat_refund:'退款' };
+async function loadBills({ reset = true } = {}) {
+  const body = $('#billTable tbody');
+  const more = $('#moreBills');
+  const request = ++billRequest;
+  more.disabled = true;
   try {
-    const data = state.wallet?.transactions ? state.wallet : await api('/api/credits');
-    const rows = (data.transactions || []).slice(0, 30);
-    body.innerHTML = rows.length ? rows.map(item => `<tr><td class="nowrap">${formatTime(item.createdAt)}</td><td>${escapeHtml(labels[item.type] || (Number(item.amount) >= 0 ? '积分增加' : '积分消耗'))}${item.modelId ? ` <span class="muted">· ${escapeHtml(modelName(item.modelId))}</span>` : ''}</td><td class="num ${Number(item.amount) >= 0 ? 'positive' : ''}">${Number(item.amount) >= 0 ? '+' : ''}${formatNumber(item.amount, 4)}${discountBadge(item)}</td></tr>`).join('')
-      : '<tr><td colspan="3" class="empty-cell">还没有积分记录。</td></tr>';
+    const data = await api(`/api/console/bills${reset ? '' : `?${new URLSearchParams({ before:billCursor })}`}`);
+    if (request !== billRequest) return;
+    const rows = data.bills.map(billRow).join('');
+    if (reset) body.innerHTML = rows || '<tr><td colspan="6" class="empty-cell">还没有充值记录。</td></tr>';
+    else body.insertAdjacentHTML('beforeend', rows);
+    billCursor = data.nextCursor || '';
+    more.hidden = !billCursor;
   } catch (error) {
-    body.innerHTML = `<tr><td colspan="3" class="empty-cell">读取失败：${escapeHtml(error.message)}</td></tr>`;
-  }
+    if (request !== billRequest) return;
+    if (reset) { body.innerHTML = `<tr><td colspan="6" class="empty-cell">读取失败：${escapeHtml(error.message)}</td></tr>`; more.hidden = true; }
+    else toast(error.message);
+  } finally { if (request === billRequest) more.disabled = false; }
 }
 
 function stopPayPolling() { clearTimeout(state.payTimer); state.payTimer = null; }
@@ -618,7 +634,7 @@ async function checkPayment({ manual = false } = {}) {
     if (!$('#payDialog').open) toast('充值成功，积分已到账');
     state.wallet = null;
     try { await refreshWallet(); } catch {}
-    loadLedger();
+    loadBills();
   } else if (current && ended.includes(current.id)) {
     state.payOrder = null;
     setPayState('closed');
@@ -697,7 +713,7 @@ async function submitRedeem(event) {
     toast(`兑换成功，${formatNumber(data.credits, 0)} 积分已到账`);
     state.wallet = null;
     await refreshWallet();
-    loadLedger();
+    loadBills();
   } catch (requestError) {
     error.textContent = requestError.message;
     error.hidden = false;
@@ -909,6 +925,7 @@ $('#payCheck').addEventListener('click', async () => {
   if (state.payOrder || state.replacedPayOrders.length) schedulePayPolling();
 });
 $('#moreLogs').addEventListener('click', () => loadLogs());
+$('#moreBills').addEventListener('click', () => loadBills({ reset:false }));
 $('#moreTasks').addEventListener('click', () => loadTasks());
 $('#modelSearch').addEventListener('input', onModelSearch);
 $('#secretDialog').addEventListener('close', () => { $('#newSecret').textContent = ''; });

@@ -124,8 +124,8 @@ test('addresses and mailbox settings', async () => {
 
 test('top-up page loads the alert module with matching cache keys', () => {
   const read = file => readFileSync(new URL(`../api-site/${file}`, import.meta.url), 'utf8');
-  assert.ok(read('index.html').includes('/js/app.js?v=41'));
-  assert.ok(read('js/app.js').includes("./balance-alert.js?v=1"));
+  assert.ok(read('index.html').includes('/js/app.js?v=42'));
+  assert.ok(read('js/app.js').includes("./balance-alert.js?v=2"));
   assert.ok(read('js/app.js').includes("./docs-view.js?v=16"));
   assert.ok(read('js/docs-view.js').includes("./docs-guides.js?v=15"));
 });

@@ -54,7 +54,7 @@ function platform(answers) {
   const modes = [];
   const state = { payOrder:null, replacedPayOrders:[], payTimer:null };
   const context = vm.createContext({
-    ...env, state, Date, Promise, setPayState:mode => modes.push(mode), toast() {}, refreshWallet:async () => {}, loadLedger() {},
+    ...env, state, Date, Promise, setPayState:mode => modes.push(mode), toast() {}, refreshWallet:async () => {}, loadBills() {},
   });
   vm.runInContext(slice(app, 'function stopPayPolling()', 'const PAY_RESULTS'), context);
   vm.runInContext(slice(app, 'function replacePayOrder(', 'async function submitRecharge('), context);

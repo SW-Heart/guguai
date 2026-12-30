@@ -1,9 +1,10 @@
-// Low-balance e-mail alert on the top-up page.
-import { $, api, formatNumber, formatTime, state, toast } from './core.js?v=11';
+// Low-balance e-mail alert: a button on the top-up card that opens a dialog.
+import { $, api, formatNumber, state, toast } from './core.js?v=11';
 
 let settings = null;
 let loadId = 0;
 let codeTimer = 0;
+let editingEmail = true;
 
 const form = () => $('#alertForm');
 const emailValue = () => form().elements.email.value.trim().toLowerCase();
@@ -15,44 +16,52 @@ function showError(message = '') {
 
 /** Also called whenever the balance in the header changes. */
 export function renderAlertStatus() {
+  const button = $('#alertButton');
+  button.hidden = !settings?.available;
   if (!settings) return;
-  const badge = $('#alertStatus');
   const available = state.wallet ? Number(state.wallet.available ?? state.wallet.balance) : null;
   const low = settings.enabled && available !== null && available < settings.threshold;
-  badge.className = `status ${!settings.enabled ? 'status-muted' : low ? 'status-warn' : 'status-ok'}`;
-  badge.textContent = !settings.enabled ? '未开启' : low ? '余额偏低' : '已开启';
-  $('#alertEmailHint').textContent = settings.enabled && settings.notifiedAt ? `${formatTime(settings.notifiedAt)} 已发送提醒` : '';
+  button.classList.toggle('is-on', settings.enabled && !low);
+  button.classList.toggle('is-low', low);
+  $('#alertButtonText').textContent = settings.enabled ? `低于 ${formatNumber(settings.threshold, 2)} 积分时提醒` : '余额提醒';
 }
 
-function renderInputs() {
+function renderYuan() {
   const threshold = Number(form().elements.threshold.value);
   $('#alertYuan').textContent = threshold > 0 ? `约 ¥${formatNumber(threshold * 0.1, 2)}` : '';
-  // An address that was confirmed before needs no new code.
-  $('#alertCodeRow').hidden = !emailValue() || emailValue() === settings?.email;
 }
 
-function apply(next) {
-  settings = next;
+function setEmailEditing(editing) {
+  editingEmail = editing;
+  $('#alertEmailSaved').hidden = editing;
+  $('#alertEmailEdit').hidden = !editing;
+  $('#alertEmailLabel').textContent = settings?.email ? '新的通知邮箱' : '通知邮箱';
+}
+
+function open() {
   const fields = form().elements;
-  $('#alertPanel').hidden = !next.available;
-  fields.threshold.value = next.threshold ?? '';
-  fields.email.value = next.email;
-  fields.code.value = '';
-  $('#alertSubmit').textContent = next.enabled ? '保存' : '开启提醒';
-  $('#alertDisable').hidden = !next.enabled;
+  form().reset();
+  fields.threshold.value = settings.threshold ?? '';
+  $('#alertEmailText').textContent = settings.email;
+  $('#alertSubmit').textContent = settings.enabled ? '保存' : '开启提醒';
+  $('#alertDisable').hidden = !settings.enabled;
+  setEmailEditing(!settings.email);
   showError();
-  renderInputs();
-  renderAlertStatus();
+  renderYuan();
+  $('#alertDialog').showModal();
+  fields.threshold.focus();
 }
 
 export async function loadBalanceAlert() {
   const id = ++loadId;
   const user = state.user?.id;
   // Never show one account's address to the next one.
-  if (settings && settings.user !== user) { settings = null; $('#alertPanel').hidden = true; }
+  if (settings && settings.user !== user) { settings = null; renderAlertStatus(); }
   try {
     const next = await api('/api/console/balance-alert');
-    if (id === loadId && state.user?.id === user) apply({ ...next, user });
+    if (id !== loadId || state.user?.id !== user) return;
+    settings = { ...next, user };
+    renderAlertStatus();
   } catch { /* the rest of the page works without it */ }
 }
 
@@ -70,10 +79,17 @@ function startCountdown(seconds) {
   codeTimer = setInterval(tick, 1000);
 }
 
+function checkEmail() {
+  const field = form().elements.email;
+  if (emailValue() && field.checkValidity()) return true;
+  showError('请输入正确的邮箱地址');
+  field.focus();
+  return false;
+}
+
 async function sendCode() {
   showError();
-  const field = form().elements.email;
-  if (!field.checkValidity() || !emailValue()) { showError('请输入正确的邮箱地址'); field.focus(); return; }
+  if (!checkEmail()) return;
   const button = $('#alertSendCode');
   button.disabled = true;
   try {
@@ -97,7 +113,9 @@ async function save(body, message) {
   try {
     const next = await api('/api/console/balance-alert', { method:'PUT', body });
     if (state.user?.id !== user) return;
-    apply({ ...next, user });
+    settings = { ...next, user };
+    renderAlertStatus();
+    $('#alertDialog').close();
     toast(message);
   } catch (error) {
     showError(error.message);
@@ -109,15 +127,27 @@ function submit(event) {
   const fields = form().elements;
   const threshold = Number(fields.threshold.value);
   if (!(threshold > 0)) { showError('请输入提醒积分'); fields.threshold.focus(); return; }
-  if (!emailValue() || !fields.email.checkValidity()) { showError('请输入正确的邮箱地址'); fields.email.focus(); return; }
-  const code = fields.code.value.trim();
-  if (!$('#alertCodeRow').hidden && !/^\d{6}$/.test(code)) { showError('请输入邮件中的 6 位验证码'); fields.code.focus(); return; }
-  void save({ enabled:true, threshold, email:emailValue(), code }, settings?.enabled ? '已保存' : '余额提醒已开启');
+  const body = { enabled:true, threshold, email:settings.email };
+  if (editingEmail) {
+    if (!checkEmail()) return;
+    body.email = emailValue();
+    body.code = fields.code.value.trim();
+    // The address already in use needs no new code.
+    if (body.email !== settings.email && !/^\d{6}$/.test(body.code)) { showError('请输入邮件中的 6 位验证码'); fields.code.focus(); return; }
+  }
+  void save(body, settings.enabled ? '已保存' : '余额提醒已开启');
 }
 
 export function initBalanceAlert() {
+  $('#alertButton').addEventListener('click', open);
   form().addEventListener('submit', submit);
-  form().addEventListener('input', renderInputs);
+  form().elements.threshold.addEventListener('input', renderYuan);
+  $('#alertEmailChange').addEventListener('click', () => { setEmailEditing(true); showError(); form().elements.email.focus(); });
+  $('#alertCancel').addEventListener('click', () => {
+    // Backing out of an address change returns to the saved address first.
+    if (editingEmail && settings?.email) { form().elements.email.value = ''; form().elements.code.value = ''; showError(); setEmailEditing(false); }
+    else $('#alertDialog').close();
+  });
   $('#alertSendCode').addEventListener('click', () => { void sendCode(); });
   $('#alertDisable').addEventListener('click', () => { void save({ enabled:false }, '余额提醒已关闭'); });
 }

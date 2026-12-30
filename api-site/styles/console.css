@@ -635,15 +635,23 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 .billing-main > form { display: flex; flex: 1; flex-direction: column; }
 .billing-main > form[hidden] { display: none; }
 .billing-main .recharge-foot { margin-top: auto; }
-.alert-intro { margin: 0 0 var(--space-4); color: var(--muted); font-size: 13px; }
-.alert-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-6); }
-.alert-code { max-width: 420px; }
-.alert-code[hidden] { display: none; }
-.alert-actions { display: flex; justify-content: flex-end; gap: var(--space-3); }
-.status-warn { background: #fdf3e0; color: #9a5b00; }
+.billing-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-6); }
+.billing-head .billing-tabs { margin-bottom: 0; }
+.alert-button.is-on { border-color: #cfcef4; background: var(--accent-surface); color: var(--blue-deep); }
+.alert-button.is-low { border-color: #f0d5a3; background: #fdf3e0; color: #9a5b00; }
+.alert-intro { margin: calc(-1 * var(--space-2)) 0 var(--space-6); color: var(--muted); font-size: 13px; }
+.alert-email { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 42px; padding: 0 4px 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--page); }
+.alert-email b { min-width: 0; color: var(--ink); font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.alert-email .ghost-button { flex: 0 0 auto; }
+.alert-disable { min-height: 40px; margin-right: auto; color: var(--muted); }
+#billTable th.num { text-align: right; }
+#billTable .id-button { margin-left: -8px; text-align: left; overflow-wrap: anywhere; }
+#alertForm [name="threshold"] { appearance: textfield; }
+#alertForm [name="threshold"]::-webkit-inner-spin-button { display: none; }
+#billTable .bill-extra { display: block; color: var(--muted); font-size: 12px; }
 .balance-inline { color: var(--muted); font-size: 13px; }
 .balance-inline b { color: var(--ink); font-variant-numeric: tabular-nums; }
-.amount-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.amount-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
 .amount-grid button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px; padding: var(--space-3) var(--space-4); border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); text-align: left; transition: border-color .2s var(--ease), background .2s var(--ease); }
 .amount-grid button b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .amount-grid button span { color: var(--muted); font-size: 12px; }
@@ -957,7 +965,6 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
   .model-head { flex-wrap: wrap; }
   .directory-table { min-width: 720px; }
   .billing-layout { grid-template-columns: minmax(0, 1fr); }
-  .alert-fields { grid-template-columns: minmax(0, 1fr); }
   .view-head.split { flex-direction: column; align-items: flex-start; }
   .key-card { grid-template-columns: minmax(0, 1fr); }
   .key-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1001,10 +1008,11 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
   .model-grid { grid-template-columns: minmax(0, 1fr); }
   .step { grid-template-columns: 28px minmax(0, 1fr); }
   .step > .secondary-button { grid-column: 2; justify-self: start; }
-  #logTable thead, #taskTable thead, #usageDaily thead { display: none; }
-  #logTable tr, #taskTable tr, #usageDaily tr { display: block; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
-  #logTable td, #taskTable td, #usageDaily td { display: flex; justify-content: space-between; gap: var(--space-4); padding: 4px 0; border: 0; text-align: right; }
-  #logTable td::before, #taskTable td::before, #usageDaily td::before { content: attr(data-label); flex: 0 0 auto; color: var(--muted); font-size: 12px; text-align: left; }
+  #logTable thead, #taskTable thead, #usageDaily thead, #billTable thead { display: none; }
+  #logTable tr, #taskTable tr, #usageDaily tr, #billTable tr { display: block; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+  #logTable td, #taskTable td, #usageDaily td, #billTable td { display: flex; justify-content: space-between; gap: var(--space-4); padding: 4px 0; border: 0; text-align: right; }
+  #logTable td::before, #taskTable td::before, #usageDaily td::before, #billTable td::before { content: attr(data-label); flex: 0 0 auto; color: var(--muted); font-size: 12px; text-align: left; }
+  #billTable .id-button { min-width: 0; margin: 0 -8px 0 0; text-align: right; white-space: normal; }
   .empty-cell::before { content: none !important; }
   .filter-bar .dropdown { flex: 1 1 140px; min-width: 0; }
   .filter-bar > .segmented { width: 100%; }
@@ -1022,4 +1030,3 @@ code.plain { padding: 0 !important; background: none !important; color: var(--in
 /* Short screens: the sign-in page must always fit in one screen. */
 @media (min-width: 961px) and (max-height: 760px) { .auth-facts { display: none; } }
 @media (min-width: 961px) and (max-height: 600px) { .auth-code { display: none; } }
-.discount-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid #5655da33; border-radius: 999px; color: var(--blue); background: var(--accent-surface); font: 600 11px/16px var(--sans); vertical-align: 1px; cursor: help; }

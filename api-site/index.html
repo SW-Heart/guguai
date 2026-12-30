@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=21">
+  <link rel="stylesheet" href="/styles/console.css?v=22">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -101,7 +101,7 @@
         </button>
         <div class="account-popover" id="accountPopover" role="menu" hidden>
           <div class="account-summary"><b id="accountFullName"></b><span id="accountMeta"></span></div>
-          <a role="menuitem" href="/billing" data-route="/billing">充值与积分明细</a>
+          <a role="menuitem" href="/billing" data-route="/billing">充值与账单</a>
           <a role="menuitem" href="/keys" data-route="/keys">管理 API 密钥</a>
           <button role="menuitem" type="button" data-action="logout">退出登录</button>
         </div>
@@ -343,15 +343,15 @@
     </section>
 
     <section class="view" data-view="/billing" aria-labelledby="billing-title" hidden>
-      <div class="view-head">
-        <h1 id="billing-title">充值</h1>
-        <p>微信支付购买积分，1 元 = 10 积分，与 GuGu AI 客户端通用。</p>
-      </div>
+      <h1 class="visually-hidden" id="billing-title">充值</h1>
       <div class="billing-layout">
         <div class="panel billing-main">
+          <div class="billing-head">
           <div class="segmented billing-tabs" role="tablist" aria-label="充值方式">
             <button type="button" role="tab" id="billingTabRecharge" data-billing-tab="recharge" aria-selected="true" aria-controls="rechargeForm">充值</button>
             <button type="button" role="tab" id="billingTabRedeem" data-billing-tab="redeem" aria-selected="false" aria-controls="redeemForm" tabindex="-1">兑换码兑换</button>
+          </div>
+          <button class="secondary-button compact alert-button" type="button" id="alertButton" aria-haspopup="dialog" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span id="alertButtonText">余额提醒</span></button>
           </div>
           <form id="rechargeForm" role="tabpanel" aria-labelledby="billingTabRecharge" novalidate>
             <div class="amount-grid" id="amountPresets" role="radiogroup" aria-label="充值金额"></div>
@@ -383,31 +383,13 @@
           </ul>
         </aside>
       </div>
-      <section class="panel" id="alertPanel" aria-labelledby="alert-title" hidden>
-        <div class="panel-head"><h2 id="alert-title">余额提醒</h2><span class="status status-muted" id="alertStatus">未开启</span></div>
-        <p class="alert-intro">可用积分低于设定值时，发邮件提醒你充值。</p>
-        <form id="alertForm" novalidate>
-          <div class="alert-fields">
-            <label class="field">低于多少积分时提醒<input type="number" name="threshold" min="0.01" step="any" inputmode="decimal" placeholder="例如 500"><span class="field-hint" id="alertYuan"></span></label>
-            <label class="field">接收邮箱<input type="email" name="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="name@example.com"><span class="field-hint" id="alertEmailHint"></span></label>
-          </div>
-          <div class="field-row alert-code" id="alertCodeRow" hidden>
-            <label class="field">邮箱验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>
-            <button class="secondary-button" type="button" id="alertSendCode">获取验证码</button>
-          </div>
-          <p class="form-error" id="alertError" role="alert" hidden></p>
-          <div class="alert-actions">
-            <button class="secondary-button" type="button" id="alertDisable" hidden>关闭提醒</button>
-            <button class="primary-button" type="submit" id="alertSubmit">开启提醒</button>
-          </div>
-        </form>
-      </section>
       <div class="panel">
-        <div class="panel-head"><h2>积分明细</h2><span class="panel-hint">最近 30 条</span></div>
-        <div class="table-wrap flush"><table class="data-table" id="ledgerTable">
-          <thead><tr><th scope="col">时间</th><th scope="col">类型</th><th scope="col" class="num">积分</th></tr></thead>
+        <div class="panel-head"><h2>充值账单</h2></div>
+        <div class="table-wrap flush"><table class="data-table" id="billTable">
+          <thead><tr><th scope="col">时间</th><th scope="col">充值方式</th><th scope="col" class="num">金额</th><th scope="col" class="num">到账积分</th><th scope="col">状态</th><th scope="col">订单号</th></tr></thead>
           <tbody></tbody>
         </table></div>
+        <div class="table-footer"><button class="secondary-button compact" type="button" id="moreBills" hidden>加载更多</button></div>
       </div>
     </section>
 
@@ -438,6 +420,31 @@
       <div class="dialog-actions">
         <button class="secondary-button" type="button" data-action="close-dialog">取消</button>
         <button class="primary-button" type="submit" id="keySubmit">创建</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="console-dialog" id="alertDialog" aria-labelledby="alertDialogTitle">
+    <form id="alertForm" novalidate>
+      <button class="icon-button dialog-close" type="button" data-action="close-dialog" aria-label="关闭"><i data-icon="x"></i></button>
+      <h2 id="alertDialogTitle">余额提醒</h2>
+      <p class="alert-intro">可用积分低于设定值时，发邮件提醒你充值。</p>
+      <label class="field">低于多少积分时提醒<input type="number" name="threshold" min="0.01" step="any" inputmode="decimal" placeholder="例如 500"><span class="field-hint" id="alertYuan"></span></label>
+      <div class="field" id="alertEmailSaved" hidden><span>通知邮箱</span>
+        <div class="alert-email"><b id="alertEmailText"></b><button class="ghost-button" type="button" id="alertEmailChange">修改邮箱</button></div>
+      </div>
+      <div id="alertEmailEdit">
+        <label class="field"><span id="alertEmailLabel">通知邮箱</span><input type="email" name="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="name@example.com"></label>
+        <div class="field-row">
+          <label class="field">邮箱验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>
+          <button class="secondary-button" type="button" id="alertSendCode">获取验证码</button>
+        </div>
+      </div>
+      <p class="form-error" id="alertError" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="ghost-button alert-disable" type="button" id="alertDisable" hidden>关闭提醒</button>
+        <button class="secondary-button" type="button" id="alertCancel">取消</button>
+        <button class="primary-button" type="submit" id="alertSubmit">开启提醒</button>
       </div>
     </form>
   </dialog>
@@ -516,6 +523,6 @@
     <label class="palette-field"><i data-icon="search"></i><span class="visually-hidden">搜索文档</span><input type="search" id="docsQuery" placeholder="搜索模型、接口、参数或错误码" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="docsResults"></label>
     <div class="palette-results" id="docsResults" role="listbox" aria-label="搜索结果"></div>
   </dialog>
-  <script type="module" src="/js/app.js?v=41"></script>
+  <script type="module" src="/js/app.js?v=42"></script>
 </body>
 </html>
