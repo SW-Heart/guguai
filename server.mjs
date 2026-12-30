@@ -119,7 +119,7 @@ import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listMo
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRouteForOutageRetry, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
 import { recordModelRouteFailure, recordModelRouteSuccess } from './lib/model-route-health.mjs';
 import { placeholderReferenceImage } from './lib/placeholder-image.mjs';
-import { channelBusy, generationFailureCode, refusedExclusions, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
+import { channelBusy, generationFailureCode, refusedExclusions, refusedParameters, refusedPromptWording, refusedPromptWords, statedPromptLimit } from './lib/generation-failure-code.mjs';
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
@@ -606,6 +606,13 @@ function generationFailure(task) {
     const words = wording.words.map(word => `“${word}”`).join('、');
     return { ...base, message: words ? `画面描述中的${words}无法识别` : '画面描述中有无法识别的内容',
       suggestion: words ? '请把其中的连字符换成空格，或换个说法后重试。' : '请把 blood-spattered 这类词中的连字符换成空格，并删除多余的符号后重试。' };
+  }
+  const refused = code === 'UNSUPPORTED_PARAMETER' ? refusedParameters(task) : null;
+  if (refused) {
+    const names = refused.parameters.join('、');
+    if (refused.reason === 'value') return { ...base, message: `参数 ${names} 的值无法使用`, suggestion: '请在描述中修改或删除后重试。' };
+    if (refused.reason === 'conflict') return { ...base, message: refused.others.length ? `参数 ${names} 不能和 ${refused.others.join('、')} 同时使用` : `参数 ${names} 不能用于当前设置`, suggestion: '请从描述中删除后重试。' };
+    return { ...base, message: `当前模型不支持参数 ${names}`, suggestion: '请从描述中删除后重试。' };
   }
   if (code === 'CONTENT_REJECTED') {
     const named = text => refusedPromptWords(raw, text);

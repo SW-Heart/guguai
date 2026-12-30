@@ -42,6 +42,20 @@ test('the user is told to change the words, and the job is still not sent again'
     assert.match(unnamed.suggestion, /连字符/);
     assert.equal(__test.generationFailure(task(NAMED, PROMPT)).message, '画面描述中的“blood-spattered”无法识别');
     assert.equal(__test.generationFailure(task(UNNAMED, 'teapot --zzzfoo')).message, '当前模型不支持所填的参数');
+    for (const [error, prompt, message] of [
+      ['400 `--zzzfoo` is not compatible with `--version 9` (request id: a)', 'teapot --zzzfoo', '当前模型不支持参数 --zzzfoo'],
+      ['400 Unrecognized parameter(s): `--zzzfoo`, `3`, `--bar`', 'teapot --zzzfoo 3 —bar', '当前模型不支持参数 --zzzfoo、--bar'],
+      ['400 `--stylize` is not compatible with `--niji 8`', 'teapot --s 50', '当前模型不支持参数 --s'],
+      ['400 Invalid value for argument `--sv`: `8`', 'teapot --sv 8', '参数 --sv 的值无法使用'],
+      ['400 `--tile` is not compatible with `--zzzfoo`', 'teapot --tile --zzzfoo', '参数 --tile 不能和 --zzzfoo 同时使用'],
+      ['400 `--tile` is not compatible with `--hd`', 'teapot --tile', '参数 --tile 不能用于当前设置'],
+      // Not typed by the user, so it is not named.
+      ['400 `--exp` is not compatible with `--version 9`', 'teapot', '当前模型不支持所填的参数'],
+      ["400 Personalization `m48jrl9` isn't compatible with `--version 9 --hd`. It can only be used with: `--niji 8`", 'teapot --p m48jrl9', '当前模型不支持所填的参数'],
+    ]) {
+      const failure = __test.generationFailure(task(error, prompt));
+      assert.deepEqual([failure.code, failure.message], ['UNSUPPORTED_PARAMETER', message], error);
+    }
     const excluded = __test.generationFailure(task(EXCLUDED, 'a bride', { negativePrompt:'text, plain clothes, scar' }));
     assert.equal(excluded.message, '排除内容中的“plain clothes”无法使用');
     assert.match(excluded.suggestion, /删除或换个说法/);

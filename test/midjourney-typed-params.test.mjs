@@ -23,6 +23,7 @@ test('parameters typed into the description are merged with the form instead of 
 
 test('parameters no offered version accepts are taken out, and their words stay', () => {
   assert.equal(parseMidjourneyPrompt('red fox::2 snow::1 --repeat 4 --r 2 —niji 6 in a forest --oref https://a.example/x.png --ow 200 --stop 50 --video --motion high --hd at dawn').text, 'red fox snow in a forest at dawn');
+  assert.equal(build('midjourney', 'a cat --preview at dawn', { raw:true }), 'a cat at dawn --ar 1:1 --c 0 --s 100 --w 0 --v 9 --raw');
   assert.deepEqual(parseMidjourneyPrompt('a cat --repeat 4 --niji 6 --cref https://a.example/x.png').other, []);
   assert.equal(parseMidjourneyPrompt('well-lit room -- cozy').text, 'well-lit room -- cozy');
 });

@@ -31,7 +31,7 @@ const DROPPED = {
   ar:/^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/, v:NUMBER, niji:NUMBER, repeat:NUMBER, hd:null, fast:null, relax:null, turbo:null,
   oref:URL_VALUE, ow:NUMBER, cref:URL_VALUE, cw:NUMBER, stop:NUMBER,
   video:null, motion:/^(?:low|high)$/i, loop:null, end:URL_VALUE, bs:NUMBER,
-  stealth:null, public:null,
+  stealth:null, public:null, preview:null,
 };
 // Whether a word right after --thinking belongs to it or already describes the picture.
 const THINKING_VALUE = /^(?:\d+|low|medium|high|max)$/i;
@@ -77,6 +77,14 @@ export function parseMidjourneyPrompt(value) {
   // None of the versions we offer accepts weighted parts (a::2 b::1).
   return { ...typed, text:words.join(' ').replace(/::(?:-?\d+(?:\.\d+)?)?/g, ' ').replace(/\s+/g, ' ').trim() };
 }
+
+/** The parameters typed into a description that are sent on, by their short name, as the user spelled them. */
+export function typedMidjourneyParameters(value) {
+  const names = [...withParameterDashes(value).matchAll(PARAM)].map(match => match[1]);
+  return new Map(names.map(name => [canonicalParameter(name), `--${name}`]).filter(([name]) => !Object.hasOwn(DROPPED, name)));
+}
+
+export const canonicalParameter = name => ALIASES[name.toLowerCase()] || name.toLowerCase();
 
 /** Whether the job asks for a style reference: an image, a code, or --sref in the description. */
 export function hasStyleReference(task) {
