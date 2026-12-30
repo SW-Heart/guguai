@@ -16,7 +16,7 @@ export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_V8
 const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
 // Apilio speaks the same interface under its own address. It draws V8.2 only (V9 is refused).
 export const APILIO_PROVIDER = 'apilio';
-export const APILIO_MODE = 'mj-relax';
+export const apilioMidjourneyMode = task => `mj-${tuziMidjourneyMode(task)}`;
 // 1: accepted; 21: the task already exists; 22: accepted and queued.
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
@@ -30,9 +30,9 @@ const followUpOf = task => task.image4k || task.midjourneyAction;
 // A group is drawn within 2 minutes, a 2K one within 3.5 (780 jobs, December 2026).
 // One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
 // two jobs in a row that no other channel can take: they keep the general limit.
-// Apilio takes 2 to 3 minutes for a standard group, so it gets twice as long.
+// Apilio's relax mode takes 2 to 3 minutes for a standard group, so it gets twice as long; its fast mode takes about one.
 export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
-  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * (task.provider === APILIO_PROVIDER ? 2 : 1) * 60_000;
+  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * (task.provider === APILIO_PROVIDER && tuziMidjourneyMode(task) === 'relax' ? 2 : 1) * 60_000;
 const followUpButton = task => FOLLOW_UP_BUTTONS[task.image4k ? 'upscale' : task.midjourneyAction.direction || task.midjourneyAction.kind];
 // The original job, or the action on it, is no longer there.
 const GONE = /task_?no(?:t)?_?found|action is not available/i;

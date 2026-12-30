@@ -110,7 +110,8 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.
   const tuziStuck = stuckOnTuzi(task, error);
-  const next = select({ tuziStuck });
+  // Both modes of Apilio review alike.
+  const next = select({ tuziStuck, ...(reviewRefused ? { excludeProvider:'apilio' } : {}) });
   // A word only TTAPI refuses is fine with Tuzi, and with Duomi while Tuzi is stuck.
   return wordsRefused && next?.provider !== 'tuzi' && !(next?.provider === 'duomi' && (tuziStuck || tuziStalled())) ? null : next;
 }

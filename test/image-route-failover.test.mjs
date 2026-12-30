@@ -17,6 +17,7 @@ const fast = { id:'img-midjourney-tuzi-fast' };
 const v82Relax = { id:'img-midjourney-tuzi-v82-relax' };
 const v82 = { id:'img-midjourney-tuzi-v82-fast' };
 const apilio = { id:'img-midjourney-v82-apilio' };
+const apilioFast = { id:'img-midjourney-v82-apilio-fast' };
 const ttapi = { id:'img-midjourney-ttapi' };
 beforeEach(() => {
   resetForTests();
@@ -32,6 +33,7 @@ beforeEach(() => {
   imageRouteHealth.succeeded(v82.id);
   imageRouteHealth.succeeded('img-midjourney-default');
   imageRouteHealth.succeeded(apilio.id);
+  imageRouteHealth.succeeded(apilioFast.id);
 });
 const failure = (message, extra = {}) => Object.assign(new Error(message), { upstreamTerminal:true, ...extra });
 const broken = () => failure('Execution error, system exception.');
@@ -111,7 +113,7 @@ test('a description too long for TTAPI skips it, and a refusal for length moves 
 
 test('TTAPI takes V8.2 descriptions of up to 1024 characters only', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE model_id = 'midjourney-v8.2'").run();
-  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id = 'img-midjourney-v82-apilio'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id LIKE 'img-midjourney-v82-apilio%'").run();
   const stuck = failure('图片任务等待超时', { pollTimedOut:true });
   const start = length => ({ ...job(), modelId:'midjourney-v8.2', prompt:'a'.repeat(length), ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { promptLength:length })) });
   assert.equal(fail(start(1024), stuck), 'ttapi');
@@ -133,7 +135,7 @@ test('timeouts, missing balance or access, and a paused channel move the job at 
 
 test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns only when neither can take it', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1").run();
-  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id = 'img-midjourney-v82-apilio'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id LIKE 'img-midjourney-v82-apilio%'").run();
   const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
   const large = { ...job('2k') };
   assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'turbo']);
@@ -262,10 +264,10 @@ const v82Start = () => ({ ...job(), modelId:'midjourney-v8.2', ...imageRouteTask
 
 test('what Apilio refuses, breaks on or does not finish is drawn by Tuzi', () => {
   for (const message of ['消息包含敏感词汇(生成失败的任务不消耗GPU时间)', '参数错误']) assert.equal(fail(v82Start(), failure(message)), 'tuzi', message);
-  assert.equal(imageRouteHealth.paused(apilio.id), false, 'a refused description says nothing about the channel');
-  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'tuzi', error.message);
+  assert.equal(imageRouteHealth.paused(apilioFast.id), false, 'a refused description says nothing about the channel');
+  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'apilio', error.message);
   const task = v82Start();
-  assert.deepEqual([1, 2, 3, 4].map(() => fail(task, broken())), ['apilio', 'tuzi', 'turbo', 'fast']);
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, broken())), ['fast', 'apilio', 'tuzi', 'turbo', 'fast']);
   assert.equal(prepareGenerationRetry(v82Start(), failure('无法识别的参数: `--foo`, `3`')), false, 'an unknown parameter is refused everywhere');
   assert.equal(nextImageRoute(v82Start(), failure('消息包含敏感词汇', { submissionUncertain:true }), { selectImageRoute }), null);
 });

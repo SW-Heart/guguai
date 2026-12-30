@@ -53,7 +53,7 @@ import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
-import { APILIO_MODE, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
+import { apilioMidjourneyMode, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -1106,7 +1106,7 @@ function imageProviderFor(task) {
   const baseUrl = String(task.imageRouteBaseUrl || '').replace(/\/+$/, '');
   // Tuzi serves Midjourney through an interface of its own, and Apilio through the same one.
   const apilio = task.imageRouteAdapter === 'apilio-image';
-  const midjourneyMode = apilio ? APILIO_MODE : tuziMidjourneyMode(task);
+  const midjourneyMode = apilio ? apilioMidjourneyMode(task) : tuziMidjourneyMode(task);
   const tuziMidjourney = FULL_MIDJOURNEY_ADAPTERS.includes(task.imageRouteAdapter) && Boolean(midjourneyModel(task.modelId) || isImage4kTask(task));
   const cacheKey = `${task.imageRouteAdapter}${tuziMidjourney ? `:midjourney:${midjourneyMode}` : ''}\n${baseUrl}\n${apiKey}`;
   let provider = routedImageProviders.get(cacheKey);
