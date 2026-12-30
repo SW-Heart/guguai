@@ -100,8 +100,10 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
   const refs = options.masked ? [] : allRefs.slice(0, styleStart).slice(0, 7);
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
-  // staged image URLs at the beginning of the prompt instead.
-  const typed = parseMidjourneyPrompt(String(task.prompt || '').replace(/\bImage\s*\d+\b/gi, ' '));
+  // staged image URLs at the beginning of the prompt instead. In an edit they
+  // say which picture is meant ("the man of image 1 wears image 2"), so they stay.
+  const written = String(task.prompt || '');
+  const typed = parseMidjourneyPrompt(options.edit ? written.replace(/\bImage(\d+)\b/g, 'image $1') : written.replace(/\bImage\s*\d+\b/gi, ' '));
   const edits = options.edit ? [...new Set([...refs, ...typed.edits])] : [];
   const flags = [...(thinking && typed.thinking.length ? [typed.thinking.join(' ')] : []), ...typed.other];
   const number = name => {

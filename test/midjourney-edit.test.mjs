@@ -23,7 +23,10 @@ const task = (modelId, prompt, options = {}) => ({ modelId, prompt, midjourneyOp
 
 test('an edit sends the characters as --edit and leaves out what Midjourney refuses there', () => {
   assert.equal(midjourneyPrompt(task('midjourney-v8.2', 'Image1 the girl runs --tile --draft', { styleReferenceCount:1, tile:true, draft:true }), [A, B, S], { styleReferences:true }),
-    `the girl runs --ar 3:4 --c 0 --s 100 --w 0 --edit ${A} ${B} --sref ${S} --v 8.2`);
+    `image 1 the girl runs --ar 3:4 --c 0 --s 100 --w 0 --edit ${A} ${B} --sref ${S} --v 8.2`);
+  const mentions = 'the man of image 1 wears the badge (image 2)';
+  assert.ok(midjourneyPrompt(task('midjourney-v8.2', mentions), [A, B]).startsWith(`${mentions} --ar`), 'an edit keeps which picture is which');
+  assert.ok(midjourneyPrompt(task('midjourney-v8.2', 'Image1 a girl', { edit:false }), [A]).startsWith(`${A} a girl --ar`), 'elsewhere the links take their place');
   assert.equal(midjourneyPrompt(task('midjourney-niji-8', `a boy —edit ${A} in the rain`, { resolution:'2k' }), [A]), `a boy in the rain --ar 3:4 --c 0 --s 100 --w 0 --edit ${A} --niji 8 --hd`);
   assert.match(midjourneyPrompt(task('midjourney-v8.2', 'a girl', { edit:false }), [A]), /^https:\/\/img\.example\/a\.png a girl .*--iw 1\.5/, 'a plain reference stays an image prompt');
 });
