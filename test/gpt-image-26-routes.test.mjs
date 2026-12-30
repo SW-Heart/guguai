@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
 import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, listImageRoutes, selectImageRoute } from '../lib/image-routes.mjs';
-import { nextImageRoute } from '../services/image-route-failover.mjs';
+import { generationFailureCode } from '../lib/generation-failure-code.mjs';
+import { imageChannelFailure, nextImageRoute } from '../services/image-route-failover.mjs';
 import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { createWjImageProvider } from '../providers/wj-image.mjs';
 
@@ -41,6 +42,16 @@ test('WJ flare, YK, WJ sunburst and WJ GPT Image 2 are tried once each, then the
     const error = Object.assign(new Error(message), { upstreamStatus });
     assert.deepEqual(routesUsed(task, error), steps, message);
     assert.equal(generationRetryAllowed(task, error), false, message);
+  }
+});
+
+test('a channel without access is left at once and counts as broken, unlike an unreadable reference image', () => {
+  const error = Object.assign(new Error('403 图片服务授权暂不可用，请联系客服 (request id: 1)'), { upstreamStatus:403 });
+  assert.equal(imageChannelFailure(error), 'fault');
+  assert.deepEqual(routesUsed(job(), error), steps);
+  for (const message of ['403 参考图无法访问', '参考图链接已过期', '404 图片无法下载']) {
+    assert.equal(generationFailureCode({ error:message }), 'REFERENCE_UNAVAILABLE', message);
+    assert.equal(imageChannelFailure(new Error(message)), '', message);
   }
 });
 
