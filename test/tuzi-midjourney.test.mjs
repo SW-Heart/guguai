@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
+import { APILIO_MODE, APILIO_PROVIDER, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
@@ -214,4 +214,14 @@ test('the peak-time backups of V9 are drawn by V8.2 in relax and fast mode, and 
     return imageChannelFailure(error) === 'unknown';
   });
   await assert.rejects(refuse.createImage(task()), error => imageChannelFailure(error) === '');
+});
+
+test('Apilio is reached at its own path, signs its results, and gets twice the time', async () => {
+  const urls = [];
+  const provider = setup(async (url, options) => { urls.push(url); return options.method === 'POST' ? { code:1, result:'a1' } : { status:'SUCCESS', imageUrl:'https://cdn.example/grid.png' }; }, { mode:APILIO_MODE, provider:APILIO_PROVIDER });
+  const v82 = { modelId:'midjourney-v8.2', provider:'apilio', prompt:'teapot', midjourneyOptions:{ aspectRatio:'1:1', version:'8.2' } };
+  assert.deepEqual(await provider.createImage(v82, [], { deferPolling:true }), { pending:true, provider:'apilio', taskId:'a1' });
+  assert.equal((await provider.pollImage('a1', {}, Date.now(), once)).provider, 'apilio');
+  assert.deepEqual(urls, ['https://tuzi.example/mj-relax/mj/submit/imagine', 'https://tuzi.example/mj-relax/mj/task/a1/fetch']);
+  assert.equal(tuziMidjourneyMaxPollMs(v82), 360_000);
 });

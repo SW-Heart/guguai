@@ -16,17 +16,18 @@ export const isMidjourneyDraft = task => Boolean(task?.midjourneyOptions?.draft 
  * Whether the pictures of a finished job can be upscaled to 4K. Only the job
  * itself is asked here, once, when it completes. The channel lists the same
  * buttons for every job, so its answer alone is not enough: drafts and Niji 8
- * have them too but never reach 4K.
+ * have them too but never reach 4K. Apilio only doubles a picture, once, which
+ * makes 2.7K of the standard ones it draws.
  */
 export function supports4k(task, result) {
-  return Boolean(result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k && !isMidjourneyDraft(task));
+  return Boolean(task?.imageRouteAdapter !== 'apilio-image' && result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k && !isMidjourneyDraft(task));
 }
 
 /** What a later upscale needs to reach the job that drew the picture. */
 export function image4kJob(task) {
   return {
     taskId:task.providerTaskId,
-    route:Object.fromEntries(['imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId', 'imageUpstreamModelId'].filter(key => task[key] !== undefined).map(key => [key, task[key]])),
+    route:Object.fromEntries(['provider', 'imageRouteId', 'imageRouteVersion', 'imageRouteAdapter', 'imageRouteBaseUrl', 'imageRouteCredentialId', 'imageUpstreamModelId'].filter(key => task[key] !== undefined).map(key => [key, task[key]])),
   };
 }
 

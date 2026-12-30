@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createMidjourneyActionService, pannedAspectRatio, supportsActions } from '../services/midjourney-actions.mjs';
+import { image4kJob, supports4k } from '../services/image-4k.mjs';
 import { nextImageRoute } from '../services/image-route-failover.mjs';
 import { midjourneyActionCredits, midjourneyActionLabel } from '../public/features/generation/midjourney-actions.js';
 
@@ -87,4 +88,12 @@ test('requests that cannot work are refused before charging', async () => {
     await assert.rejects(create(input), { statusCode });
     assert.equal(charges.length, 0);
   }
+});
+
+test('4K is only offered where it is reached: Apilio just doubles a picture', () => {
+  const task = { modelId:'midjourney-v8.2', prompt:'a cat', midjourneyOptions:{ resolution:'1k' } };
+  assert.equal(supports4k({ ...task, imageRouteAdapter:'tuzi-image' }, { upscalable:true }), true);
+  assert.equal(supports4k({ ...task, imageRouteAdapter:'apilio-image' }, { upscalable:true }), false);
+  assert.equal(supportsActions({ ...task, imageRouteAdapter:'apilio-image' }, { upscalable:true }), true);
+  assert.equal(image4kJob({ provider:'apilio', providerTaskId:'t' }).route.provider, 'apilio', 'a later variation goes back to the same channel');
 });

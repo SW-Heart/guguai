@@ -14,6 +14,9 @@ export const TUZI_V82_FAST = 'v8.2-fast';
 export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_V82_FAST ? TUZI_FAST_MODE
   : [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
 const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
+// Apilio speaks the same interface under its own address. It draws V8.2 only (V9 is refused).
+export const APILIO_PROVIDER = 'apilio';
+export const APILIO_MODE = 'mj-relax';
 // 1: accepted; 21: the task already exists; 22: accepted and queued.
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
@@ -27,8 +30,9 @@ const followUpOf = task => task.image4k || task.midjourneyAction;
 // A group is drawn within 2 minutes, a 2K one within 3.5 (780 jobs, December 2026).
 // One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
 // two jobs in a row that no other channel can take: they keep the general limit.
+// Apilio takes 2 to 3 minutes for a standard group, so it gets twice as long.
 export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
-  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * 60_000;
+  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * (task.provider === APILIO_PROVIDER ? 2 : 1) * 60_000;
 const followUpButton = task => FOLLOW_UP_BUTTONS[task.image4k ? 'upscale' : task.midjourneyAction.direction || task.midjourneyAction.kind];
 // The original job, or the action on it, is no longer there.
 const GONE = /task_?no(?:t)?_?found|action is not available/i;
@@ -69,6 +73,7 @@ export function createTuziMidjourneyProvider({
   baseUrl,
   apiKey,
   mode = 'relax',
+  provider = 'tuzi',
   fetchJson,
   trackProviderSubmission,
   sleep,
@@ -85,9 +90,10 @@ export function createTuziMidjourneyProvider({
   for (const [name, dependency] of Object.entries({ fetchJson, trackProviderSubmission, sleep, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, upstreamRequestErrorDetail, errorMessage })) {
     if (typeof dependency !== 'function') throw new TypeError(`Tuzi Midjourney 适配器缺少 ${name} 依赖`);
   }
+  const name = provider === APILIO_PROVIDER ? 'Apilio' : 'Tuzi';
   const root = `${String(baseUrl || '').replace(/\/+$/, '')}/${mode}/mj`;
   const authorization = `Bearer ${String(apiKey || '').trim()}`;
-  const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider:'tuzi', upstreamTerminal:true, ...extra });
+  const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider, upstreamTerminal:true, ...extra });
 
   // Waits for one job and returns its final state, or { pending:true }.
   async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, maxPollMs = imageMaxPollDurationMs } = {}) {
@@ -96,7 +102,7 @@ export function createTuziMidjourneyProvider({
     let lastState;
     // What the channel last said is the only clue to why a job got stuck.
     const timedOut = () => {
-      console.warn('[image] Tuzi Midjourney job timed out', { taskId, mode, limitMs, status:lastState?.status ?? null, progress:lastState?.progress ?? null, failReason:lastState?.failReason || '', description:lastState?.description || '', startTime:lastState?.startTime ?? null });
+      console.warn(`[image] ${name} Midjourney job timed out`, { taskId, mode, limitMs, status:lastState?.status ?? null, progress:lastState?.progress ?? null, failReason:lastState?.failReason || '', description:lastState?.description || '', startTime:lastState?.startTime ?? null });
       return Object.assign(videoPollTimeoutError('图片', taskId), { neverStarted:!Number(lastState?.startTime) });
     };
     let consecutiveErrors = 0;
@@ -121,13 +127,13 @@ export function createTuziMidjourneyProvider({
         consecutiveErrors = 0;
         await hooks.onPollRecovered?.();
       } catch (error) {
-        if ([401, 403].includes(Number(error.upstreamStatus))) throw Object.assign(error, { provider:'tuzi', providerTaskId:taskId, upstreamTerminal:true });
+        if ([401, 403].includes(Number(error.upstreamStatus))) throw Object.assign(error, { provider, providerTaskId:taskId, upstreamTerminal:true });
         if (remaining() <= 0) throw timedOut();
         consecutiveErrors += 1;
         const detail = upstreamRequestErrorDetail(error);
         await hooks.onPollError?.({ consecutiveErrors, detail });
-        console.error('[image] Tuzi Midjourney poll transport failure; task remains active', { taskId, consecutiveErrors, detail });
-        if (pollOnce) return { pending:true, provider:'tuzi', taskId };
+        console.error(`[image] ${name} Midjourney poll transport failure; task remains active`, { taskId, consecutiveErrors, detail });
+        if (pollOnce) return { pending:true, provider, taskId };
         continue;
       }
       // The status stays empty while the job waits; only these two are final.
@@ -145,7 +151,7 @@ export function createTuziMidjourneyProvider({
       await hooks.onProgress?.({ progress:Number.parseInt(state?.progress, 10) || 0 });
       if (pollOnce) {
         if (remaining() <= 0) throw timedOut();
-        return { pending:true, provider:'tuzi', taskId };
+        return { pending:true, provider, taskId };
       }
     }
   }
@@ -154,7 +160,7 @@ export function createTuziMidjourneyProvider({
     const state = await pollJob(taskId, hooks, pollStartedAt, options);
     if (state.pending) return state;
     const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
-    if (removed.length) console.warn('[image] Tuzi Midjourney removed words from the prompt', { taskId, removed:removed.slice(0, 20) });
+    if (removed.length) console.warn(`[image] ${name} Midjourney removed words from the prompt`, { taskId, removed:removed.slice(0, 20) });
     return groupResult(taskId, state);
   }
 
@@ -162,7 +168,7 @@ export function createTuziMidjourneyProvider({
     const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
     // A draft job returns 24 single images and no grid.
     return {
-      provider:'tuzi', taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls } : {}),
+      provider, taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls } : {}),
       ...(urls.length === 4 && [1, 2, 3, 4].every(number => buttonOf(state, `U${number}`)) ? { upscalable:true } : {}),
     };
   }
@@ -198,14 +204,14 @@ export function createTuziMidjourneyProvider({
             attempt, at:new Date().toISOString(), phase, codes:transportErrorCodes(error), safeToRetry,
           }].slice(-20);
           // Only errors reach the issue center; a refusal of the user's own input or a busy channel is not one.
-          console[causedByUserInput(error, task) || channelBusy(error) || willReword(error) ? 'warn' : 'error']('[image] Tuzi Midjourney submission failure', { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
+          console[causedByUserInput(error, task) || channelBusy(error) || willReword(error) ? 'warn' : 'error'](`[image] ${name} Midjourney submission failure`, { generationId:task.id, action, attempt, phase, safeToRetry, detail:upstreamRequestErrorDetail(error) });
           if (safeToRetry && attempt < maxSubmitAttempts && !signal.aborted) {
             await sleep(1000 * 2 ** (attempt - 1));
             if (!signal.aborted) continue;
           }
           // A response may have been lost after acceptance. Never replay it.
           if (!safeToRetry && (!status || [408, 409, 425].includes(status))) {
-            throw Object.assign(new Error(`图片提交结果待确认：${upstreamRequestErrorDetail(error)}`, { cause:error }), { provider:'tuzi', submissionUncertain:true });
+            throw Object.assign(new Error(`图片提交结果待确认：${upstreamRequestErrorDetail(error)}`, { cause:error }), { provider, submissionUncertain:true });
           }
           throw error;
         }
@@ -215,8 +221,8 @@ export function createTuziMidjourneyProvider({
         throw terminal(errorMessage(created.description || created.message, '图片任务提交失败'), code === QUEUE_FULL_CODE ? { upstreamStatus:429 } : {});
       }
       const taskId = String(created?.result || '');
-      if (!taskId) throw Object.assign(new Error('图片任务没有返回任务 ID，提交结果待核对'), { provider:'tuzi', submissionUncertain:true });
-      await hooks.onSubmitted?.({ provider:'tuzi', taskId });
+      if (!taskId) throw Object.assign(new Error('图片任务没有返回任务 ID，提交结果待核对'), { provider, submissionUncertain:true });
+      await hooks.onSubmitted?.({ provider, taskId });
       return taskId;
     })());
   }
@@ -233,7 +239,7 @@ export function createTuziMidjourneyProvider({
       const willReword = error => reworded !== prompt && !error.submissionUncertain && Boolean(refusedPromptWording({ ...task, error:error.message }));
       taskId = await submitJob(task, 'imagine', { prompt }, hooks, { willReword }).catch(error => {
         if (!willReword(error)) throw error;
-        console.warn('[image] Tuzi Midjourney prompt sent again without hyphens', { generationId:task.id });
+        console.warn(`[image] ${name} Midjourney prompt sent again without hyphens`, { generationId:task.id });
         return submitJob(task, 'imagine', { prompt:reworded }, hooks);
       });
     } catch (error) {
@@ -242,7 +248,7 @@ export function createTuziMidjourneyProvider({
       if (asV82 && !refusedExclusions({ error:error.message }) && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
       throw error;
     }
-    if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
+    if (hooks.deferPolling) return { pending:true, provider, taskId };
     return pollImage(taskId, hooks, videoPollStartedAt(task), { maxPollMs:tuziMidjourneyMaxPollMs(task) });
   }
 
@@ -258,7 +264,7 @@ export function createTuziMidjourneyProvider({
       state = await fetchJson(`${root}/task/${encodeURIComponent(taskId)}/fetch`, { headers:{ Authorization:authorization }, signal:AbortSignal.timeout(60_000) });
     } catch (error) {
       if (GONE.test(error.message)) throw gone(task);
-      throw Object.assign(error, { provider:'tuzi', upstreamTerminal:true });
+      throw Object.assign(error, { provider, upstreamTerminal:true });
     }
     if (GONE.test(state?.description || '')) throw gone(task);
     return state;
@@ -291,7 +297,7 @@ export function createTuziMidjourneyProvider({
         onSubmitted:async item => { task[task.image4k ? 'image4k' : 'midjourneyAction'] = { ...followUpOf(task), pickedTaskId:item.taskId }; await hooks.onSubmitted?.(item); },
       });
     }
-    if (hooks.deferPolling) return { pending:true, provider:'tuzi', taskId };
+    if (hooks.deferPolling) return { pending:true, provider, taskId };
     return pollFollowUp({ ...task, providerTaskId:taskId }, hooks, videoPollStartedAt(task));
   }
 
@@ -303,12 +309,12 @@ export function createTuziMidjourneyProvider({
       // The job on record is the finished pick, so a refused change has nothing left to wait for.
       // Left open it would be sent again at every poll, forever: it fails, and the usual retries apply.
       taskId = await press(task, taskId, state, followUpButton(task), hooks)
-        .catch(error => { throw Object.assign(error, { provider:'tuzi', upstreamTerminal:true }); });
-      if (options.pollOnce) return { pending:true, provider:'tuzi', taskId };
+        .catch(error => { throw Object.assign(error, { provider, upstreamTerminal:true }); });
+      if (options.pollOnce) return { pending:true, provider, taskId };
     }
     const state = await pollJob(taskId, { ...hooks, onProgress:item => hooks.onProgress?.({ progress:20 + Math.round(item.progress * 0.8) }) }, pollStartedAt, options);
     if (state.pending) return state;
-    return task.image4k ? { provider:'tuzi', taskId, url:state.imageUrl } : groupResult(taskId, state);
+    return task.image4k ? { provider, taskId, url:state.imageUrl } : groupResult(taskId, state);
   }
 
   return { createImage, pollImage, pollFollowUp, jobProgress };

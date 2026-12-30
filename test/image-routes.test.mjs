@@ -20,6 +20,7 @@ beforeEach(() => {
   resetForTests();
   openDatabase({ file: ':memory:' });
   process.env.TUZI_DEFAULT_API_KEY = 'tuzi-test';
+  process.env.APILIO_API_KEY = 'apilio-test';
   process.env.WJ_IMAGE_KEY = 'wj-test';
   process.env.DUOMI_API_KEY = 'duomi-test';
   process.env.YK_API_KEY = 'yk-test';
@@ -30,7 +31,7 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on WJ flare first', () => {
-  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'yk', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'yk', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'apilio', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
@@ -39,7 +40,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
   }
-  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['duomi-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
+  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['apilio-image', 'duomi-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
   const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.upstreamModelId]);
   assert.deepEqual(gpt26, [
     ['img-gpt-image-2-6-wj-flare', 'wj-image', 1, 'gpt-image-2.6-flare新'],
@@ -49,7 +50,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 19);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 20);
 });
 
 test('Seedream 5.5 goes to YK first, and to Tuzi for whatever YK cannot draw', () => {
@@ -163,7 +164,7 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
 const midjourneyRoutes = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => `${route.provider}${route.upstreamModelId ? `-${route.upstreamModelId}` : ''}${route.usable ? '' : ' off'}`);
 const midjourneyOrder = {
   midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off'],
-  'midjourney-v8.2':['tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
+  'midjourney-v8.2':['apilio', 'tuzi', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
   'midjourney-niji-8':['tuzi', 'tuzi-turbo', 'tuzi-fast'],
 };
 
@@ -195,6 +196,18 @@ test('the V8.2 relax backup joins the V9 order in production ahead of V8.2 fast 
   for (const [id, priority] of [['img-midjourney-tuzi-v82-fast', 4], ['img-midjourney-default', 5], ['img-midjourney-ttapi', 6]]) sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority });
   ensureDefaultImageRoutes();
   assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'tuzi-v8.2-fast', 'duomi', 'ttapi']);
+});
+
+test('Apilio goes ahead of the V8.2 order in production, whose own order and switches stay', () => {
+  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-v82-apilio'").run();
+  for (const [id, priority] of [['img-midjourney-v82-tuzi', 1], ['img-midjourney-v82-tuzi-turbo', 2], ['img-midjourney-v82-tuzi-fast', 3], ['img-midjourney-v8-2-default', 4]]) sql('UPDATE image_model_routes SET admin_enabled = :on, priority = :priority WHERE id = :id').run({ id, priority, on:id === 'img-midjourney-v82-tuzi' ? 0 : 1 });
+  const v9 = midjourneyRoutes('midjourney');
+  ensureDefaultImageRoutes();
+  assert.deepEqual(midjourneyRoutes('midjourney-v8.2'), ['apilio', 'tuzi off', 'tuzi-turbo', 'tuzi-fast', 'ttapi']);
+  assert.deepEqual(midjourneyRoutes('midjourney'), v9);
+  const { APILIO_API_KEY } = process.env;
+  delete process.env.APILIO_API_KEY;
+  try { assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi', 'without a key the next channel draws'); } finally { process.env.APILIO_API_KEY = APILIO_API_KEY; }
 });
 
 test('a deleted default route is not re-created at startup', () => {

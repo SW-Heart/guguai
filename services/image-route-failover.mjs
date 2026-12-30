@@ -35,6 +35,13 @@ function refusedByTtapiWords(task, error) {
   return task.provider === 'ttapi' && /banned prompt words/i.test(String(error?.message || ''));
 }
 
+// Apilio reviews descriptions more strictly than the other channels: it refuses
+// "blood", which Tuzi accepts. What it refuses is always left to the next channel.
+const APILIO_REFUSAL_CODES = new Set(['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED', 'INVALID_REFERENCE', 'REFERENCE_UNAVAILABLE', 'INVALID_REQUEST']);
+function refusedByApilio(task, error) {
+  return task.provider === 'apilio' && !error?.submissionUncertain && APILIO_REFUSAL_CODES.has(generationFailureCode({ error:String(error?.message || '') }));
+}
+
 // GPT Image 2.5 and 2.6 go through several models, each tried once. They now and
 // then refuse a request another one (or the same one later) draws, blaming the
 // prompt, references and size without saying which.
@@ -93,11 +100,12 @@ export function nextImageRoute(task, error, { selectImageRoute, routeUsable = ()
   if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || task.midjourneyOptions?.edit) return null;
   const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
   const wordsRefused = !failure && refusedByTtapiWords(task, error);
-  if (!failure && !wordsRefused) return null;
+  const reviewRefused = !failure && refusedByApilio(task, error);
+  if (!failure && !wordsRefused && !reviewRefused) return null;
   const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
   const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
   const allowed = triesEachRouteOnce(task) || earlier.some(id => id !== task.imageRouteId) ? 1 : failure === 'busy' ? IMAGE_ATTEMPTS_WHEN_BUSY : IMAGE_ATTEMPTS_ON_FIRST_ROUTE;
-  if (!wordsRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
+  if (!wordsRefused && !reviewRefused && attempts < allowed && !switchesNow(error) && routeUsable(task.imageRouteId)) return null;
   const tried = [task.imageRouteId, ...earlier];
   const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.

@@ -182,7 +182,7 @@ export function prepareGenerationRetry(task, error, at = new Date().toISOString(
     ...(error.pollTimedOut ? { pollTimedOut: true } : {}),
     ...(task.routeId && !task.providerTaskId && channelOutage(error) ? { outage: true } : {}),
     ...(task.imageRouteId ? { imageRouteId: task.imageRouteId, provider: task.provider } : {}),
-    ...(['tuzi', 'ttapi'].includes(task.provider) && task.imageRouteId && imageChannelFailure(error) === 'busy' ? { busy: true } : {}),
+    ...(['tuzi', 'ttapi', 'apilio'].includes(task.provider) && task.imageRouteId && imageChannelFailure(error) === 'busy' ? { busy: true } : {}),
     ...(task.routeId ? {
       routeId: task.routeId,
       routeVersion: task.routeVersion,

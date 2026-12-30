@@ -8,7 +8,7 @@ import { createTuziMidjourneyStall, TUZI_STALL_TRIAL_MS } from '../services/tuzi
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
 
-const names = ['DUOMI_API_KEY', 'TTAPI_API_KEY', 'YK_API_KEY', 'WJ_IMAGE_KEY', 'TUZI_DEFAULT_API_KEY'];
+const names = ['DUOMI_API_KEY', 'TTAPI_API_KEY', 'YK_API_KEY', 'WJ_IMAGE_KEY', 'TUZI_DEFAULT_API_KEY', 'APILIO_API_KEY'];
 const saved = names.map(name => [name, process.env[name]]);
 after(() => { for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value; closeDatabase({ checkpoint:false }); });
 const tuzi = { id:'img-midjourney-tuzi' };
@@ -16,6 +16,7 @@ const turbo = { id:'img-midjourney-tuzi-turbo' };
 const fast = { id:'img-midjourney-tuzi-fast' };
 const v82Relax = { id:'img-midjourney-tuzi-v82-relax' };
 const v82 = { id:'img-midjourney-tuzi-v82-fast' };
+const apilio = { id:'img-midjourney-v82-apilio' };
 const ttapi = { id:'img-midjourney-ttapi' };
 beforeEach(() => {
   resetForTests();
@@ -30,6 +31,7 @@ beforeEach(() => {
   imageRouteHealth.succeeded(v82Relax.id);
   imageRouteHealth.succeeded(v82.id);
   imageRouteHealth.succeeded('img-midjourney-default');
+  imageRouteHealth.succeeded(apilio.id);
 });
 const failure = (message, extra = {}) => Object.assign(new Error(message), { upstreamTerminal:true, ...extra });
 const broken = () => failure('Execution error, system exception.');
@@ -45,9 +47,9 @@ test('every Midjourney version keeps at least a 20% margin on its dearest channe
   }
 });
 
-test('every version starts on Tuzi', () => {
+test('V9 and Niji 8 start on Tuzi, V8.2 on Apilio', () => {
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi');
-  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi');
+  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'apilio');
   assert.equal(selectImageRoute('midjourney-niji-8').provider, 'tuzi');
 });
 
@@ -109,6 +111,7 @@ test('a description too long for TTAPI skips it, and a refusal for length moves 
 
 test('TTAPI takes V8.2 descriptions of up to 1024 characters only', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE model_id = 'midjourney-v8.2'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id = 'img-midjourney-v82-apilio'").run();
   const stuck = failure('图片任务等待超时', { pollTimedOut:true });
   const start = length => ({ ...job(), modelId:'midjourney-v8.2', prompt:'a'.repeat(length), ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { promptLength:length })) });
   assert.equal(fail(start(1024), stuck), 'ttapi');
@@ -130,6 +133,7 @@ test('timeouts, missing balance or access, and a paused channel move the job at 
 
 test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns only when neither can take it', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id = 'img-midjourney-v82-apilio'").run();
   const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
   const large = { ...job('2k') };
   assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'turbo']);
@@ -157,7 +161,7 @@ test('while Tuzi is stuck new jobs start on the other channels, and return to Tu
   try {
     assert.equal(tuziMidjourneyStall.report(waiting), true);
     assert.equal(tuziMidjourneyStall.report(waiting), false);
-    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'ttapi']);
+    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'apilio']);
     assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['tuzi', 'tuzi'], 'only Tuzi draws these');
     assert.equal(start('2k', {}, 'seedream-5.5'), 'yk', 'other models are not affected');
     const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
@@ -252,4 +256,25 @@ test('a Seedream 5.5 job that keeps failing on YK moves to Tuzi once', () => {
   assert.equal(nextImageRoute(task, broken(), { selectImageRoute, routeUsable:imageRouteUsable }), null);
   const slow = { ...task, generationAttempts:[], ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) };
   assert.equal(nextImageRoute(slow, failure('timeout', { pollTimedOut:true }), { selectImageRoute, routeUsable:imageRouteUsable }).provider, 'tuzi');
+});
+
+const v82Start = () => ({ ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) });
+
+test('what Apilio refuses, breaks on or does not finish is drawn by Tuzi', () => {
+  for (const message of ['消息包含敏感词汇(生成失败的任务不消耗GPU时间)', '参数错误']) assert.equal(fail(v82Start(), failure(message)), 'tuzi', message);
+  assert.equal(imageRouteHealth.paused(apilio.id), false, 'a refused description says nothing about the channel');
+  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'tuzi', error.message);
+  const task = v82Start();
+  assert.deepEqual([1, 2, 3, 4].map(() => fail(task, broken())), ['apilio', 'tuzi', 'turbo', 'fast']);
+  assert.equal(prepareGenerationRetry(v82Start(), failure('无法识别的参数: `--foo`, `3`')), false, 'an unknown parameter is refused everywhere');
+  assert.equal(nextImageRoute(v82Start(), failure('消息包含敏感词汇', { submissionUncertain:true }), { selectImageRoute }), null);
+});
+
+test('Apilio takes drafts but no 2K, and still draws V8.2 while Tuzi is stuck', () => {
+  assert.deepEqual(['1k', '2k'].map(resolution => selectImageRoute('midjourney-v8.2', { resolution }).provider), ['apilio', 'tuzi']);
+  assert.equal(selectImageRoute('midjourney-v8.2', { draft:true }).provider, 'apilio');
+  try {
+    tuziMidjourneyStall.report({ modelId:'midjourney-v8.2', providerTaskId:'stuck' });
+    assert.equal(selectImageRoute('midjourney-v8.2').provider, 'apilio');
+  } finally { tuziMidjourneyStall.completed('midjourney-v8.2'); }
 });
