@@ -3,6 +3,7 @@ import test from 'node:test';
 import { startStallMonitor } from '../lib/stall-monitor.mjs';
 import { closeDatabase, openDatabase, sql } from '../lib/db.mjs';
 import { createApiPlatformRepository } from '../repositories/api-platform.mjs';
+import { createGenerationRepository } from '../repositories/generations.mjs';
 
 test('a blocked server is reported with the requests that came just before', t => {
   let clock = 0;
@@ -39,4 +40,14 @@ test('key usage looks up each generation by id and leaves out refunds', t => {
   assert.equal(repo.keyUsageMicro(key.id), 16);
   const plan = sql(`EXPLAIN QUERY PLAN ${queries.at(-1)}`).all({ keyId:key.id }).map(row => row.detail).join('\n');
   assert.match(plan, /SEARCH g USING INDEX sqlite_autoindex_generations_1 \(id=\?\)/);
+});
+
+test('the recovery sweep does not read the text of finished tasks', t => {
+  openDatabase({ file:':memory:' });
+  t.after(() => closeDatabase({ checkpoint:false }));
+  const queries = [];
+  const repo = createGenerationRepository({ sql:text => { queries.push(text); return sql(text); }, keysetPage() {}, scopeWhere() {}, parseDoc() {} });
+  repo.listPendingGenerations();
+  const plan = sql(`EXPLAIN QUERY PLAN ${queries.at(-1)}`).all().map(row => row.detail).join('\n');
+  for (const index of ['idx_gen_pending', 'idx_gen_archive_pending', 'idx_gen_refund_failed']) assert.match(plan, new RegExp(`USING INDEX ${index} `));
 });
