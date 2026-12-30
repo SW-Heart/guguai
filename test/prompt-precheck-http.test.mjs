@@ -240,6 +240,20 @@ test('admin stats read events and generations from the database', async () => {
   } finally { closeDatabase({ checkpoint:false }); }
 });
 
+test('finished prompts are compared in full only when they begin like a rejected one', async () => {
+  const { passedPromptKeys } = await import('../lib/prompt-precheck-stats.mjs');
+  const long = '海边日落时分一位穿白裙的女孩慢慢走向灯塔，镜头跟随';
+  const rejected = [{ modelId:'m', prompt:long }, { modelId:'m', prompt:'短 句' }, { modelId:null, prompt:'' }];
+  const spaced = `${' '.repeat(300)}${[...long].join(' \n')}`;
+  const passed = passedPromptKeys(rejected, [
+    { modelId:'m', prompt:spaced }, { modelId:'m', prompt:'短\n句' }, { modelId:'', prompt:undefined },
+    { modelId:'other', prompt:long }, { modelId:'m', prompt:'短句再加几个字' }, { modelId:'m', prompt:'完全不同的描述' },
+  ]);
+  assert.deepEqual([...passed].sort(), [`m\u0000${long}`, 'm\u0000短句', '\u0000'].sort());
+  // Same beginning, different ending: compared in full and kept apart.
+  const other = passedPromptKeys(rejected, [{ modelId:'m', prompt:`${long}，换个结尾` }]);
+  assert.equal(other.has(`m\u0000${long}`), false);
+});
 
 test('project style reaches the provider prompt without adding cover references or exposing its recipe', async () => {
   const project={id:'drama-1',style:normalizeDramaStyle({id:'youth-anime'})};
