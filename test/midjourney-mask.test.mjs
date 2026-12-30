@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { cutOutMask } from '../services/image-mask.mjs';
+import { prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { createTtapiImageProvider } from '../providers/ttapi-image.mjs';
 import { buildApiModelCatalog, normalizeImageRequest } from '../lib/api-catalog.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
@@ -95,6 +96,30 @@ test('the cut-out picture goes to the redrawing API and its copies are waited fo
     const result = await provider.createImage(task(modelId), [cut, style]);
     assert.deepEqual([result.urls, result.url, polls], [copies, copies[0], 3]);
   }
+});
+
+test('each retry of a masked edit uses the next speed mode, turbo last, and other edits stay in fast', async () => {
+  const sent = [];
+  let relaxOpen = true;
+  const provider = setup(async (url, options) => { sent.push([url.split('/').at(-2), JSON.parse(options.body).mode]); if (!relaxOpen && sent.at(-1)[1] === 'relax') throw Object.assign(new Error('400 No available accounts.'), { upstreamStatus:400 }); return { status:'SUCCESS', data:{ jobId:'job-1' } }; });
+  const job = task('midjourney-v8.2');
+  Object.assign(job, { type:'image', provider:'ttapi', imageRouteId:'img-midjourney-edit', createdAt:new Date().toISOString() });
+  let retried = true;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    assert.equal(retried, true);
+    await provider.createImage(job, [cut, style], { deferPolling:true });
+    retried = prepareGenerationRetry(job, Object.assign(new Error('Execution error, system exception.'), { upstreamTerminal:true }));
+  }
+  assert.equal(retried, false);
+  assert.deepEqual(sent, ['fast', 'relax', 'fast', 'turbo'].map(mode => ['image-edits', mode]));
+  relaxOpen = false;
+  job.generationRetryCount = 1;
+  await provider.createImage(job, [cut, style], { deferPolling:true });
+  assert.deepEqual(sent.slice(-2).map(([, mode]) => mode), ['relax', 'fast'], 'without relax accounts the same attempt goes on in fast');
+  const plain = task('midjourney-v8.2');
+  plain.midjourneyOptions.masked = false; plain.generationRetryCount = 1;
+  await provider.createImage(plain, [cut, style], { deferPolling:true });
+  assert.deepEqual(sent.at(-1), ['v1', 'fast']);
 });
 
 test('pictures that never become downloadable fail the job instead of being handed over', async () => {

@@ -12,6 +12,12 @@ const JOB_TIMEOUT_SECONDS = 540;
 const RELAX_JOB_TIMEOUT_SECONDS = 1200;
 const RELAX_MAX_POLL_DURATION_MS = 21 * 60_000;
 const COPY_GRACE_MS = 60_000;
+// Redrawing a masked area has no other channel, so each new attempt of a job
+// uses the next speed mode instead of repeating one that just failed. When relax
+// has no accounts (5 of 5 tries on 2026-12-30) the same attempt goes on in fast.
+// TTAPI draws turbo as fast for V8.2 and Niji 8, at the price of fast.
+export const MASKED_EDIT_MODES = ['fast', 'relax', 'fast', 'turbo'];
+export const maskedEditMode = task => MASKED_EDIT_MODES[Math.min(Math.max(0, Number(task?.generationRetryCount) || 0), MASKED_EDIT_MODES.length - 1)];
 const isRelax = modelId => midjourneyModel(modelId)?.ttapiMode === 'relax';
 // 429: too many requests; 499: our queue on TTAPI is full. The job was not
 // accepted in either case, so submitting again cannot draw it twice.
@@ -118,12 +124,12 @@ export function createTtapiImageProvider({
   async function createImage(task, refs = [], hooks = {}) {
     const model = midjourneyModel(task.modelId || task.model);
     if (!model) throw terminal('当前图片模型暂不可用');
-    // Edits always run in fast mode: relax takes minutes, and Niji 8 only comes here to be edited.
+    // Edits run in fast mode, and only a retried masked one in others: relax takes minutes, and Niji 8 only comes here to be edited.
     const editing = Boolean(task.midjourneyOptions?.edit), relax = isRelax(model.id) && !editing;
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
     const masked = Boolean(task.midjourneyOptions?.masked);
     const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false, styleReferences:editing }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:editing ? 'fast' : model.ttapiMode, timeout:relax ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
-    if (masked) { delete payload.timeout; Object.assign(payload, { image:refs[0], type:'edit' }); }
+    if (masked) { delete payload.timeout; Object.assign(payload, { image:refs[0], type:'edit', mode:maskedEditMode(task) }); }
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
       const maxSubmitAttempts = 5;
@@ -140,6 +146,10 @@ export function createTtapiImageProvider({
           break;
         } catch (error) {
           const status = Number(error.upstreamStatus);
+          if (masked && payload.mode === 'relax' && status === 400 && /no available accounts/i.test(error.message) && attempt < maxSubmitAttempts) {
+            payload.mode = 'fast';
+            continue;
+          }
           const preconnect = isPreconnectFailure(error);
           const safeToRetry = preconnect || BUSY_STATUSES.includes(status);
           const phase = error.requestPhase || (preconnect ? 'connect' : 'request');
