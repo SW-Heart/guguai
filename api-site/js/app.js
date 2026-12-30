@@ -1,7 +1,7 @@
 // GuGu AI 开放平台: public pages, sign-in, routing, overview, model plaza, keys, logs and top-up.
 import { $, $$, api, copyText, escapeHtml, formatDate, formatNumber, formatTime, hooks, loadCatalog, loadKeyList, defaultSeconds, modelFacts, priceUnit, modelLogoHtml, modelModeText, modelName, populateFilters, state, taskStatusText, toast, typeLabel } from './core.js?v=11';
 import { mountSampleWidget, refreshSampleTabs, renderSampleTabs, sampleWidgetHtml, setSampleScenario } from './docs.js?v=25';
-import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=15';
+import { initDocs, openDocsSearch, renderDocs } from './docs-view.js?v=16';
 import { hydrateIcons, icon } from './icons.js?v=2';
 import { loadTasks, openTask, paramSummary, renderUsage, setUsageMetric, setUsageRange, statusBadge, stopTaskPolling } from './insights.js?v=15';
 import { enhanceSelects, syncSelects } from './select.js?v=2';
@@ -10,6 +10,7 @@ import { initNotices, noticePageChanged, startNotices, stopNotices } from './not
 import { pauseHome, renderHome } from './home.js?v=2';
 import { PAGE_META, fullTitle } from './page-meta.js?v=1';
 import { modelCard } from './plaza.js?v=1';
+import { initBalanceAlert, loadBalanceAlert, renderAlertStatus } from './balance-alert.js?v=1';
 import { closeClientMenu, initClientDownload, updateCreatorCard } from './client-download.js?v=1';
 
 const VIEWS = Object.freeze({
@@ -82,6 +83,7 @@ function renderBalance() {
   $('#headerBalance').textContent = available;
   $('#billingBalance').textContent = available;
   $('#billingYuan').textContent = value === null ? '' : `约合 ¥${formatNumber(value * 0.1, 2)}`;
+  renderAlertStatus();
 }
 
 async function refreshWallet() {
@@ -525,6 +527,7 @@ async function renderBilling() {
     updateRechargeButton();
   }
   loadLedger();
+  loadBalanceAlert();
 }
 
 function rechargeAmount() {
@@ -933,6 +936,7 @@ hydrateIcons();
 initClientDownload();
 enhanceSelects();
 initNotices();
+initBalanceAlert();
 initDocs({ navigate });
 // Public pages open at once; only console pages wait for the session.
 route();

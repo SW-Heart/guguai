@@ -121,9 +121,9 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=40'));
+  assert.ok(html.includes('/js/app.js?v=41'));
   assert.ok(html.includes('/styles/base.css?v=2'));
-  assert.ok(html.includes('/styles/console.css?v=20'));
+  assert.ok(html.includes('/styles/console.css?v=21'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
   for (const match of html.matchAll(/(?:src|href)="(\/[^"?]+\.(?:png|svg|js|css))(?:\?[^" ]*)?"/g)) await access(new URL(`.${match[1]}`, site));
   const works = [...html.matchAll(/(?:src|poster)="(\/[^"?]+\.(?:webp|mp4))\?v=\d+"/g)];
@@ -152,13 +152,14 @@ test('API platform is a standalone front end with matching cache keys', async ()
   assert.equal(keys.get('core.js'), '11');
   assert.equal(keys.get('icons.js'), '2');
   assert.equal(keys.get('docs.js'), '25');
-  assert.equal(keys.get('docs-view.js'), '15');
-  assert.equal(keys.get('docs-guides.js'), '14');
+  assert.equal(keys.get('docs-view.js'), '16');
+  assert.equal(keys.get('docs-guides.js'), '15');
   assert.equal(keys.get('insights.js'), '15');
   assert.equal(keys.get('select.js'), '2');
   assert.equal(keys.get('login-demo.js'), '2');
   assert.equal(keys.get('home.js'), '2');
   assert.equal(keys.get('notifications.js'), '9');
+  assert.equal(keys.get('balance-alert.js'), '1');
   await access(new URL('icons/models/suno.svg', site));
   for (const page of ['home', 'features', 'pricing', 'help']) {
     const source = await readFile(new URL(`../public/${page}.html`, import.meta.url), 'utf8');

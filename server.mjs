@@ -104,6 +104,8 @@ import { createApiPlatformRepository, API_LOG_RETENTION_DAYS } from './repositor
 import { buildApiModelCatalog } from './lib/api-catalog.mjs';
 import { handleAdminRequest } from './lib/admin-api.mjs';
 import { createSmsAlertMonitor } from './lib/sms-alerts.mjs';
+import { createBalanceAlerts } from './lib/balance-alerts.mjs';
+import { createMailer } from './lib/mailer.mjs';
 import { clientIp, createCaptchaStore, createLoginAttemptLimiter, createSmsSendLimiter, normalizePhoneNumber } from './lib/auth.mjs';
 import { checkSmsVerifyCode, sendSmsVerifyCode, smsConfigFromEnv } from './lib/sms.mjs';
 import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBillingUnit, liveLlmRates } from './lib/pricing.mjs';
@@ -3759,6 +3761,11 @@ const openAiRoute = createOpenAiCompatRoute({
   decodeCursor,
   now,
 });
+const balanceAlerts = createBalanceAlerts({
+  mailer:createMailer(),
+  billingUrl:() => `${apiSiteUrl({ headers:{} })}/billing`,
+  reportError:(error, context) => reportServerError(error, { category:'server.balance-alert', ...context }),
+});
 const apiConsoleRoute = createApiConsoleRoute({
   repo:apiPlatform,
   apiCatalog:apiModelCatalog,
@@ -3769,9 +3776,20 @@ const apiConsoleRoute = createApiConsoleRoute({
   taskStatus:openAiRoute.taskStatus,
   consoleTask:openAiRoute.consoleTask,
   sendTaskContent:openAiRoute.sendTaskContent,
+  balanceAlerts,
+  // One limiter for the account, one for the address.
+  alertCodeLimiters:[0, 1].map(() => createSmsSendLimiter({ intervalMs:60_000, phoneDailyLimit:10, ipHourlyLimit:20, globalHourlyLimit:60 })),
   now,
 });
+function startBalanceAlertScanner() {
+  const run = () => balanceAlerts.scan().catch(error => reportServerError(error, { category:'server.balance-alert' }));
+  const timer = setInterval(run, 60_000);
+  timer.unref();
+  setTimeout(run, 15_000).unref();
+  return timer;
+}
 let apiPlatformSweeper = null;
+let balanceAlertScanner = null;
 let apiSiteServer = null;
 function startApiPlatformSweeper() {
   let running = false;
@@ -4012,6 +4030,7 @@ async function shutdownServer() {
   if (generationRecoverySweeper) clearInterval(generationRecoverySweeper);
   if (generationJobPoller) clearInterval(generationJobPoller);
   if (apiPlatformSweeper) clearInterval(apiPlatformSweeper);
+  if (balanceAlertScanner) clearInterval(balanceAlertScanner);
   for (const timer of generationRetryTimers.values()) clearTimeout(timer);
   for (const timer of providerTaskIdTimeoutTimers.values()) clearTimeout(timer);
   for (const timer of r2ReferenceImageCleanupTimers.values()) clearTimeout(timer);
@@ -4077,6 +4096,7 @@ if (isMainModule && process.env.NODE_ENV !== 'test') {
     startVideoUpscaleSourceSweeper();
     startMediaRetentionSweeper();
     apiPlatformSweeper = startApiPlatformSweeper();
+    if (apiPlatformEnabled) balanceAlertScanner = startBalanceAlertScanner();
     startModelRouteMonitor();
     agentRuntime.start();
   });

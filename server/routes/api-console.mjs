@@ -1,4 +1,5 @@
 import { API_LOG_RETENTION_DAYS } from '../../repositories/api-platform.mjs';
+import { normalizeEmail } from '../../lib/balance-alerts.mjs';
 
 // Endpoints behind the API console pages. They use the normal account
 // session; API keys themselves never authenticate here.
@@ -26,6 +27,8 @@ export function createApiConsoleRoute({
   taskStatus,
   consoleTask = () => null,
   sendTaskContent = async () => false,
+  balanceAlerts,
+  alertCodeLimiters = [],
   now = () => new Date().toISOString(),
 } = {}) {
   function keyView(key) {
@@ -106,6 +109,33 @@ export function createApiConsoleRoute({
         today:{ requests:today.requests, errors:today.errors, credits:credits(today.costMicro) },
         last30Days:{ requests:month.requests, errors:month.errors, credits:credits(month.costMicro) },
       });
+      return true;
+    }
+
+    if (url.pathname === '/api/console/balance-alert' && req.method === 'GET') {
+      sendJson(res, 200, balanceAlerts.status(user.id));
+      return true;
+    }
+    if (url.pathname === '/api/console/balance-alert' && req.method === 'PUT') {
+      sendJson(res, 200, balanceAlerts.save(user.id, await bodyJson(req, 10_000)));
+      return true;
+    }
+    if (url.pathname === '/api/console/balance-alert/code' && req.method === 'POST') {
+      const email = normalizeEmail((await bodyJson(req, 10_000)).email);
+      if (!email) { sendJson(res, 400, { error:'请输入正确的邮箱地址' }); return true; }
+      // The account and the address are limited separately, so neither switching
+      // addresses nor switching accounts can flood a mailbox.
+      const subjects = [`user:${user.id}`, `email:${email}`];
+      const waitMs = Math.max(...alertCodeLimiters.map((limiter, index) => limiter.check(req, subjects[index]).remainingMs), 0);
+      if (waitMs > 0) {
+        const seconds = Math.ceil(waitMs / 1000);
+        res.setHeader('Retry-After', String(seconds));
+        sendJson(res, 429, { error:seconds <= 60 ? `请 ${seconds} 秒后再获取验证码` : '获取验证码过于频繁，请稍后再试', retryAfter:seconds });
+        return true;
+      }
+      alertCodeLimiters.forEach((limiter, index) => limiter.record(req, subjects[index]));
+      await balanceAlerts.sendCode(user.id, email);
+      sendJson(res, 200, { ok:true, retryAfter:60 });
       return true;
     }
 

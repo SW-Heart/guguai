@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=20">
+  <link rel="stylesheet" href="/styles/console.css?v=21">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -383,6 +383,25 @@
           </ul>
         </aside>
       </div>
+      <section class="panel" id="alertPanel" aria-labelledby="alert-title" hidden>
+        <div class="panel-head"><h2 id="alert-title">余额提醒</h2><span class="status status-muted" id="alertStatus">未开启</span></div>
+        <p class="alert-intro">可用积分低于设定值时，发邮件提醒你充值。</p>
+        <form id="alertForm" novalidate>
+          <div class="alert-fields">
+            <label class="field">低于多少积分时提醒<input type="number" name="threshold" min="0.01" step="any" inputmode="decimal" placeholder="例如 500"><span class="field-hint" id="alertYuan"></span></label>
+            <label class="field">接收邮箱<input type="email" name="email" autocomplete="email" maxlength="254" spellcheck="false" placeholder="name@example.com"><span class="field-hint" id="alertEmailHint"></span></label>
+          </div>
+          <div class="field-row alert-code" id="alertCodeRow" hidden>
+            <label class="field">邮箱验证码<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"></label>
+            <button class="secondary-button" type="button" id="alertSendCode">获取验证码</button>
+          </div>
+          <p class="form-error" id="alertError" role="alert" hidden></p>
+          <div class="alert-actions">
+            <button class="secondary-button" type="button" id="alertDisable" hidden>关闭提醒</button>
+            <button class="primary-button" type="submit" id="alertSubmit">开启提醒</button>
+          </div>
+        </form>
+      </section>
       <div class="panel">
         <div class="panel-head"><h2>积分明细</h2><span class="panel-hint">最近 30 条</span></div>
         <div class="table-wrap flush"><table class="data-table" id="ledgerTable">
@@ -497,6 +516,6 @@
     <label class="palette-field"><i data-icon="search"></i><span class="visually-hidden">搜索文档</span><input type="search" id="docsQuery" placeholder="搜索模型、接口、参数或错误码" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="docsResults"></label>
     <div class="palette-results" id="docsResults" role="listbox" aria-label="搜索结果"></div>
   </dialog>
-  <script type="module" src="/js/app.js?v=40"></script>
+  <script type="module" src="/js/app.js?v=41"></script>
 </body>
 </html>

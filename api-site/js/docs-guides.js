@@ -411,6 +411,7 @@ else:
       <li>图片按张计费，<code>n</code> 张即 n 倍；Midjourney 按组计费，每组 4 张，草稿模式每组 24 张、价格相同，2K 高清的单价更高${editable ? `；改图每组 ${editable.edit.pricing.map(row => `${row.resolution === '2k' ? '2K' : '标准'} ${row.credits} 积分`).join('、')}` : ''}${upscalable ? `；4K 超分每张 ${upscalable.upscale.credits} 积分` : ''}。${music ? `音乐按首计费，翻唱和续写价格相同；AI 写词每次 ${LYRICS_CREDITS} 积分。` : ''}</li>
       <li>视频有两种计费方式，见各模型价格表的“计费方式”：按秒计费为单价 × <code>seconds</code>；按次计费为每个视频固定价格，与时长无关。</li>
       <li>积分不足时创建请求返回 429 <code>insufficient_quota</code>，不会创建任务。也可以在 <a href="/keys" data-route="/keys">API 密钥</a> 页面给单个密钥设置额度上限。</li>
+      <li>可以在 <a href="/billing" data-route="/billing">充值</a> 页面开启余额提醒，可用积分低于设定值时会发邮件通知你。</li>
       <li>查询任务、下载结果和查看模型不收费。</li>
     </ul>
 
