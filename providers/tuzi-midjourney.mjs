@@ -33,6 +33,11 @@ const followUpOf = task => task.image4k || task.midjourneyAction;
 // Apilio's relax mode takes 2 to 3 minutes for a standard group, so it gets twice as long; its fast mode takes about one.
 export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
   : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * (task.provider === APILIO_PROVIDER && tuziMidjourneyMode(task) === 'relax' ? 2 : 1) * 60_000;
+// Apilio can go on reporting a finished group as in progress for minutes (December 2026:
+// drawn in 100 seconds, still "96%" after 6 minutes). Moving on then pays for it twice, so
+// a relax job that is nearly done gets until here.
+const APILIO_NEARLY_DONE_MAX_POLL_MS = 10 * 60_000;
+const NEARLY_DONE_PROGRESS = 90;
 const followUpButton = task => FOLLOW_UP_BUTTONS[task.image4k ? 'upscale' : task.midjourneyAction.direction || task.midjourneyAction.kind];
 // The original job, or the action on it, is no longer there.
 const GONE = /task_?no(?:t)?_?found|action is not available/i;
@@ -102,7 +107,10 @@ export function createTuziMidjourneyProvider({
 
   // Waits for one job and returns its final state, or { pending:true }.
   async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, maxPollMs = imageMaxPollDurationMs } = {}) {
-    const limitMs = Math.min(maxPollMs, imageMaxPollDurationMs);
+    const usualLimitMs = Math.min(maxPollMs, imageMaxPollDurationMs);
+    const nearlyDoneLimitMs = provider === APILIO_PROVIDER && mode === 'mj-relax'
+      ? Math.max(usualLimitMs, Math.min(APILIO_NEARLY_DONE_MAX_POLL_MS, imageMaxPollDurationMs)) : usualLimitMs;
+    let limitMs = usualLimitMs;
     const remaining = () => videoPollRemainingMs(pollStartedAt, limitMs);
     let lastState;
     // What the channel last said is the only clue to why a job got stuck.
@@ -129,10 +137,13 @@ export function createTuziMidjourneyProvider({
             : AbortSignal.timeout(60_000),
         });
         lastState = state;
+        limitMs = Number(state?.startTime) > 0 && Number.parseInt(state?.progress, 10) >= NEARLY_DONE_PROGRESS ? nearlyDoneLimitMs : usualLimitMs;
         consecutiveErrors = 0;
         await hooks.onPollRecovered?.();
       } catch (error) {
         if ([401, 403].includes(Number(error.upstreamStatus))) throw Object.assign(error, { provider, providerTaskId:taskId, upstreamTerminal:true });
+        // A failed check does not tell how far the job is: the next one that gets through decides.
+        limitMs = nearlyDoneLimitMs;
         if (remaining() <= 0) throw timedOut();
         consecutiveErrors += 1;
         const detail = upstreamRequestErrorDetail(error);

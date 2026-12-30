@@ -228,6 +228,37 @@ test('Apilio is reached at its own path, signs its results, and gets twice the t
   assert.deepEqual([apilioMidjourneyMode(fast), tuziMidjourneyMaxPollMs(fast)], ['mj-fast', 180_000]);
 });
 
+test('an Apilio relax job that is nearly done is waited for until 10 minutes, not drawn again elsewhere', async () => {
+  const poll = (fetchState, minutes, { provider = APILIO_PROVIDER, mode = 'mj-relax', imageMaxPollDurationMs = 600_000, usualMinutes = 6 } = {}) => createTuziMidjourneyProvider({
+    baseUrl:'https://apilio.example', apiKey:'key', provider, mode, fetchJson:async () => fetchState(), sleep:async () => {},
+    trackProviderSubmission:promise => promise, videoPollRemainingMs:(startedAt, limit) => Math.max(0, limit - (Date.now() - startedAt)), videoPollRequestSignal:() => AbortSignal.timeout(1_000),
+    videoPollTimeoutError:() => Object.assign(new Error('timeout'), { pollTimedOut:true }), videoPollStartedAt:() => Date.now(), imageMaxPollDurationMs,
+    upstreamRequestErrorDetail:error => error.message, errorMessage:(value, fallback) => value || fallback,
+  }).pollImage('a1', {}, Date.now() - minutes * 60_000, { ...once, allowExpiredFinalCheck:true, maxPollMs:usualMinutes * 60_000 });
+  const running = (progress, startTime = 1) => () => ({ status:'IN_PROGRESS', progress, startTime });
+  const timedOut = error => error.pollTimedOut === true;
+  const { warn, error:logError } = console;
+  console.warn = console.error = () => {};
+  try {
+    for (const progress of ['90%', '96%', '99%']) assert.equal((await poll(running(progress), 9.9)).pending, true);
+    await assert.rejects(poll(running('99%'), 10.1), timedOut);
+    // Still far from done, or never taken up: the next channel gets its turn as before.
+    await assert.rejects(poll(running('89%'), 6.1), timedOut);
+    await assert.rejects(poll(running('96%', 0), 6.1), timedOut);
+    await assert.rejects(poll(() => ({ status:'' }), 6.1), timedOut);
+    // A check that fails in between does not end the wait, but it does not go on for ever either.
+    const offline = () => { throw new Error('fetch failed'); };
+    assert.equal((await poll(offline, 7)).pending, true);
+    await assert.rejects(poll(offline, 10.1), timedOut);
+    // The last check comes before the job is given up: a finished group is used.
+    assert.equal((await poll(() => ({ status:'SUCCESS', imageUrl:'https://cdn.example/g.png' }), 12)).pending, undefined);
+    // Apilio's fast mode and Tuzi keep their limits, and so does a lower general one.
+    await assert.rejects(poll(running('96%'), 3.1, { mode:'mj-fast', usualMinutes:3 }), timedOut);
+    await assert.rejects(poll(running('96%'), 3.1, { provider:'tuzi', mode:'relax', usualMinutes:3 }), timedOut);
+    await assert.rejects(poll(running('96%'), 7.1, { imageMaxPollDurationMs:7 * 60_000 }), timedOut);
+  } finally { Object.assign(console, { warn, error:logError }); }
+});
+
 test('Apilio draws V9 jobs as V8.2, and a setting it names unknown only moves them on', async () => {
   const bodies = [];
   const provider = setup(async (url, options) => { if (options.body) bodies.push(JSON.parse(options.body).prompt); return options.method === 'POST' ? { code:1, result:'a1' } : { status:'FAILURE', failReason:'无法识别的参数: `--foo`' }; }, { mode:'mj-relax', provider:APILIO_PROVIDER });
