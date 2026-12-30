@@ -7,7 +7,7 @@ import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs
 // Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
 export const TUZI_TURBO_MODE = 'turbo';
 export const TUZI_FAST_MODE = 'fast';
-// Peak-time backups of V9: the job is drawn by V8.2, in relax and then in fast mode. Users have been told
+// Peak-time backups of V9, on Tuzi and on Apilio: the job is drawn by V8.2, in relax and then in fast mode. Users have been told
 // that V9 falls back to V8.2 at peak times.
 export const TUZI_V82_RELAX = 'v8.2-relax';
 export const TUZI_V82_FAST = 'v8.2-fast';
@@ -95,6 +95,11 @@ export function createTuziMidjourneyProvider({
   const authorization = `Bearer ${String(apiKey || '').trim()}`;
   const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider, upstreamTerminal:true, ...extra });
 
+  // A setting V9 takes and V8.2 does not is no fault of the user: the next channel may draw V9 again.
+  // A refused word in what to leave out is refused by every version.
+  const settingV82Lacks = error => !refusedExclusions({ error:error.message }) && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER'
+    ? terminal('图片任务提交失败', { cause:error, ...(error.providerTaskId ? { providerTaskId:error.providerTaskId } : {}) }) : error;
+
   // Waits for one job and returns its final state, or { pending:true }.
   async function pollJob(taskId, hooks = {}, pollStartedAt = Date.now(), { immediate = false, allowExpiredFinalCheck = false, pollOnce = false, maxPollMs = imageMaxPollDurationMs } = {}) {
     const limitMs = Math.min(maxPollMs, imageMaxPollDurationMs);
@@ -157,7 +162,9 @@ export function createTuziMidjourneyProvider({
   }
 
   async function pollImage(taskId, hooks = {}, pollStartedAt = Date.now(), options = {}) {
-    const state = await pollJob(taskId, hooks, pollStartedAt, options);
+    // Apilio names an unknown setting only after accepting the job. A V9 job there was drawn as V8.2.
+    const state = await pollJob(taskId, hooks, pollStartedAt, options)
+      .catch(error => { throw provider === APILIO_PROVIDER && options.modelId === 'midjourney' ? settingV82Lacks(error) : error; });
     if (state.pending) return state;
     const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
     if (removed.length) console.warn(`[image] ${name} Midjourney removed words from the prompt`, { taskId, removed:removed.slice(0, 20) });
@@ -232,7 +239,7 @@ export function createTuziMidjourneyProvider({
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
     const editing = Boolean(task.midjourneyOptions?.edit);
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
-    const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId);
+    const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId) || (!editing && provider === APILIO_PROVIDER && task.modelId === 'midjourney');
     const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true, thinking:!editing }));
     let taskId;
     try {
@@ -245,13 +252,10 @@ export function createTuziMidjourneyProvider({
         return submitJob(task, 'imagine', { prompt:reworded }, hooks);
       });
     } catch (error) {
-      // A setting V9 takes and V8.2 does not is no fault of the user: the next channel draws V9 again.
-      // A refused word in what to leave out is refused by every version.
-      if (asV82 && !refusedExclusions({ error:error.message }) && !error.submissionUncertain && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw terminal('图片任务提交失败', { cause:error });
-      throw error;
+      throw asV82 ? settingV82Lacks(error) : error;
     }
     if (hooks.deferPolling) return { pending:true, provider, taskId };
-    return pollImage(taskId, hooks, videoPollStartedAt(task), { maxPollMs:tuziMidjourneyMaxPollMs(task) });
+    return pollImage(taskId, hooks, videoPollStartedAt(task), { maxPollMs:tuziMidjourneyMaxPollMs(task), modelId:editing ? '' : task.modelId });
   }
 
   // ---- 4K, variations and panning: two jobs in a row. The first picks one

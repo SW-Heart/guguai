@@ -227,3 +227,14 @@ test('Apilio is reached at its own path, signs its results, and gets twice the t
   const fast = { ...v82, imageUpstreamModelId:'fast' };
   assert.deepEqual([apilioMidjourneyMode(fast), tuziMidjourneyMaxPollMs(fast)], ['mj-fast', 180_000]);
 });
+
+test('Apilio draws V9 jobs as V8.2, and a setting it names unknown only moves them on', async () => {
+  const bodies = [];
+  const provider = setup(async (url, options) => { if (options.body) bodies.push(JSON.parse(options.body).prompt); return options.method === 'POST' ? { code:1, result:'a1' } : { status:'FAILURE', failReason:'无法识别的参数: `--foo`' }; }, { mode:'mj-relax', provider:APILIO_PROVIDER });
+  const v9 = upstream => ({ modelId:'midjourney', provider:'apilio', prompt:'teapot', imageUpstreamModelId:upstream, midjourneyOptions:{ aspectRatio:'1:1', version:'9' } });
+  for (const upstream of [TUZI_V82_RELAX, TUZI_V82_FAST, undefined]) await provider.createImage(v9(upstream), [], { deferPolling:true });
+  assert.ok(bodies.length === 3 && bodies.every(prompt => /--v 8\.2\b/.test(prompt)), bodies.join());
+  assert.deepEqual([TUZI_V82_RELAX, TUZI_V82_FAST].map(upstream => [apilioMidjourneyMode(v9(upstream)), tuziMidjourneyMaxPollMs(v9(upstream))]), [['mj-relax', 360_000], ['mj-fast', 180_000]]);
+  await assert.rejects(provider.pollImage('a1', {}, Date.now(), { ...once, modelId:'midjourney' }), error => imageChannelFailure(error) === 'unknown');
+  await assert.rejects(provider.pollImage('a1', {}, Date.now(), { ...once, modelId:'midjourney-v8.2' }), error => imageChannelFailure(error) === '');
+});

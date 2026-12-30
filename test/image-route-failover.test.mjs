@@ -16,6 +16,8 @@ const turbo = { id:'img-midjourney-tuzi-turbo' };
 const fast = { id:'img-midjourney-tuzi-fast' };
 const v82Relax = { id:'img-midjourney-tuzi-v82-relax' };
 const v82 = { id:'img-midjourney-tuzi-v82-fast' };
+const v9ApilioRelax = { id:'img-midjourney-apilio-v82-relax' };
+const v9ApilioFast = { id:'img-midjourney-apilio-v82-fast' };
 const apilio = { id:'img-midjourney-v82-apilio' };
 const apilioFast = { id:'img-midjourney-v82-apilio-fast' };
 const ttapi = { id:'img-midjourney-ttapi' };
@@ -34,6 +36,8 @@ beforeEach(() => {
   imageRouteHealth.succeeded('img-midjourney-default');
   imageRouteHealth.succeeded(apilio.id);
   imageRouteHealth.succeeded(apilioFast.id);
+  imageRouteHealth.succeeded(v9ApilioRelax.id);
+  imageRouteHealth.succeeded(v9ApilioFast.id);
 });
 const failure = (message, extra = {}) => Object.assign(new Error(message), { upstreamTerminal:true, ...extra });
 const broken = () => failure('Execution error, system exception.');
@@ -49,9 +53,9 @@ test('every Midjourney version keeps at least a 20% margin on its dearest channe
   }
 });
 
-test('V9 and Niji 8 start on Tuzi, V8.2 on Apilio', () => {
+test('every version starts on Tuzi relax', () => {
   assert.equal(selectImageRoute('midjourney').provider, 'tuzi');
-  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'apilio');
+  assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi');
   assert.equal(selectImageRoute('midjourney-niji-8').provider, 'tuzi');
 });
 
@@ -59,14 +63,14 @@ const fail = (task, error) => {
   const next = nextImageRoute(task, error, { selectImageRoute, routeUsable:imageRouteUsable });
   assert.equal(prepareGenerationRetry(task, error, undefined, { hasNextRoute:Boolean(next) }), true);
   if (next) { delete task.imageUpstreamModelId; Object.assign(task, imageRouteTaskFields(next)); }
-  return task.imageUpstreamModelId || task.provider;
+  return task.provider === 'apilio' ? ['apilio', task.imageUpstreamModelId].filter(Boolean).join('-') : task.imageUpstreamModelId || task.provider;
 };
 
-test('a job tries relax twice, then turbo, fast, V8.2 relax and V8.2 fast once each, all on Tuzi', () => {
+test('a job tries relax twice, then turbo, fast, and V8.2 once each on Tuzi relax, Apilio relax, Apilio fast and Tuzi fast', () => {
   for (const error of [broken(), failure('something odd happened')]) {
     const task = job();
-    assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, error)), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast'], error.message);
-    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, turbo.id, fast.id, v82Relax.id]);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(() => fail(task, error)), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'v8.2-fast'], error.message);
+    assert.deepEqual(task.generationAttempts.map(attempt => attempt.imageRouteId), [tuzi.id, tuzi.id, turbo.id, fast.id, v82Relax.id, v9ApilioRelax.id, v9ApilioFast.id]);
     assert.equal(nextImageRoute(task, error, { selectImageRoute }), null);
     assert.equal(prepareGenerationRetry(task, error), false);
   }
@@ -77,7 +81,7 @@ const limited = () => Object.assign(new Error('400 Rate limit exceeded, please r
 test('a rate-limited job gets two more tries on Tuzi relax before it moves on', () => {
   for (const error of [limited(), failure('queue full', { upstreamStatus:429 })]) {
     const task = job();
-    assert.deepEqual([1, 2, 3, 4, 5, 6].map(() => fail(task, error)), ['tuzi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast'], error.message);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(() => fail(task, error)), ['tuzi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'v8.2-fast'], error.message);
     assert.equal(prepareGenerationRetry(task, error), false);
     assert.equal(imageRouteHealth.paused(tuzi.id), false);
   }
@@ -106,7 +110,7 @@ test('a description too long for TTAPI skips it, and a refusal for length moves 
   assert.equal(fail(task, tooLong), 'tuzi', 'reference links can still push it over the limit');
   assert.equal(imageRouteHealth.paused(ttapi.id), false);
   const last = { ...job(), prompt:'a'.repeat(4990), ...imageRouteTaskFields(selectImageRoute('midjourney', { promptLength:4990 })) };
-  for (let index = 0; index < 6; index++) fail(last, limited());
+  for (let index = 0; index < 8; index++) fail(last, limited());
   assert.equal(last.imageRouteId, v82.id);
   assert.equal(nextImageRoute(last, limited(), { selectImageRoute })?.provider === 'ttapi', false, 'busy stays the reported reason');
 });
@@ -127,7 +131,7 @@ test('an unknown parameter is refused once and not sent again', () => {
 });
 
 test('timeouts, missing balance or access, and a paused channel move the job at once', () => {
-  for (const error of [failure('timed out', { pollTimedOut:true }), failure('insufficient balance'), failure('denied', { upstreamStatus:401 })]) assert.equal(fail(job(), error), 'turbo', error.message);
+  for (const error of [failure('timed out', { pollTimedOut:true }), failure('insufficient balance'), failure('denied', { upstreamStatus:401 })]) assert.equal(fail(job(), error), error.pollTimedOut ? 'apilio-v8.2-relax' : 'turbo', error.message);
   const task = job();
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(tuzi.id);
   assert.equal(fail(task, broken()), 'turbo');
@@ -135,7 +139,7 @@ test('timeouts, missing balance or access, and a paused channel move the job at 
 
 test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns only when neither can take it', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1").run();
-  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE id LIKE 'img-midjourney-v82-apilio%'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE credential_id = 'apilio-image'").run();
   const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
   const large = { ...job('2k') };
   assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'turbo']);
@@ -164,7 +168,7 @@ test('while Tuzi is stuck new jobs start on the other channels, and return to Tu
     assert.equal(tuziMidjourneyStall.report(waiting), true);
     assert.equal(tuziMidjourneyStall.report(waiting), false);
     assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'apilio']);
-    assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['tuzi', 'tuzi'], 'only Tuzi draws these');
+    assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['apilio', 'tuzi'], 'besides Tuzi only Apilio draws drafts, and nobody Niji');
     assert.equal(start('2k', {}, 'seedream-5.5'), 'yk', 'other models are not affected');
     const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
     const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields({ ...ttapi, provider:'ttapi' }) };
@@ -219,7 +223,11 @@ test('three failed jobs pause a channel, one trial follows, and a success restor
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(fast.id);
   assert.equal(selectImageRoute('midjourney').upstreamModelId, 'v8.2-relax');
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(v82Relax.id);
-  assert.equal(selectImageRoute('midjourney').upstreamModelId, 'v8.2-fast');
+  for (const [id, upstream] of [[v82Relax.id, 'v8.2-relax'], [v9ApilioRelax.id, 'v8.2-fast']]) {
+    assert.deepEqual([selectImageRoute('midjourney').provider, selectImageRoute('midjourney').upstreamModelId], ['apilio', upstream], id);
+    for (let index = 0; index < 3; index++) imageRouteHealth.failed(id === v82Relax.id ? v9ApilioRelax.id : v9ApilioFast.id);
+  }
+  assert.equal(selectImageRoute('midjourney').id, v82.id);
   for (let index = 0; index < 3; index++) imageRouteHealth.failed(v82.id);
   assert.equal(selectImageRoute('midjourney').id, tuzi.id, 'with every channel paused, jobs still run');
 
@@ -239,11 +247,11 @@ test('with TTAPI first, a full queue is waited out before Tuzi, and Duomi only b
   // The order used while Tuzi refuses jobs.
   sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE credential_id WHEN 'ttapi-image' THEN 1 WHEN 'duomi-image' THEN 99 ELSE priority + 1 END WHERE model_id = 'midjourney'").run();
   const full = Object.assign(new Error('400 You have reached the maximum of job queues. Please try again later.'), { upstreamStatus:400 });
-  for (const [resolution, last] of [['1k', []], ['2k', ['duomi']]]) {
+  for (const [resolution, apilioPath, last] of [['1k', ['apilio-v8.2-relax', 'apilio-v8.2-fast'], []], ['2k', [], ['duomi']]]) {
     const task = { ...job(resolution), ...imageRouteTaskFields(selectImageRoute('midjourney', { resolution })) };
     const path = [task.provider];
-    while (path.length < 8 + last.length) path.push(fail(task, full));
-    assert.deepEqual(path, ['ttapi', 'ttapi', 'ttapi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast', ...last]);
+    while (path.length < 8 + apilioPath.length + last.length) path.push(fail(task, full));
+    assert.deepEqual(path, ['ttapi', 'ttapi', 'ttapi', 'tuzi', 'turbo', 'fast', 'v8.2-relax', ...apilioPath, 'v8.2-fast', ...last]);
     assert.equal(nextImageRoute(task, full, { selectImageRoute }), null);
     assert.equal(task.generationAttempts[0].busy, true);
   }
@@ -260,21 +268,25 @@ test('a Seedream 5.5 job that keeps failing on YK moves to Tuzi once', () => {
   assert.equal(nextImageRoute(slow, failure('timeout', { pollTimedOut:true }), { selectImageRoute, routeUsable:imageRouteUsable }).provider, 'tuzi');
 });
 
-const v82Start = () => ({ ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) });
+// Tuzi relax has already failed twice, so Apilio has the job.
+const v82Start = () => ({ ...job(), modelId:'midjourney-v8.2', generationAttempts:[1, 2].map(() => ({ provider:'tuzi', imageRouteId:'img-midjourney-v82-tuzi' })), ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { excludeRouteIds:['img-midjourney-v82-tuzi'] })) });
 
 test('what Apilio refuses, breaks on or does not finish is drawn by Tuzi', () => {
-  for (const message of ['消息包含敏感词汇(生成失败的任务不消耗GPU时间)', '参数错误']) assert.equal(fail(v82Start(), failure(message)), 'tuzi', message);
+  for (const message of ['消息包含敏感词汇(生成失败的任务不消耗GPU时间)', '参数错误']) assert.equal(fail(v82Start(), failure(message)), 'turbo', message);
   assert.equal(imageRouteHealth.paused(apilio.id), false, 'a refused description says nothing about the channel');
-  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'fast', error.message);
-  const task = v82Start();
-  assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, broken())), ['apilio', 'fast', 'tuzi', 'turbo', 'fast']);
+  for (const error of [failure('timeout', { pollTimedOut:true }), failure('quota_not_enough')]) assert.equal(fail(v82Start(), error), 'apilio-fast', error.message);
+  const task = { ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) };
+  assert.deepEqual([1, 2, 3, 4, 5].map(() => fail(task, broken())), ['tuzi', 'apilio', 'apilio-fast', 'turbo', 'fast']);
+  const v9 = { ...job(), generationAttempts:[tuzi, tuzi, turbo, fast, v82Relax].map(route => ({ provider:'tuzi', imageRouteId:route.id })), ...imageRouteTaskFields({ ...v9ApilioRelax, provider:'apilio' }) };
+  assert.equal(fail(v9, failure('消息包含敏感词汇')), 'v8.2-fast', 'a V9 job it refuses skips its fast mode too');
   assert.equal(prepareGenerationRetry(v82Start(), failure('无法识别的参数: `--foo`, `3`')), false, 'an unknown parameter is refused everywhere');
   assert.equal(nextImageRoute(v82Start(), failure('消息包含敏感词汇', { submissionUncertain:true }), { selectImageRoute }), null);
 });
 
 test('Apilio takes drafts but no 2K, and still draws V8.2 while Tuzi is stuck', () => {
-  assert.deepEqual(['1k', '2k'].map(resolution => selectImageRoute('midjourney-v8.2', { resolution }).provider), ['apilio', 'tuzi']);
-  assert.equal(selectImageRoute('midjourney-v8.2', { draft:true }).provider, 'apilio');
+  const excludeRouteIds = ['img-midjourney-v82-tuzi'];
+  assert.deepEqual(['1k', '2k'].map(resolution => selectImageRoute('midjourney-v8.2', { resolution, excludeRouteIds }).provider), ['apilio', 'tuzi']);
+  assert.equal(selectImageRoute('midjourney-v8.2', { draft:true, excludeRouteIds }).provider, 'apilio');
   try {
     tuziMidjourneyStall.report({ modelId:'midjourney-v8.2', providerTaskId:'stuck' });
     assert.equal(selectImageRoute('midjourney-v8.2').provider, 'apilio');
@@ -285,11 +297,11 @@ test('with a key, ePhone draws a standard V9 picture once every other channel ha
   process.env.EPHONE_API_KEY = 'ephone-test';
   try {
     const task = job();
-    assert.deepEqual([1, 2, 3, 4, 5, 6].map(() => fail(task, broken())), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast', 'ephone']);
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map(() => fail(task, broken())), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'v8.2-fast', 'ephone']);
     assert.equal(nextImageRoute(task, broken(), { selectImageRoute }), null);
     sql("UPDATE image_model_routes SET admin_enabled = 1").run();
     const stuck = job('1k');
-    assert.deepEqual([failure('图片任务等待超时', { pollTimedOut:true }), broken(), broken(), broken()].map(error => fail(stuck, error)), ['duomi', 'ttapi', 'ephone', 'turbo']);
+    assert.deepEqual([failure('图片任务等待超时', { pollTimedOut:true }), broken(), broken(), broken(), broken(), broken()].map(error => fail(stuck, error)), ['duomi', 'ttapi', 'ephone', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'turbo']);
   } finally {
     delete process.env.EPHONE_API_KEY;
     imageRouteHealth.succeeded('img-midjourney-ephone');
