@@ -21,6 +21,8 @@ const SWITCH_NOW_CODES = new Set(['MODEL_UNAVAILABLE', 'SERVICE_NOT_CONFIGURED',
 /** 'fault' counts against the channel; 'busy' and 'unknown' only move the job elsewhere. */
 export function imageChannelFailure(error) {
   if (!error || error.submissionUncertain || isPromptContentRejection(error)) return '';
+  // This server could not read the picture; the next channel opens the link itself.
+  if (error.referenceFetchFailed) return 'unknown';
   const code = generationFailureCode({ error:String(error.message || '') });
   if (['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED'].includes(code)) return '';
   if (channelBusy(error)) return 'busy';
@@ -61,7 +63,7 @@ function stuckOnTuzi(task, error) {
 }
 
 function switchesNow(error) {
-  return Boolean(error.pollTimedOut) || [401, 402, 403].includes(Number(error.upstreamStatus))
+  return Boolean(error.pollTimedOut || error.referenceFetchFailed) || [401, 402, 403].includes(Number(error.upstreamStatus))
     || SWITCH_NOW_CODES.has(generationFailureCode({ error:String(error.message || '') }));
 }
 

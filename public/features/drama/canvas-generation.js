@@ -51,7 +51,7 @@ export function createCanvasGenerationDraft(type,config={}){
 export function canvasGenerationOptions(draft,config={}){
   if(draft.type==='audio')return {model:(draft.musicMode?musicModels:speechModels).find(m=>m.id===draft.modelId),modes:[],parameters:null,aspects:[],qualities:[]};
   const model=canvasGenerationModels(draft.type,config).find(item=>item.id===draft.modelId);
-  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['1k','1.5k','2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:isMidjourneyModel(draft.modelId)?!midjourneyModel(draft.modelId).quality?[]:['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
+  if(draft.type==='image')return {model,modes:[],parameters:null,aspects:imageRatiosFor(draft.modelId),qualities:draft.modelId==='seedream-5.5'?['2k']:draft.modelId==='seedream-5.0'?['2k','3k','4k']:isMidjourneyModel(draft.modelId)?!midjourneyModel(draft.modelId).quality?[]:['0.25','0.5','1','2','4']:draft.modelId==='nano-banana-3'?['1k','2k','4k','8k']:['gpt-image-2.5','nano-banana-2.1','gpt-image-2.6'].includes(draft.modelId)?['1k','2k','4k']:['low','medium','high']};
   const modes=model?.modes||[];
   const base=modes.find(item=>item.generationType===draft.mode)||modes[0]||null;
   const quality=base?.qualityOptions?.includes(draft.quality)?draft.quality:base?.qualityOptions?.[0];

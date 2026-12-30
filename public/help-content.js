@@ -4260,7 +4260,7 @@ export const helpArticles = [
       {
         "title": "Seedream：中文描述与参考图创作",
         "paragraphs": [
-          "Seedream 5.5 提供 1K、1.5K、2K，Seedream 5.0 提供 2K、3K、4K，都支持文字生成图片和参考图编辑。新版本的最高尺寸反而更小，需要 3K 或 4K 时请选择 Seedream 5.0。",
+          "Seedream 5.5 提供 2K，Seedream 5.0 提供 2K、3K、4K，都支持文字生成图片和参考图编辑。新版本的最高尺寸反而更小，需要 3K 或 4K 时请选择 Seedream 5.0。",
           "两个版本的画面风格可能不同。先用同一段描述各生成一张，确认哪个更符合你的用途。"
         ]
       },

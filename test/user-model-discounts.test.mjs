@@ -71,7 +71,7 @@ test('discounts are stored per model resolution and replaced as a whole', () => 
     assert.ok(prices.length > 0);
     assert.ok(prices.every(item => ['image', 'video'].includes(item.contentType)));
     assert.ok(!prices.some(item => item.modelId === 'llm' || item.modelId === 'video-upscale' || item.modelId.startsWith('speech')));
-    const seedream = prices.filter(item => item.modelId === 'seedream-5.5');
+    const seedream = prices.filter(item => item.modelId === 'seedream-5.0');
     assert.ok(seedream.length >= 2, 'each resolution is its own price unit');
 
     const [first, second] = seedream;

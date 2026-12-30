@@ -2493,8 +2493,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=233');
-const importDramaStudio = () => import('./drama-studio.js?v=366');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=234');
+const importDramaStudio = () => import('./drama-studio.js?v=367');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4943,7 +4943,7 @@ function syncImageModelParameters() {
   syncImageSizeChoices(modelId);
   const qualitySelect = $('#imageQuality');
   const qualityGroup = $('.segmented[data-select="imageQuality"]');
-  const qualities = modelId === 'seedream-5.5' ? [['1k','1K'],['1.5k','1.5K'],['2k','2K']] : isSeedream ? [['2k','2K'],['3k','3K'],['4k','4K']] : modelId === 'nano-banana-3' ? [['1k','1K'],['2k','2K'],['4k','4K'],['8k','8K']] : isNanoBanana ? [['1k','1K'],['2k','2K'],['4k','4K']] : [['low','低'],['medium','中'],['high','高']];
+  const qualities = modelId === 'seedream-5.5' ? [['2k','2K']] : isSeedream ? [['2k','2K'],['3k','3K'],['4k','4K']] : modelId === 'nano-banana-3' ? [['1k','1K'],['2k','2K'],['4k','4K'],['8k','8K']] : isNanoBanana ? [['1k','1K'],['2k','2K'],['4k','4K']] : [['low','低'],['medium','中'],['high','高']];
   if (qualitySelect && qualityGroup) {
     const current = qualitySelect.value;
     qualitySelect.innerHTML = qualities.map(([value,label]) => `<option value="${value}">${label}</option>`).join('');

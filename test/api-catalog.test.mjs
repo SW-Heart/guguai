@@ -345,7 +345,7 @@ test('image models publish every accepted size so the docs never truncate the li
       assert.doesNotThrow(() => normalizeImageRequest(entry, { prompt:'猫', size:row.aspect_ratio, quality }), `${id} accepts ${row.aspect_ratio} at ${quality}`);
     }
   }
-  assert.deepEqual(full.find(item => item.id === 'seedream-5.5').size_table[0].sizes, { '1k':'1024x1024', '1.5k':'1536x1536', '2k':'2048x2048' });
+  assert.deepEqual(full.find(item => item.id === 'seedream-5.5').size_table[0].sizes, { '2k':'2048x2048' });
   assert.equal(full.find(item => item.id === 'gpt-image-2').size_table, undefined, 'ratio-only models need no size table');
 });
 

@@ -214,11 +214,9 @@ export async function generationRequestLog(url, options, context) {
   }
   let body = options.body ?? null;
   if (body instanceof FormData) {
-    body = await Promise.all([...body.entries()].map(async ([key, value]) => [key,
-      typeof value === 'string' ? value : {
-        name: value.name, type: value.type,
-        base64: Buffer.from(await value.arrayBuffer()).toString('base64'),
-      }]));
+    // Uploaded pictures run to megabytes, so only their size is logged.
+    body = [...body.entries()].map(([key, value]) => [key,
+      typeof value === 'string' ? value : { name: value.name, type: value.type, size: value.size }]);
   }
   return { generationId: context.id, attempt: (Number(context.generationRetryCount) || 0) + 1,
     isRetry: Boolean(context.generationRetryCount), retryCount: Number(context.generationRetryCount) || 0,

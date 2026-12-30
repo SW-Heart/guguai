@@ -50,6 +50,7 @@ import { createDirectorService } from './services/director.mjs';
 import { createDuomiProvider } from './providers/duomi.mjs';
 import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
+import { createDiwImageProvider } from './providers/diw-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { createEphoneMidjourneyProvider } from './providers/ephone-midjourney.mjs';
@@ -351,7 +352,7 @@ const imageModelIds = Object.freeze({ gptImage26:'gpt-image-2.6', seedream50:'se
 const supportedImageModelIds = new Set(Object.values(imageModelIds));
 const imageModelCatalog = Object.freeze([
   { id:imageModelIds.gptImage26, label:'GPT Image 2.6', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage26], qualityOptions:['1K', '2K', '4K'] },
-  { id:imageModelIds.seedream55, label:'Seedream 5.5', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.seedream55], qualityOptions:['1K', '1.5K', '2K'] },
+  { id:imageModelIds.seedream55, label:'Seedream 5.5', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.seedream55], qualityOptions:['2K'] },
   { id:imageModelIds.seedream50, label:'Seedream 5.0', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.seedream50], qualityOptions:['2K', '3K', '4K'] },
   { id:imageModelIds.gptImage25, label:'GPT Image 2.5', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage25], qualityOptions:['1K', '2K', '4K'] },
   { id:imageModelIds.gptImage2, label:'GPT-Image-2', description:IMAGE_MODEL_DESCRIPTIONS[imageModelIds.gptImage2] },
@@ -1116,6 +1117,7 @@ function imageProviderFor(task) {
   if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, mode:midjourneyMode, ...(apilio ? { provider:'apilio' } : {}), submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
+  else if (task.imageRouteAdapter === 'diw-image') provider = createDiwImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'ttapi-image') provider = createTtapiImageProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'ephone-image') provider = createEphoneMidjourneyProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
@@ -1737,7 +1739,8 @@ async function stagePlaceholderReference(userId, task, targetDir) {
 }
 const referenceImageFitter = createReferenceImageFitter();
 // Image channels with tighter reference caps than maxSentReferenceImageBytes.
-const imageReferenceByteCaps = Object.freeze({ 'yk-image':Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 }) });
+const smallReferenceImages = Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 });
+const imageReferenceByteCaps = Object.freeze({ 'yk-image':smallReferenceImages, 'diw-image':smallReferenceImages });
 // Pictures made here can be far larger than any upload (a 4K one is 27–40 MB).
 // The upload limit does not apply to them.
 // After its cloud copy expired, the same file comes back as a plain upload.
@@ -2754,7 +2757,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       const refs = task.type === 'image'
         ? await resolveImageRefs(userId, task.referenceAssetIds, task)
         : await resolveRefs(userId, task.referenceAssetIds, task);
-      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio', 'ephone'].includes(task.provider)
+      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio', 'ephone', 'diw'].includes(task.provider)
         ? imagePersistenceHooks(userId, task)
         : task.provider === 'oai'
         ? oaiPersistenceHooks(userId, task)

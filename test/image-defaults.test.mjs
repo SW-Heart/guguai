@@ -20,12 +20,14 @@ function fakeSelect(values = [], selected = '') {
 }
 
 function imageControls(models) {
+  let qualityButtons = [0, 1, 2].map(() => ({ dataset:{} }));
   const elements = {
     '#imageModel': fakeSelect(),
     '.product-select[data-for="imageModel"]': { dataset:{} },
     '#imageQuality': fakeSelect(['low', 'medium', 'high'], 'medium'),
     '.segmented[data-select="imageQuality"]': {
-      querySelectorAll:() => [0, 1, 2].map(() => ({ dataset:{} })),
+      querySelectorAll:() => qualityButtons,
+      set innerHTML(markup) { qualityButtons = markup.split('<button').slice(1).map(() => ({ dataset:{} })); },
       parentElement:{ querySelector:() => ({}) },
     },
   };
@@ -60,13 +62,14 @@ test('a resolution-based image model starts at its lowest resolution', () => {
   const { context, model, quality } = imageControls([{ id:'seedream-5.0' }, { id:'seedream-5.5' }, { id:'nano-banana-2.1' }]);
   context.syncImageModelOptions();
   assert.equal(quality.value, '2k', 'Seedream 5.0 starts at 2K, its lowest');
+  quality.value = '4k';
+  context.syncImageModelParameters();
+  assert.equal(quality.value, '4k', 'refreshing the same model keeps the chosen resolution');
   model.value = 'seedream-5.5';
   context.syncImageModelParameters();
-  assert.equal(quality.value, '1k', 'switching from Seedream 5.0 at 2K does not carry 2K over');
-  quality.value = '1.5k';
-  context.syncImageModelParameters();
-  assert.equal(quality.value, '1.5k', 'refreshing the same model keeps the chosen resolution');
+  assert.deepEqual(quality.options.map(option => option.value), ['2k'], 'Seedream 5.5 offers 2K only');
+  assert.equal(quality.value, '2k');
   model.value = 'nano-banana-2.1';
   context.syncImageModelParameters();
-  assert.equal(quality.value, '1k');
+  assert.equal(quality.value, '1k', 'switching from Seedream at 2K does not carry 2K over');
 });

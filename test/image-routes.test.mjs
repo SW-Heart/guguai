@@ -22,6 +22,7 @@ beforeEach(() => {
   process.env.TUZI_DEFAULT_API_KEY = 'tuzi-test';
   process.env.APILIO_API_KEY = 'apilio-test';
   process.env.EPHONE_API_KEY = 'ephone-test';
+  process.env.DIW_KEY = 'diw-test';
   process.env.WJ_IMAGE_KEY = 'wj-test';
   process.env.DUOMI_API_KEY = 'duomi-test';
   process.env.YK_API_KEY = 'yk-test';
@@ -32,7 +33,7 @@ beforeEach(() => {
 });
 
 test('seeded image routes keep every model on its channel, with GPT Image 2.6 on WJ flare first', () => {
-  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'yk', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
+  const expected = { 'gpt-image-2.6': 'wj', 'seedream-5.5': 'diw', 'seedream-5.0': 'tuzi', 'gpt-image-2.5': 'wj', 'gpt-image-2': 'duomi', midjourney: 'tuzi', 'midjourney-v8.2': 'tuzi', 'midjourney-niji-8': 'tuzi', 'nano-banana-2.1': 'duomi', 'nano-banana-3': 'duomi' };
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
@@ -41,7 +42,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
   }
-  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['apilio-image', 'duomi-image', 'ephone-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
+  assert.deepEqual(listImageChannels().map(channel => channel.id).sort(), ['apilio-image', 'diw-image', 'duomi-image', 'ephone-image', 'ttapi-image', 'tuzi-image', 'wj-image', 'yk-image']);
   const gpt26 = listImageRoutes().filter(route => route.modelId === 'gpt-image-2.6').map(route => [route.id, route.adapterType, route.priority, route.upstreamModelId]);
   assert.deepEqual(gpt26, [
     ['img-gpt-image-2-6-wj-flare', 'wj-image', 1, 'gpt-image-2.6-flare新'],
@@ -51,22 +52,26 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 24);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 25);
 });
 
-test('Seedream 5.5 goes to YK first, and to Tuzi for whatever YK cannot draw', () => {
-  // A database seeded before YK drew Seedream 5.5.
-  sql("DELETE FROM image_model_routes WHERE id = 'img-seedream-5-5-yk'").run();
-  sql("UPDATE image_model_routes SET priority = 1 WHERE id = 'img-seedream-5-5-default'").run();
+test('Seedream 5.5 goes to DIW first, then YK, and to Tuzi for whatever they cannot draw', () => {
+  const layout = () => listImageRoutes().filter(route => route.modelId === 'seedream-5.5').map(route => [route.id, route.priority, route.adminEnabled]);
+  // A database seeded before DIW drew Seedream 5.5, with YK switched off by hand.
+  sql("DELETE FROM image_model_routes WHERE id = 'img-seedream-5-5-diw'").run();
+  sql("UPDATE image_model_routes SET priority = 1, admin_enabled = 0 WHERE id = 'img-seedream-5-5-yk'").run();
+  sql("UPDATE image_model_routes SET priority = 2 WHERE id = 'img-seedream-5-5-default'").run();
   ensureDefaultImageRoutes();
-  assert.deepEqual(listImageRoutes().filter(route => route.modelId === 'seedream-5.5').map(route => [route.id, route.priority, route.adminEnabled]),
-    [['img-seedream-5-5-yk', 1, true], ['img-seedream-5-5-default', 2, true]]);
+  assert.deepEqual(layout(), [['img-seedream-5-5-diw', 1, true], ['img-seedream-5-5-yk', 2, false], ['img-seedream-5-5-default', 3, true]]);
+  sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE id = 'img-seedream-5-5-yk'").run();
   const provider = options => selectImageRoute('seedream-5.5', options).provider;
-  for (const size of ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2560x1440']) assert.equal(provider({ size, quality:'2k' }), 'yk', size);
-  assert.equal(provider({ size:'2560x1440' }), 'yk');
+  for (const size of ['1:1', '16:9', '9:16', '4:3', '3:4', '2560x1440']) assert.equal(provider({ size, quality:'2k' }), 'diw', size);
+  assert.equal(provider({ size:'2560x1440' }), 'diw');
+  for (const size of ['3:2', '2:3']) assert.equal(provider({ size, quality:'2k' }), 'yk', size);
   for (const quality of ['1k', '1.5k']) assert.equal(provider({ size:'1:1', quality }), 'tuzi', quality);
   assert.equal(provider({ size:'1024x1024' }), 'tuzi');
   for (const size of ['2:1', '1:2', '5:4', '4:5']) assert.equal(provider({ size, quality:'2k' }), 'tuzi', size);
+  delete process.env.DIW_KEY;
   assert.equal(provider({ size:'1:1', quality:'2k', promptLength:3000 }), 'yk');
   assert.equal(provider({ size:'1:1', quality:'2k', promptLength:3001 }), 'tuzi');
   delete process.env.YK_API_KEY;
@@ -149,14 +154,14 @@ test('routes only accept channels whose protocol can draw the model', () => {
 
 test('a fixed route wins while usable; disabling or deleting it falls back to priority order', () => {
   const second = createImageRoute({ modelId: 'seedream-5.5', credentialId: 'tuzi-image', upstreamModelId: 'doubao-seedream-5-5-alt', priority: 2 }, {});
-  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-yk');
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-diw');
   const policy = sql("SELECT version FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get();
   updateImageRoutePolicy('seedream-5.5', second.id, { expectedVersion: policy.version });
   assert.equal(selectImageRoute('seedream-5.5').id, second.id);
   assert.throws(() => updateImageRoutePolicy('seedream-5.0', second.id, {}), /不属于当前模型/);
   const disabled = updateImageRoute(second.id, { adminEnabled: false }, { expectedVersion: second.version });
   assert.equal(disabled.status, 'disabled');
-  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-yk');
+  assert.equal(selectImageRoute('seedream-5.5').id, 'img-seedream-5-5-diw');
   assert.throws(() => deleteImageRoute(second.id, { expectedVersion: second.version }), /已被其他管理员修改/);
   deleteImageRoute(second.id, { expectedVersion: disabled.version });
   assert.equal(sql("SELECT forced_route_id FROM image_model_route_policies WHERE model_id = 'seedream-5.5'").get().forced_route_id, null);

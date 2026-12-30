@@ -8,7 +8,7 @@ import { createTuziMidjourneyStall, TUZI_STALL_TRIAL_MS } from '../services/tuzi
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { MIDJOURNEY_MODELS } from '../lib/midjourney-models.mjs';
 
-const names = ['DUOMI_API_KEY', 'TTAPI_API_KEY', 'YK_API_KEY', 'WJ_IMAGE_KEY', 'TUZI_DEFAULT_API_KEY', 'APILIO_API_KEY'];
+const names = ['DUOMI_API_KEY', 'TTAPI_API_KEY', 'YK_API_KEY', 'DIW_KEY', 'WJ_IMAGE_KEY', 'TUZI_DEFAULT_API_KEY', 'APILIO_API_KEY'];
 const saved = names.map(name => [name, process.env[name]]);
 after(() => { for (const [name, value] of saved) if (value === undefined) delete process.env[name]; else process.env[name] = value; closeDatabase({ checkpoint:false }); });
 const tuzi = { id:'img-midjourney-tuzi' };
@@ -169,7 +169,7 @@ test('while Tuzi is stuck new jobs start on the other channels, and return to Tu
     assert.equal(tuziMidjourneyStall.report(waiting), false);
     assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'apilio']);
     assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['apilio', 'tuzi'], 'besides Tuzi only Apilio draws drafts, and nobody Niji');
-    assert.equal(start('2k', {}, 'seedream-5.5'), 'yk', 'other models are not affected');
+    assert.equal(start('2k', {}, 'seedream-5.5'), 'diw', 'other models are not affected');
     const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
     const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields({ ...ttapi, provider:'ttapi' }) };
     assert.equal(nextImageRoute(fresh, refused, { selectImageRoute, tuziStalled:tuziMidjourneyStall.active }).provider, 'duomi');
@@ -257,15 +257,15 @@ test('with TTAPI first, a full queue is waited out before Tuzi, and Duomi only b
   }
 });
 
-test('a Seedream 5.5 job that keeps failing on YK moves to Tuzi once', () => {
-  for (const id of ['img-seedream-5-5-yk', 'img-seedream-5-5-default']) imageRouteHealth.succeeded(id);
-  const task = { id:'s', type:'image', modelId:'seedream-5.5', size:'16:9', quality:'2k', prompt:'山', createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) };
-  assert.equal(task.provider, 'yk');
-  assert.equal(fail(task, broken()), 'yk');
-  assert.equal(fail(task, broken()), 'tuzi');
+test('a Seedream 5.5 job that keeps failing on DIW moves to YK and then Tuzi', () => {
+  for (const id of ['img-seedream-5-5-diw', 'img-seedream-5-5-yk', 'img-seedream-5-5-default']) imageRouteHealth.succeeded(id);
+  const start = () => ({ id:'s', type:'image', modelId:'seedream-5.5', size:'16:9', quality:'2k', prompt:'山', createdAt:new Date().toISOString(), ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) });
+  const task = start();
+  assert.equal(task.provider, 'diw');
+  assert.deepEqual([1, 2, 3].map(() => fail(task, broken())), ['diw', 'yk', 'tuzi']);
   assert.equal(nextImageRoute(task, broken(), { selectImageRoute, routeUsable:imageRouteUsable }), null);
-  const slow = { ...task, generationAttempts:[], ...imageRouteTaskFields(selectImageRoute('seedream-5.5', { size:'16:9', quality:'2k' })) };
-  assert.equal(nextImageRoute(slow, failure('timeout', { pollTimedOut:true }), { selectImageRoute, routeUsable:imageRouteUsable }).provider, 'tuzi');
+  // The next channels open a reference link themselves, so one this server cannot read moves on at once.
+  for (const error of [failure('参考图片准备失败：素材链接无法访问', { referenceFetchFailed:true }), failure('timeout', { pollTimedOut:true })]) assert.equal(nextImageRoute(start(), error, { selectImageRoute, routeUsable:imageRouteUsable }).provider, 'yk');
 });
 
 // Tuzi relax has already failed twice, so Apilio has the job.

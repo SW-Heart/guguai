@@ -138,7 +138,7 @@ export function enqueueGenerationJob({ userId, generationId, kind = 'generation'
 const LONG_IMAGE_JOB_SQL = `(generation_jobs.kind = 'generation' AND EXISTS (
           SELECT 1 FROM generations AS g
           WHERE g.id = generation_jobs.generation_id AND g.type = 'image'
-            AND (json_extract(g.doc_json, '$.provider') = 'wj'
+            AND (json_extract(g.doc_json, '$.provider') IN ('wj', 'diw')
               OR (json_extract(g.doc_json, '$.provider') = 'tuzi' AND json_extract(g.doc_json, '$.modelId') LIKE 'seedream-%'))
         ))`;
 const LANE_SQL = Object.freeze({ all:'', image:`AND ${LONG_IMAGE_JOB_SQL}`, general:`AND NOT ${LONG_IMAGE_JOB_SQL}` });

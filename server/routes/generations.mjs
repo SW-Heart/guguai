@@ -4,7 +4,7 @@ import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, MIDJOURNEY_MASK_PROMPT_MAX_LENGTH, m
 import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
-import { seedreamModel, seedreamQualityError, seedreamSize, seedreamQualityForSize } from '../../lib/seedream.mjs';
+import { currentSeedreamRequest, seedreamModel, seedreamQualityError, seedreamSize } from '../../lib/seedream.mjs';
 import { minimaxH3RecordedModel } from '../../providers/minimax-h3.mjs';
 import { modelRouteCharge } from '../../lib/model-routes.mjs';
 import { imageRouteTaskFields } from '../../lib/image-routes.mjs';
@@ -489,10 +489,11 @@ export function createGenerationRouteHandler({
       if (!Number.isFinite(requestedDuration) || requestedDuration !== Number(dramaShot.duration)) return sendJson(res, 409, { error:`分镜时长已保存为 ${dramaShot.duration} 秒，请刷新页面后再生成` }), true;
       input.duration = Number(dramaShot.duration);
     }
-    const size = type === 'image' ? (isMidjourney ? midjourneyOptions.aspectRatio : String(input.size || (isSeedream || isGptImage26 ? '1:1' : isTuziImage ? 'auto' : '16:9'))) : null;
+    const seedreamRequest = isSeedream ? currentSeedreamRequest(seedream.id, String(input.size || '1:1'), input.quality) : null;
+    const size = type === 'image' ? (isSeedream ? seedreamRequest.size : isMidjourney ? midjourneyOptions.aspectRatio : String(input.size || (isGptImage26 ? '1:1' : isTuziImage ? 'auto' : '16:9'))) : null;
     if (type === 'image' && isTuziImage && !tuziImageSizes.has(size)) return sendJson(res, 400, { error:'不支持的 GPT Image 2.5 图片尺寸' }), true;
     if (type === 'image' && !isSeedream && !isTuziImage && !imageSizes.has(size)) return sendJson(res, 400, { error:'不支持的图片比例' }), true;
-    const imageQuality = String(input.quality || (isSeedream ? seedreamQualityForSize(size, seedream.id) || '2k' : isTuziImage || isNanoBanana || isGptImage26 ? '1k' : 'medium')).toLowerCase();
+    const imageQuality = String(seedreamRequest?.quality || input.quality || (isTuziImage || isNanoBanana || isGptImage26 ? '1k' : 'medium')).toLowerCase();
     if (type === 'image' && isTuziImage && !tuziImageTiers.has(imageQuality)) return sendJson(res, 400, { error:'不支持的 GPT Image 2.5 清晰度' }), true;
     if (type === 'image' && isNanoBanana && !nanoBanana.qualities.includes(imageQuality)) return sendJson(res, 400, { error:`${nanoBanana.label} 清晰度可选 ${nanoBanana.qualities.map(item => item.toUpperCase()).join('、')}` }), true;
     if (type === 'image' && isGptImage26 && !GPT_IMAGE_26_QUALITIES.includes(imageQuality)) return sendJson(res, 400, { error:'GPT Image 2.6 清晰度可选 1K、2K、4K' }), true;
