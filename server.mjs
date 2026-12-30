@@ -121,6 +121,7 @@ import { channelBusy, generationFailureCode, refusedExclusions, refusedPromptWor
 import { buildShotVideoPrompt } from './public/video-prompt.js';
 import { getNotification, listNotifications, markAllNotificationsRead, markNotificationRead, unreadNotificationCount } from './lib/notifications.mjs';
 import { appendSystemEvent } from './lib/audit.mjs';
+import { startStallMonitor } from './lib/stall-monitor.mjs';
 import { handleClientErrorReport, installServerErrorCapture, isClientAbort, reportServerError } from './lib/error-tracker.mjs';
 import { backfillIssues, pruneErrorHistory } from './lib/error-issues.mjs';
 import { dispatchNewUserNotification, notifyGenerationFailure, notifySmsAlert } from './lib/feishu.mjs';
@@ -298,6 +299,7 @@ const activeGenerationJobs = new Map();
 const activeGenerationIds = new Set();
 const runtimeLifecycle = createRuntimeLifecycle();
 const activeRequests = new Set();
+let stallMonitor = null;
 const runtimeMetrics = {
   projectVersionConflicts: 0,
   idempotencyConflicts: 0,
@@ -3934,6 +3936,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Request-Id', requestId);
   try {
     const url = requestUrl(req);
+    stallMonitor?.noteRequest(req.method, url.pathname);
     if (await systemRoute(req, res, url)) return;
     // API-key requests carry no cookies, so cross-origin calls are allowed.
     if (!apiPlatformEnabled && (url.pathname === '/v1' || url.pathname.startsWith('/v1/'))) return sendJson(res, 503, { error:{ message:apiPausedMessage, type:'service_unavailable', code:'api_paused' } });
@@ -4040,6 +4043,7 @@ async function shutdownServer() {
 
 if (isMainModule && process.env.NODE_ENV !== 'test') {
   installServerErrorCapture();
+  stallMonitor = startStallMonitor();
   const pruneErrors = () => { try { pruneErrorHistory(); } catch (error) { console.error('[errors] 历史错误清理失败', error.message); } };
   try { backfillIssues(); } catch (error) { console.error('[errors] 历史错误汇总失败', error.message); }
   pruneErrors();

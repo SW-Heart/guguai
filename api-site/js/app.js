@@ -619,7 +619,10 @@ async function checkPayment({ manual = false } = {}) {
   } else if (current && ended.includes(current.id)) {
     state.payOrder = null;
     setPayState('closed');
-  } else if (manual && current) toast(current.error?.message || '暂未查到支付结果，请稍候');
+  } else if (manual && current) {
+    const rejected = current.error?.status >= 400 && current.error.status < 500;
+    toast(rejected ? current.error.message : current.error ? '正在确认付款，到账后会自动显示' : '暂未查到支付结果，请稍候');
+  }
 }
 
 function schedulePayPolling(startedAt = Date.now()) {
@@ -897,7 +900,11 @@ $('#rechargeForm').elements.amount.addEventListener('input', () => {
   if ($('#rechargeForm').elements.amount.value.trim()) $$('#amountPresets [data-amount]').forEach(button => button.setAttribute('aria-checked', 'false'));
   updateRechargeButton();
 });
-$('#payCheck').addEventListener('click', () => checkPayment({ manual:true }));
+$('#payCheck').addEventListener('click', async () => {
+  await checkPayment({ manual:true });
+  // Checking by hand starts a new period of automatic checks.
+  if (state.payOrder || state.replacedPayOrders.length) schedulePayPolling();
+});
 $('#moreLogs').addEventListener('click', () => loadLogs());
 $('#moreTasks').addEventListener('click', () => loadTasks());
 $('#modelSearch').addEventListener('input', onModelSearch);

@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { startStallMonitor } from '../lib/stall-monitor.mjs';
+import { closeDatabase, openDatabase, sql } from '../lib/db.mjs';
+import { createApiPlatformRepository } from '../repositories/api-platform.mjs';
+
+test('a blocked server is reported with the requests that came just before', t => {
+  let clock = 0;
+  const reports = [];
+  const monitor = startStallMonitor({ now:() => clock, report:(error, options) => reports.push({ message:error.message, ...options }) });
+  t.after(() => monitor.stop());
+  clock = 600; monitor.check();
+  assert.equal(reports.length, 0);
+  for (let index = 0; index < 7; index += 1) monitor.noteRequest('GET', `/api/${index}`);
+  clock = 21_100;
+  for (let index = 0; index < 7; index += 1) monitor.noteRequest('GET', `/queued/${index}`);
+  monitor.check();
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].category, 'server.stall');
+  assert.equal(reports[0].details.stalledMs, 20_000);
+  assert.deepEqual(reports[0].details.recentRequests.map(item => item.request), ['/api/2', '/api/3', '/api/4', '/api/5', '/api/6'].map(path => `GET ${path}`));
+  clock = 21_600; monitor.check();
+  assert.equal(reports.length, 1);
+});
+
+test('key usage looks up each generation by id and leaves out refunds', t => {
+  openDatabase({ file:':memory:' });
+  t.after(() => closeDatabase({ checkpoint:false }));
+  const queries = [];
+  const repo = createApiPlatformRepository({ sql:text => { queries.push(text); return sql(text); }, tx:run => run() });
+  sql(`INSERT INTO users(id,username,password_hash,created_at,credit_balance_micro,credit_held_micro,doc_json) VALUES('u','u','hash','2026-01-01',0,0,'{}')`).run();
+  const { key } = repo.createKey('u', { name:'k', creditLimitMicro:null, expiresAt:null });
+  for (const [id, cost, status] of [['g1', 5, 'charged'], ['g2', 7, 'refunded'], ['g3', 11, null]]) {
+    sql(`INSERT INTO generations(id,user_id,type,status,credit_cost_micro,credit_status,created_at,updated_at,doc_json) VALUES(:id,'u','image','completed',:cost,:status,'2026-01-01','2026-01-01','{}')`).run({ id, cost, status });
+  }
+  const addTask = (id, ids) => sql(`INSERT INTO api_tasks(id,user_id,key_id,kind,model_id,request_id,request_hash,generation_ids,params_json,created_at) VALUES(:id,'u',:key,'image','m',:id,'h',:ids,'{}','2026-01-01')`).run({ id, key:key.id, ids:JSON.stringify(ids) });
+  addTask('t1', ['g1', 'g2']);
+  addTask('t2', ['g3']);
+  assert.equal(repo.keyUsageMicro(key.id), 16);
+  const plan = sql(`EXPLAIN QUERY PLAN ${queries.at(-1)}`).all({ keyId:key.id }).map(row => row.detail).join('\n');
+  assert.match(plan, /SEARCH g USING INDEX sqlite_autoindex_generations_1 \(id=\?\)/);
+});

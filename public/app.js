@@ -1261,7 +1261,8 @@ async function refreshAlipayPayment({ polling = false } = {}) {
   const button = $('#alipayRefreshPayment');
   const checkButton = $('#wechatPayCheck');
   button.disabled = true;
-  if (!polling) { checkButton.disabled = true; checkButton.setAttribute('aria-busy', 'true'); setAlipayStatus('正在确认付款结果…'); }
+  // Checking by hand starts a new period of automatic checks.
+  if (!polling) { paymentPollingStartedAt = Date.now(); checkButton.disabled = true; checkButton.setAttribute('aria-busy', 'true'); setAlipayStatus('正在确认付款结果…'); }
   try {
     const results = await Promise.allSettled(orderNos.map(orderNo =>
       api(`/api/payments/${orderPaymentProvider(orderNo)}/orders/${encodeURIComponent(orderNo)}/query`, { method:'POST', body:'{}' })));
@@ -1301,7 +1302,10 @@ async function refreshAlipayPayment({ polling = false } = {}) {
       renderCreditPurchase();
     } else if (current?.error) {
       // One failed check must not end the automatic checks.
-      if (!polling) setAlipayStatus(current.error.message || '暂时无法确认支付状态', 'error');
+      if (!polling) {
+        const rejected = current.error.status >= 400 && current.error.status < 500;
+        setAlipayStatus(rejected ? current.error.message : '正在确认付款，到账后会自动显示。', rejected ? 'error' : '');
+      }
     } else if (current) {
       if (!polling) setAlipayStatus('暂未收到付款，完成支付后请再试一次。');
       else if ($('#wechatPayQr')?.dataset.state !== 'expired') setAlipayStatus('等待扫码付款…');

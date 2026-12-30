@@ -318,3 +318,26 @@ test('a gateway failure asks for a new order, or to check an existing one, and l
   await assert.rejects(queryWechatOrder('wx-user', order.outTradeNo, env, down), /请稍后刷新订单/);
   assert.ok(!JSON.stringify(warn.mock.calls.map(call => call.arguments)).includes(env.XUNHUPAY_SECRET));
 });
+
+test('a dropped connection is retried for a status check only, and only once', async t => {
+  setup(t);
+  t.mock.method(console, 'warn', () => {});
+  const { order } = await create();
+  const dropped = () => { throw Object.assign(new TypeError('fetch failed'), { cause:{ code:'EPIPE' } }); };
+  let calls = 0;
+  const recovers = async (...args) => { calls += 1; return calls === 1 ? dropped() : query('OD')(...args); };
+  assert.equal((await queryWechatOrder('wx-user', order.outTradeNo, env, recovers)).order.status, 'PAID');
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(queryWechatOrder('wx-user', order.outTradeNo, env, async () => { calls += 1; return dropped(); }));
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(queryWechatOrder('wx-user', order.outTradeNo, env, async () => { calls += 1; throw new DOMException('timeout', 'TimeoutError'); }));
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(create(async () => { calls += 1; return dropped(); }));
+  assert.equal(calls, 1);
+  calls = 0;
+  await assert.rejects(refundWechatOrder('wx-user', order.outTradeNo, {}, env, async () => { calls += 1; return dropped(); }));
+  assert.equal(calls, 1);
+});

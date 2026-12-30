@@ -16,7 +16,7 @@ test('the optimization button precedes generation and every changed frontend ent
   assert.ok(studio.includes('./features/drama/prompt-optimization.js?v=5'));
   assert.ok(read('features/drama/prompt-optimization.js').includes('./prompt-optimization-loading.js?v=1'));
   assert.ok(read('app.js').includes('./drama-studio.js?v=367'));
-  assert.ok(read('index.html').includes('/app.js?v=717'));
+  assert.ok(read('index.html').includes('/app.js?v=718'));
   assert.ok(read('index.html').includes('/styles.css?v=471'));
   const css = read('styles.css');
   assert.match(css,/prompt-optimization-comparison\{[^}]*grid-template-columns:1fr 1fr/);

@@ -121,7 +121,7 @@ test('desktop project names and their editor receive clicks outside native drag 
 
 test('title editor and its entry points use current cache versions', () => {
   const entries=[
-    ['index.html',['/app.js?v=717','/styles.css?v=471']],
+    ['index.html',['/app.js?v=718','/styles.css?v=471']],
     ['app.js',['./features/agent/workspace.js?v=234','./drama-studio.js?v=367']],
     ['drama-studio.js',['./features/drama/director-workspace.js?v=256']],
     ['features/agent/workspace.js',['../drama/director-workspace.js?v=256']],

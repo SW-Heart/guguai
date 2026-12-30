@@ -89,7 +89,7 @@ test('client keeps checking after a failed request', async () => {
   assert.equal(page.pending(), 1);
   assert.ok(!page.statuses.includes('offline'));
   await page.context.refreshAlipayPayment();
-  assert.equal(page.statuses.at(-1), 'offline');
+  assert.equal(page.statuses.at(-1), '正在确认付款，到账后会自动显示。');
   assert.equal(page.pending(), 1);
   answers.WXa = 'PAID';
   await page.tick();

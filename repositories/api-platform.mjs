@@ -222,10 +222,13 @@ export function createApiPlatformRepository({ sql, tx, now = () => new Date().to
   }
   // Credits currently spent by one key: every charge made through it, minus
   // generations whose charge was refunded after a failure.
+  // CROSS JOIN fixes the join order so each generation is looked up by its id.
+  // Left to choose, SQLite rescans all of the user's generations for every task,
+  // which blocked the whole server for 20+ seconds on a busy key.
   function keyUsageMicro(keyId) {
     return sql(`SELECT COALESCE(SUM(g.credit_cost_micro), 0) AS usedMicro
-      FROM api_tasks t, json_each(t.generation_ids) j
-      JOIN generations g ON g.id = j.value AND g.user_id = t.user_id
+      FROM api_tasks t CROSS JOIN json_each(t.generation_ids) j
+      CROSS JOIN generations g ON g.id = j.value AND g.user_id = t.user_id
       WHERE t.key_id = :keyId AND COALESCE(g.credit_status, '') != 'refunded'`).get({ keyId }).usedMicro;
   }
   function staleReferenceAssets(before, limit = 200) {
