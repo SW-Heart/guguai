@@ -1463,7 +1463,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     node.innerHTML = String(html || '').replace(/<br\s*\/?>/gi, '\n');
     return String(node.textContent || '').replace(/\u00a0/g, ' ').trim();
   }
-  const announcementAudienceTabs = [['all', '全部用户'], ['users', '指定用户']];
+  const announcementAudienceTabs = [['all', '全部用户'], ['api', '仅开放平台'], ['users', '指定用户']];
   const recipientLabel = user => {
     const nickname = String(user?.nickname || '').trim();
     const phone = String(user?.phoneNumber || '').trim();
@@ -1501,7 +1501,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
       current = value;
       picker.hidden = value !== 'users';
       $$('[data-seg="announcementAudience"]', body).forEach(button => button.setAttribute('aria-pressed', String(button.dataset.value === value)));
-      if (statusHint) statusHint.dataset.hint = value === 'users' ? '选中的用户能在消息通知中看到' : '所有用户都能在消息通知中看到';
+      if (statusHint) statusHint.dataset.hint = value === 'users' ? '选中的用户能在消息通知中看到' : value === 'api' ? '只在开放平台显示，客户端看不到' : '所有用户都能在消息通知中看到';
     };
     const closeResults = () => { if (results) { results.hidden = true; results.innerHTML = ''; } };
     const runSearch = async () => {
@@ -1734,12 +1734,12 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   }
 
   const announcementStatusTabs = [['', '全部'], ['published', '已发布'], ['draft', '草稿'], ['archived', '已归档']];
-  const announcementAudienceFilterTabs = [['', '全部对象'], ['all', '全部用户'], ['users', '指定用户']];
-  const audienceText = item => item.audience === 'users' ? `指定 ${money(item.recipientCount || 0)} 人` : '全部用户';
+  const announcementAudienceFilterTabs = [['', '全部对象'], ['all', '全部用户'], ['api', '仅开放平台'], ['users', '指定用户']];
+  const audienceText = item => item.audience === 'users' ? `指定 ${money(item.recipientCount || 0)} 人` : item.audience === 'api' ? '仅开放平台' : '全部用户';
   async function loadAnnouncements() {
     const root = $('#view-announcements');
     const filters = state.filters.announcements;
-    root.innerHTML = pageHead('announcementsTitle', '消息通知', '发给所有用户或指定用户，已发布内容会显示在用户的消息通知中', `${refreshButton('announcements')}<button class="btn btn-primary" id="addAnnouncement" type="button">${icon('plus')}新增消息</button>`) + `
+    root.innerHTML = pageHead('announcementsTitle', '消息通知', '发给所有用户、开放平台或指定用户，已发布内容会显示在用户的消息通知中', `${refreshButton('announcements')}<button class="btn btn-primary" id="addAnnouncement" type="button">${icon('plus')}新增消息</button>`) + `
       <div class="panel">
         <div class="toolbar">${segmented('announcementStatus', announcementStatusTabs, filters.status, '按发布状态筛选')}${segmented('announcementAudienceFilter', announcementAudienceFilterTabs, filters.audience || '', '按发送对象筛选')}</div>
         <div id="announcementTable" data-table>${skeletonMarkup()}</div>

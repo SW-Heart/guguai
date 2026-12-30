@@ -9,6 +9,7 @@ import path from 'node:path';
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
 import { hashPassword } from '../lib/auth.mjs';
 import { insertUser } from '../lib/store.mjs';
+import { createAnnouncement } from '../lib/notifications.mjs';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4590000000049454e44ae426082', 'hex');
 
@@ -115,6 +116,7 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   resetForTests();
   openDatabase({ file:path.join(dataDir, 'studio.db') });
   insertUser({ id:'api-user', username:'api_user', role:'user', status:'active', passwordHash:await hashPassword('api-password-123'), credits:10, creditBalanceMicro:10_000_000, creditHeldMicro:0, createdAt, updatedAt:createdAt });
+  createAnnouncement({ title:'开放平台更新', content:'<p>内容</p>', status:'published', audience:'api' });
   closeDatabase({ checkpoint:true });
 
   const child = spawn(process.execPath, ['server.mjs'], {
@@ -213,6 +215,10 @@ test('OpenAI-compatible API: keys, async image tasks, billing, logs and isolatio
   assert.equal((await call('POST', '/api/auth/login', { body:{ identifier:'api_user', password:'api-password-123' } })).status, 200);
   const created = await call('POST', '/api/console/keys', { body:{ name:'生产环境' } });
   assert.equal(created.status, 201);
+  const platformNotices = await call('GET', '/api/notifications');
+  assert.deepEqual([platformNotices.body.items.map(item => item.title), platformNotices.body.unreadCount], [['开放平台更新'], 1]);
+  const clientNotices = JSON.parse((await rawRequest(base, '/api/notifications', { host:`localhost:${port}`, headers:{ Cookie:cookie, 'X-GuGu-Desktop':'1' } })).body);
+  assert.deepEqual([clientNotices.items, clientNotices.unreadCount], [[], 0], 'messages for the API platform stay off the website and client');
   const secret = created.body.secret;
   assert.match(secret, /^sk-gugu-/);
   assert.equal(created.body.key.hint.includes(secret), false, 'the full key is only returned once');

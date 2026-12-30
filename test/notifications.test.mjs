@@ -179,3 +179,23 @@ test('tidying keeps pictures and ordinary text', () => {
   const saved = createAnnouncement({ title: '图', content: `说明<div>&nbsp;<img src="${picture}"></div><div>1. 只有一行</div><div><br></div>`, status: 'published' }, { actorUserId: 'notification-admin' });
   assert.equal(saved.contentHtml, `说明<div><img src="${picture}"></div><div>1. 只有一行</div>`);
 });
+
+test('messages for the API platform never reach the client, not even as an unread count', () => {
+  const user = 'notification-user-a';
+  const site = { apiSite: true };
+  const everyone = createAnnouncement({ title: '全员', content: '内容', status: 'published' });
+  const platform = createAnnouncement({ title: '开放平台', content: '内容', status: 'published', audience: 'api' });
+  assert.deepEqual(listNotifications(user).items.map(item => item.id), [everyone.id]);
+  assert.equal(listNotifications(user).unreadCount, 1);
+  assert.throws(() => getNotification(user, platform.id), /消息不存在/);
+  assert.throws(() => markNotificationRead(user, platform.id), /消息不存在/);
+  assert.equal(listNotifications(user, site).items.length, 2);
+  assert.equal(getNotification(user, platform.id, site).title, '开放平台');
+
+  markAllNotificationsRead(user);
+  assert.equal(unreadNotificationCount(user), 0);
+  assert.equal(unreadNotificationCount(user, site), 1, 'reading everything in the client leaves the platform message unread');
+  markNotificationRead(user, platform.id, site);
+  assert.equal(unreadNotificationCount(user, site), 0);
+  assert.deepEqual(listAdminAnnouncements({ audience: 'api' }).map(item => item.id), [platform.id]);
+});

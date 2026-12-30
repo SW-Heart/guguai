@@ -39,6 +39,7 @@ export function createAccountRouteHandler({
   publicCreditEntry,
   creditPricing,
   llmRates,
+  isApiSiteRequest = () => false,
   listNotifications,
   getNotification,
   unreadNotificationCount,
@@ -198,22 +199,22 @@ export function createAccountRouteHandler({
     if (url.pathname === '/api/notifications' && req.method === 'GET') {
       const user = requireUser(req, res);
       if (!user) return true;
-      sendJson(res, 200, listNotifications(user.id, { limit:url.searchParams.get('limit'), summary:url.searchParams.get('view') === 'summary' }));
+      sendJson(res, 200, listNotifications(user.id, { limit:url.searchParams.get('limit'), summary:url.searchParams.get('view') === 'summary', apiSite:isApiSiteRequest(req) }));
       return true;
     }
     const notificationMatch = url.pathname.match(/^\/api\/notifications\/([\w-]+)$/);
     if (notificationMatch && notificationMatch[1] !== 'read-all' && req.method === 'GET') {
       const user = requireUser(req, res);
       if (!user) return true;
-      sendJson(res, 200, { item:getNotification(user.id, notificationMatch[1]) });
+      sendJson(res, 200, { item:getNotification(user.id, notificationMatch[1], { apiSite:isApiSiteRequest(req) }) });
       return true;
     }
     const notificationReadMatch = url.pathname.match(/^\/api\/notifications\/([\w-]+)\/read$/);
     if (notificationReadMatch && req.method === 'POST') {
       const user = requireUser(req, res);
       if (!user) return true;
-      markNotificationRead(user.id, notificationReadMatch[1]);
-      sendJson(res, 200, { ok:true, unreadCount:unreadNotificationCount(user.id) });
+      markNotificationRead(user.id, notificationReadMatch[1], { apiSite:isApiSiteRequest(req) });
+      sendJson(res, 200, { ok:true, unreadCount:unreadNotificationCount(user.id, { apiSite:isApiSiteRequest(req) }) });
       return true;
     }
     if (url.pathname === '/api/feedback' && req.method === 'POST') {
@@ -234,8 +235,8 @@ export function createAccountRouteHandler({
     if (url.pathname === '/api/notifications/read-all' && req.method === 'POST') {
       const user = requireUser(req, res);
       if (!user) return true;
-      markAllNotificationsRead(user.id);
-      sendJson(res, 200, { ok:true, unreadCount:unreadNotificationCount(user.id) });
+      markAllNotificationsRead(user.id, { apiSite:isApiSiteRequest(req) });
+      sendJson(res, 200, { ok:true, unreadCount:unreadNotificationCount(user.id, { apiSite:isApiSiteRequest(req) }) });
       return true;
     }
     return false;

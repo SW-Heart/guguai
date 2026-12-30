@@ -3325,6 +3325,7 @@ const accountRoute = createAccountRouteHandler({
   publicCreditEntry,
   creditPricing,
   llmRates,
+  isApiSiteRequest:req => isApiSiteRequest(req),
   listNotifications,
   getNotification,
   unreadNotificationCount,
