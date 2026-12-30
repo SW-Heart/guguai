@@ -52,6 +52,7 @@ import { createTuziProvider } from './providers/tuzi.mjs';
 import { createWjImageProvider } from './providers/wj-image.mjs';
 import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
+import { createEphoneMidjourneyProvider } from './providers/ephone-midjourney.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
 import { apilioMidjourneyMode, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
@@ -108,7 +109,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, restoreTuziMidjourneyStall, selectImageRoute, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -1117,6 +1118,7 @@ function imageProviderFor(task) {
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'yk-image') provider = createYkImageProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'ttapi-image') provider = createTtapiImageProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
+  else if (task.imageRouteAdapter === 'ephone-image') provider = createEphoneMidjourneyProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'duomi-image') provider = createDuomiProvider({ ...common, submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, videoMaxPollDurationMs, buildVideoPayload, errorMessage });
   else throw Object.assign(new Error('当前调用线路的接口协议不支持图片生成'), { provider:task.provider, upstreamTerminal:true });
   // Replaced keys leave stale entries behind; a small cap keeps that bounded.
@@ -2748,7 +2750,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       const refs = task.type === 'image'
         ? await resolveImageRefs(userId, task.referenceAssetIds, task)
         : await resolveRefs(userId, task.referenceAssetIds, task);
-      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio'].includes(task.provider)
+      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio', 'ephone'].includes(task.provider)
         ? imagePersistenceHooks(userId, task)
         : task.provider === 'oai'
         ? oaiPersistenceHooks(userId, task)
@@ -2762,7 +2764,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
             ? autodlPersistenceHooks(userId, task)
             : {};
       hooks.deferPolling = deferPolling;
-      if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = !FULL_MIDJOURNEY_ADAPTERS.includes(task.imageRouteAdapter) && !task.midjourneyOptions?.edit;
+      if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = !STYLE_REFERENCE_ADAPTERS.includes(task.imageRouteAdapter) && !task.midjourneyOptions?.edit;
       const result = task.type === 'image'
         ? await imageProviderFor(task).createImage(task, refs, hooks)
         : await createVideo(task, refs, hooks);
@@ -2954,8 +2956,8 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (task.status === 'queued' && !task.awaitingReferences) return startGeneration(userId, task, { deferPolling:true });
   if (task.type === 'image' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiImageGeneration(userId, task, { pollOnce });
   if (task.type === 'image' && task.provider === 'tuzi' && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
-  // YK, TTAPI and Apilio image jobs are polled the same way, through the task's own channel.
-  if (task.type === 'image' && ['yk', 'ttapi', 'apilio'].includes(task.provider) && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
+  // YK, TTAPI, Apilio and ePhone image jobs are polled the same way, through the task's own channel.
+  if (task.type === 'image' && ['yk', 'ttapi', 'apilio', 'ephone'].includes(task.provider) && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
   if (task.type === 'video' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiVideoGeneration(userId, task, { pollOnce });
   if (task.provider === 'oai' && task.providerTaskId) return resumeOaiGeneration(userId, task, { pollOnce });
   if (task.routeId && task.providerTaskId) return resumeRoutedGeneration(userId, task, { pollOnce });

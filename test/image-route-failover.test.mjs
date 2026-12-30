@@ -280,3 +280,18 @@ test('Apilio takes drafts but no 2K, and still draws V8.2 while Tuzi is stuck', 
     assert.equal(selectImageRoute('midjourney-v8.2').provider, 'apilio');
   } finally { tuziMidjourneyStall.completed('midjourney-v8.2'); }
 });
+
+test('with a key, ePhone draws a standard V9 picture once every other channel has failed, also while Tuzi is stuck', () => {
+  process.env.EPHONE_API_KEY = 'ephone-test';
+  try {
+    const task = job();
+    assert.deepEqual([1, 2, 3, 4, 5, 6].map(() => fail(task, broken())), ['tuzi', 'turbo', 'fast', 'v8.2-relax', 'v8.2-fast', 'ephone']);
+    assert.equal(nextImageRoute(task, broken(), { selectImageRoute }), null);
+    sql("UPDATE image_model_routes SET admin_enabled = 1").run();
+    const stuck = job('1k');
+    assert.deepEqual([failure('图片任务等待超时', { pollTimedOut:true }), broken(), broken(), broken()].map(error => fail(stuck, error)), ['duomi', 'ttapi', 'ephone', 'turbo']);
+  } finally {
+    delete process.env.EPHONE_API_KEY;
+    imageRouteHealth.succeeded('img-midjourney-ephone');
+  }
+});
