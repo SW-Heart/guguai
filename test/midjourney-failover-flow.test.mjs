@@ -139,7 +139,22 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
     for (let index = 0; index < 4; index++) await __test.processGenerationTask(user.id, down());
     assert.deepEqual(calls, ['relax', 'relax', 'turbo', 'ttapi']);
     assert.deepEqual([down().imageRouteId, down().providerTaskId, tuziMidjourneyStall.active()], ['img-midjourney-ttapi-v82', 'v82-job', true]);
-    tuziMidjourneyStall.completed('midjourney');
+
+    // Back up with relax still full: the trial job finds that out and goes on to turbo.
+    calls.length = 0;
+    globalThis.fetch = async url => {
+      const mode = String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1] || 'other';
+      calls.push(mode);
+      const [status, reply] = mode === 'turbo' ? [200, { code:1, result:'turbo-job' }] : [400, { error:{ message:'Rate limit exceeded, please retry later' } }];
+      return new Response(JSON.stringify(reply), { status, headers:{ 'Content-Type':'application/json' } });
+    };
+    const trial = down();
+    Object.assign(trial, { status:'queued', providerTaskId:'', submittedAt:null, provider:'tuzi', imageRouteId:'img-midjourney-tuzi', imageRouteAdapter:'tuzi-image', imageRouteBaseUrl:'https://api.tu-zi.com', imageRouteCredentialId:'tuzi-image', generationAttempts:[], generationRetryCount:0 });
+    delete trial.imageUpstreamModelId;
+    saveGenerationRecord(user.id, trial);
+    for (let index = 0; index < 4; index++) await __test.processGenerationTask(user.id, down());
+    assert.deepEqual(calls, ['relax', 'relax', 'relax', 'turbo']);
+    assert.deepEqual([down().providerTaskId, tuziMidjourneyStall.active()], ['turbo-job', false]);
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });

@@ -342,6 +342,11 @@ test('three submissions Tuzi turns away with a server error send jobs to the oth
   assert.deepEqual([stall.claimTrial(), stall.claimTrial()], [true, false]);
   assert.equal(stall.completed('midjourney-niji-8'), true, 'any version shows the outage is over');
   assert.deepEqual([stall.active(), recovered], [false, 1]);
+  assert.equal(stall.answered(), false);
+  for (let index = 0; index < 3; index++) stall.refused();
+  assert.deepEqual([stall.answered(), stall.active()], [true, false], 'a busy answer ends an outage');
+  stall.report({ modelId:'midjourney', providerTaskId:'b' });
+  assert.deepEqual([stall.answered(), stall.active()], [false, true], 'but not a stuck queue');
 
   const refusal = Object.assign(new Error('503 The service is temporarily unavailable.'), { upstreamStatus:503 });
   assert.equal(tuziRefusedService(job(), refusal), true);

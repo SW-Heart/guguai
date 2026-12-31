@@ -54,6 +54,8 @@ export function createTuziMidjourneyStall({ nowMs = Date.now, onRecovered = () =
       trialAt = nowMs() + trialMs;
       return true;
     },
+    /** Tuzi answers again, if only to say it is busy: an outage is over, a stuck queue may not be. */
+    answered() { return active && !models.size && recover(); },
     /** Tuzi may drop the waiting jobs for good, so now and then one new job tries it. */
     claimTrial() {
       if (!active || nowMs() < trialAt) return false;

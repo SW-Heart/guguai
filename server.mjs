@@ -2454,6 +2454,10 @@ async function failGeneration(userId, task, error) {
   if (midjourneyModel(task.modelId) && tuziRefusedService(task, error) && tuziMidjourneyStall.refused()) {
     console.warn('[image-routes] Tuzi refuses every Midjourney job, new jobs use the other channels', { generationId:task.id, detail:error.message });
   }
+  // Otherwise a busy relax mode would keep every trial, and so every job, away from turbo and fast.
+  if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && (task.providerTaskId || channelBusy(error)) && tuziMidjourneyStall.answered()) {
+    console.info('[image-routes] Tuzi answers Midjourney jobs again', { generationId:task.id });
+  }
   const nextRoute = nextImageRoute(task, error, { selectImageRoute, selectEditRoute:midjourneyEditRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
   const toDrawingRoute = image4kNeedsDrawingRoute(task, error);
   // Only the channel that drew the picture can say for sure that it is gone.
