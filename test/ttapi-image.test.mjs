@@ -97,3 +97,16 @@ test('--thinking never reaches TTAPI however it is typed, and --hd only for a 2K
   await draw('a forward-thinking man, thinking hard about hd screens');
   assert.match(sent.at(-1), /a forward-thinking man, thinking hard about hd screens/);
 });
+
+test('as a V9 backup TTAPI draws V8.2 in relax, and in fast when relax has nobody to draw', async () => {
+  const sent = [];
+  const provider = setup(async (_url, options) => {
+    sent.push(JSON.parse(options.body));
+    if (sent.length === 1) throw Object.assign(new Error('400 Midjourney V8.2 relax resources are currently unavailable, please try again later.'), { upstreamStatus:400 });
+    return { status:'SUCCESS', data:{ jobId:'job-b' } };
+  });
+  const task = { modelId:'midjourney', imageUpstreamModelId:'v8.2-relax', prompt:'teapot --v 9', midjourneyOptions:{ version:'9', resolution:'1k' } };
+  assert.equal((await provider.createImage(task, [], { deferPolling:true })).taskId, 'job-b');
+  assert.deepEqual(sent, ['relax', 'fast'].map(mode => ({ prompt:'teapot --v 8.2', mode, timeout:540 })));
+  assert.equal(task.midjourneyOptions.version, '9', 'the job still says V9');
+});

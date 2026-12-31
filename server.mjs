@@ -114,7 +114,7 @@ import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/tria
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
 import { APILIO_EDIT_ROUTE_ID, ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
-import { TUZI_STALL_PROBE_MS } from './services/tuzi-midjourney-stall.mjs';
+import { TUZI_STALL_PROBE_MS, tuziRefusedService } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
 import { ensureDefaultModelRoutes, isRouteModel, listSwitchableModelRoutes, modelRoute, modelRouteForOutageRetry, modelRoutePromptLimit, modelRouteReferenceProblem, publicModelPrices, publicRoutePriceVersion, modelRouteUsable, routeCredential, selectAndClaimModelRoute, selectModelRoute, startModelRouteMonitor } from './lib/model-routes.mjs';
@@ -2450,6 +2450,9 @@ async function failGeneration(userId, task, error) {
   const at = now();
   if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && task.providerTaskId && error.pollTimedOut && error.neverStarted && tuziMidjourneyStall.report(task)) {
     console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
+  }
+  if (midjourneyModel(task.modelId) && tuziRefusedService(task, error) && tuziMidjourneyStall.refused()) {
+    console.warn('[image-routes] Tuzi refuses every Midjourney job, new jobs use the other channels', { generationId:task.id, detail:error.message });
   }
   const nextRoute = nextImageRoute(task, error, { selectImageRoute, selectEditRoute:midjourneyEditRoute, routeUsable:imageRouteUsable, tuziStalled:tuziMidjourneyStall.active });
   const toDrawingRoute = image4kNeedsDrawingRoute(task, error);

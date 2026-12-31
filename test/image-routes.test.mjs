@@ -52,7 +52,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   ]);
   // Seeding twice does not duplicate anything.
   ensureDefaultImageRoutes();
-  assert.equal(listImageRoutes().length, Object.keys(expected).length + 25);
+  assert.equal(listImageRoutes().length, Object.keys(expected).length + 26);
 });
 
 test('Seedream 5.5 goes to DIW first, then YK, and to Tuzi for whatever they cannot draw', () => {
@@ -169,7 +169,7 @@ test('a fixed route wins while usable; disabling or deleting it falls back to pr
 
 const midjourneyRoutes = modelId => listImageRoutes().filter(route => route.modelId === modelId).map(route => `${route.provider}${route.upstreamModelId ? `-${route.upstreamModelId}` : ''}${route.usable ? '' : ' off'}`);
 const midjourneyOrder = {
-  midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off', 'ephone'],
+  midjourney:['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'ttapi off', 'duomi off', 'ephone', 'ttapi-v8.2-relax'],
   'midjourney-v8.2':['tuzi', 'apilio', 'apilio-fast', 'tuzi-turbo', 'tuzi-fast', 'ttapi off'],
   'midjourney-niji-8':['tuzi', 'tuzi-turbo', 'tuzi-fast'],
 };
@@ -186,7 +186,7 @@ test('Midjourney is drawn on Tuzi relax, turbo and fast, with TTAPI and Duomi sw
 
 test('an existing database gets the fast routes and gives up its other channels once', () => {
   // The routes as production had them: relax, TTAPI, turbo and Duomi, all switched on.
-  sql("DELETE FROM image_model_routes WHERE upstream_model_id = 'fast' OR id = 'img-midjourney-ephone'").run();
+  sql("DELETE FROM image_model_routes WHERE upstream_model_id = 'fast' OR id IN ('img-midjourney-ephone', 'img-midjourney-ttapi-v82')").run();
   sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE model_id LIKE 'midjourney%'").run();
   for (const [id, priority] of [['img-midjourney-ttapi', 2], ['img-midjourney-tuzi-turbo', 3], ['img-midjourney-default', 4], ['img-midjourney-v8-2-default', 2], ['img-midjourney-v82-tuzi-turbo', 3]]) sql('UPDATE image_model_routes SET priority = :priority WHERE id = :id').run({ id, priority });
   ensureDefaultImageRoutes();
@@ -201,7 +201,7 @@ test('the V8.2 relax backup joins the V9 order in production ahead of V8.2 fast 
   sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-tuzi-v82-relax' OR id LIKE 'img-midjourney-apilio-v82%'").run();
   for (const [id, priority] of [['img-midjourney-tuzi-v82-fast', 4], ['img-midjourney-default', 5], ['img-midjourney-ttapi', 6]]) sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority });
   ensureDefaultImageRoutes();
-  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone']);
+  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone', 'ttapi-v8.2-relax']);
 });
 
 test('ePhone joins the V9 order in production at the very end, for standard pictures only', () => {
@@ -209,7 +209,7 @@ test('ePhone joins the V9 order in production at the very end, for standard pict
   for (const [id, priority] of [['img-midjourney-default', 8], ['img-midjourney-ttapi', 9]]) sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority });
   const others = ['midjourney-v8.2', 'midjourney-niji-8'].map(midjourneyRoutes);
   ensureDefaultImageRoutes();
-  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone']);
+  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone', 'ttapi-v8.2-relax']);
   assert.deepEqual(['midjourney-v8.2', 'midjourney-niji-8'].map(midjourneyRoutes), others);
   const excludeRouteIds = listImageRoutes().filter(route => route.modelId === 'midjourney' && route.provider !== 'ephone').map(route => route.id);
   const last = options => selectImageRoute('midjourney', { excludeRouteIds, failoverOnly:true, ...options })?.provider;
@@ -238,11 +238,18 @@ test('the Apilio backups join the V9 order in production between V8.2 relax and 
   sql("DELETE FROM image_model_routes WHERE id LIKE 'img-midjourney-apilio-v82%'").run();
   ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v82-relax', 'tuzi-v82-fast', 'default', 'ttapi', 'ephone'].forEach((name, index) => sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id:`img-midjourney-${name}`, priority:index + 1 }));
   ensureDefaultImageRoutes();
-  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone']);
+  assert.deepEqual(midjourneyRoutes('midjourney'), ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v8.2-relax', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'tuzi-v8.2-fast', 'duomi', 'ttapi', 'ephone', 'ttapi-v8.2-relax']);
+});
+
+test('V8.2 on TTAPI joins the V9 order in production at the very end', () => {
+  sql("DELETE FROM image_model_routes WHERE id = 'img-midjourney-ttapi-v82'").run();
+  ['tuzi', 'tuzi-turbo', 'tuzi-fast', 'tuzi-v82-relax', 'apilio-v82-relax', 'apilio-v82-fast', 'tuzi-v82-fast', 'default', 'ttapi', 'ephone'].forEach((name, index) => sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id:`img-midjourney-${name}`, priority:index + 1 }));
+  ensureDefaultImageRoutes();
+  assert.deepEqual(midjourneyRoutes('midjourney').slice(-4), ['duomi', 'ttapi', 'ephone', 'ttapi-v8.2-relax']);
 });
 
 test('a deleted default route is not re-created at startup', () => {
-  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-tuzi-fast', 'img-midjourney-tuzi-v82-relax', 'img-midjourney-apilio-v82-relax', 'img-midjourney-apilio-v82-fast', 'img-midjourney-tuzi-v82-fast', 'img-midjourney-default', 'img-midjourney-ephone']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
+  for (const id of ['img-midjourney-tuzi', 'img-midjourney-ttapi', 'img-midjourney-tuzi-turbo', 'img-midjourney-tuzi-fast', 'img-midjourney-tuzi-v82-relax', 'img-midjourney-apilio-v82-relax', 'img-midjourney-apilio-v82-fast', 'img-midjourney-tuzi-v82-fast', 'img-midjourney-default', 'img-midjourney-ephone', 'img-midjourney-ttapi-v82']) deleteImageRoute(id, { expectedVersion: listImageRoutes().find(item => item.id === id).version });
   ensureDefaultImageRoutes();
   assert.equal(selectImageRoute('midjourney'), null);
 });

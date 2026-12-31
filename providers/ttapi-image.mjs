@@ -1,7 +1,8 @@
 import { isPreconnectFailure, transportErrorCodes } from './transport.mjs';
-import { causedByUserInput, channelBusy } from '../lib/generation-failure-code.mjs';
+import { causedByUserInput, channelBusy, generationFailureCode, refusedExclusions } from '../lib/generation-failure-code.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
 import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs';
+import { drawnAsV82, isV82Backup } from './tuzi-midjourney.mjs';
 
 const FAILED = new Set(['FAILED', 'FAILURE', 'ERROR', 'CANCELLED', 'CANCELED', 'REJECTED']);
 // TTAPI ends and refunds a job after this many seconds. It stays below our own
@@ -18,6 +19,8 @@ const COPY_GRACE_MS = 60_000;
 // TTAPI draws turbo as fast for V8.2 and Niji 8, at the price of fast.
 export const MASKED_EDIT_MODES = ['fast', 'relax', 'fast', 'turbo'];
 export const maskedEditMode = task => MASKED_EDIT_MODES[Math.min(Math.max(0, Number(task?.generationRetryCount) || 0), MASKED_EDIT_MODES.length - 1)];
+// The channel has nobody to draw in this mode; the job was not accepted.
+const NOBODY_TO_DRAW = /no available accounts|resources? (?:is|are) (?:currently |temporarily )?unavailable/i;
 const isRelax = modelId => midjourneyModel(modelId)?.ttapiMode === 'relax';
 // 429: too many requests; 499: our queue on TTAPI is full. The job was not
 // accepted in either case, so submitting again cannot draw it twice.
@@ -128,7 +131,10 @@ export function createTtapiImageProvider({
     const editing = Boolean(task.midjourneyOptions?.edit), relax = isRelax(model.id) && !editing;
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
     const masked = Boolean(task.midjourneyOptions?.masked);
-    const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(task, refs, { thinking:false, styleReferences:editing }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:editing ? 'fast' : model.ttapiMode, timeout:relax ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
+    // A V9 job drawn by V8.2 because nobody draws V9: relax, or fast when relax has no accounts.
+    // It keeps the usual time limit, as V8.2 took under 4 minutes in relax.
+    const asV82 = !editing && isV82Backup(task);
+    const payload = { prompt:withoutCostlyParameters(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { thinking:false, styleReferences:editing }), { hd:task.midjourneyOptions?.resolution === '2k' }), mode:editing ? 'fast' : asV82 ? 'relax' : model.ttapiMode, timeout:relax ? RELAX_JOB_TIMEOUT_SECONDS : JOB_TIMEOUT_SECONDS };
     if (masked) { delete payload.timeout; Object.assign(payload, { image:refs[0], type:'edit', mode:maskedEditMode(task) }); }
     const submission = await trackProviderSubmission((async () => {
       const signal = AbortSignal.timeout(submitTimeoutMs);
@@ -146,7 +152,7 @@ export function createTtapiImageProvider({
           break;
         } catch (error) {
           const status = Number(error.upstreamStatus);
-          if (masked && payload.mode === 'relax' && status === 400 && /no available accounts/i.test(error.message) && attempt < maxSubmitAttempts) {
+          if ((masked || asV82) && payload.mode === 'relax' && status === 400 && NOBODY_TO_DRAW.test(error.message) && attempt < maxSubmitAttempts) {
             payload.mode = 'fast';
             continue;
           }
@@ -166,6 +172,8 @@ export function createTtapiImageProvider({
           if (!safeToRetry && (!status || [408, 409, 425].includes(status))) {
             throw Object.assign(new Error(`图片提交结果待确认：${upstreamRequestErrorDetail(error)}`, { cause:error }), { provider:'ttapi', submissionUncertain:true });
           }
+          // A setting V9 takes and V8.2 does not is no fault of the user.
+          if (asV82 && !refusedExclusions({ error:error.message }) && generationFailureCode({ error:error.message }) === 'UNSUPPORTED_PARAMETER') throw Object.assign(terminal('图片任务提交失败'), { cause:error });
           throw error;
         }
       }

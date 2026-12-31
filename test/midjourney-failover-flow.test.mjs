@@ -4,13 +4,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { closeDatabase, openDatabase } from '../lib/db.mjs';
+import { closeDatabase, openDatabase, sql } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
 import { ensureDefaultImageRoutes, restoreTuziMidjourneyStall, tuziMidjourneyStall } from '../lib/image-routes.mjs';
 import { insertUser, findGeneration, saveGenerationRecord } from '../lib/store.mjs';
 import { grantSignupBonus, walletOf } from '../lib/ledger.mjs';
 
-test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast without a second charge, and is refunded only when all fail', async () => {
+test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI without a second charge, and is refunded only when all fail', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mj-failover-'));
   Object.assign(process.env, { DATA_DIR:dir, DUOMI_API_KEY:'duomi-test', TTAPI_API_KEY:'ttapi-test', TUZI_DEFAULT_API_KEY:'tuzi-test' });
   const { __test } = await import('../server.mjs');
@@ -47,10 +47,10 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     for (let index = 0; index < 5 && read().status !== 'failed'; index++) await __test.processGenerationTask(user.id, read());
     assert.equal(read().status, 'failed');
     assert.equal(read().creditStatus, 'refunded');
-    assert.equal(read().styleReferenceSkipped, false, 'every channel used takes the style');
+    assert.equal(read().styleReferenceSkipped, true, 'TTAPI, the last one, does not take the style');
     assert.equal(walletOf(user.id).balance, 20);
     const posts = calls.filter(([, method]) => method === 'POST').map(([channel]) => channel);
-    assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'turbo', 'fast', 'tu-zi', 'fast']);
+    assert.deepEqual(posts, ['tu-zi', 'tu-zi', 'turbo', 'fast', 'tu-zi', 'fast', 'ttapi']);
 
     // Rate limited on relax and turbo: fast draws it, as written.
     calls.length = 0;
@@ -71,6 +71,9 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     assert.equal(current().creditStatus, 'charged');
     assert.equal(walletOf(user.id).balance, 13);
 
+    // With no other channel for the job, Tuzi's own modes take turns.
+    const backup = on => sql("UPDATE image_model_routes SET admin_enabled = :on WHERE id = 'img-midjourney-ttapi-v82'").run({ on });
+    backup(0);
     // Accepted but never drawn: each channel gets 3 minutes, and no new one starts after 10.
     calls.length = 0;
     globalThis.fetch = async (url, options = {}) => {
@@ -122,6 +125,21 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 relax and V8.2 fast w
     assert.equal(restoreTuziMidjourneyStall(), 0, 'Tuzi finished one since');
     assert.equal(waiting().creditStatus, 'refunded');
     assert.equal(walletOf(user.id).balance, 13);
+
+    backup(1);
+    // Every mode of Tuzi answers 503: the third refusal takes the job, and new ones, to the other channels.
+    calls.length = 0;
+    globalThis.fetch = async url => {
+      calls.push(String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1] || (String(url).includes('ttapi') ? 'ttapi' : 'other'));
+      const [status, reply] = calls.at(-1) === 'ttapi' ? [200, { status:'SUCCESS', data:{ jobId:'v82-job' } }] : [503, { error:{ message:'The service is temporarily unavailable. Please try again later.' } }];
+      return new Response(JSON.stringify(reply), { status, headers:{ 'Content-Type':'application/json' } });
+    };
+    const outage = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a kettle', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
+    const down = () => findGeneration(user.id, outage.data.tasks[0].id, scope);
+    for (let index = 0; index < 4; index++) await __test.processGenerationTask(user.id, down());
+    assert.deepEqual(calls, ['relax', 'relax', 'turbo', 'ttapi']);
+    assert.deepEqual([down().imageRouteId, down().providerTaskId, tuziMidjourneyStall.active()], ['img-midjourney-ttapi-v82', 'v82-job', true]);
+    tuziMidjourneyStall.completed('midjourney');
   } finally {
     globalThis.fetch = originalFetch;
     closeDatabase({ checkpoint:false });

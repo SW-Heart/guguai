@@ -7,13 +7,14 @@ import { midjourneyPrompt, parseMidjourneyPrompt } from './midjourney-prompt.mjs
 // Turbo (¥0.301 per job) and then fast, which costs more, are backup channels of their own.
 export const TUZI_TURBO_MODE = 'turbo';
 export const TUZI_FAST_MODE = 'fast';
-// Peak-time backups of V9, on Tuzi and on Apilio: the job is drawn by V8.2, in relax and then in fast mode. Users have been told
+// Peak-time backups of V9, on Tuzi, Apilio and TTAPI: the job is drawn by V8.2, in relax and then in fast mode. Users have been told
 // that V9 falls back to V8.2 at peak times.
 export const TUZI_V82_RELAX = 'v8.2-relax';
 export const TUZI_V82_FAST = 'v8.2-fast';
 export const tuziMidjourneyMode = task => task?.imageUpstreamModelId === TUZI_V82_FAST ? TUZI_FAST_MODE
   : [TUZI_TURBO_MODE, TUZI_FAST_MODE].includes(task?.imageUpstreamModelId) ? task.imageUpstreamModelId : 'relax';
-const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
+export const isV82Backup = task => [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task?.imageUpstreamModelId);
+export const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
 // Apilio speaks the same interface under its own address. It draws V8.2 only (V9 is refused).
 export const APILIO_PROVIDER = 'apilio';
 export const apilioMidjourneyMode = task => `mj-${tuziMidjourneyMode(task)}`;
@@ -250,7 +251,7 @@ export function createTuziMidjourneyProvider({
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
     const editing = Boolean(task.midjourneyOptions?.edit);
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
-    const asV82 = [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task.imageUpstreamModelId) || (!editing && provider === APILIO_PROVIDER && task.modelId === 'midjourney');
+    const asV82 = isV82Backup(task) || (!editing && provider === APILIO_PROVIDER && task.modelId === 'midjourney');
     const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true, thinking:!editing }));
     let taskId;
     try {
