@@ -57,7 +57,7 @@ import { createEphoneMidjourneyProvider } from './providers/ephone-midjourney.mj
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
 import { apilioMidjourneyMode, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { kling45Channel } from './lib/kling-45-channels.mjs';
-import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
+import { createReferenceImageFitter, referenceImageByteBudget, slowReferenceDownloads } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
 import { createCntcnProvider } from './providers/cntcn.mjs';
@@ -1753,13 +1753,17 @@ const referenceImageFitter = createReferenceImageFitter();
 // Image channels with tighter reference caps than maxSentReferenceImageBytes.
 const smallReferenceImages = Object.freeze({ maxImageBytes:8 * 1024 * 1024, maxTotalBytes:16 * 1024 * 1024 });
 const imageReferenceByteCaps = Object.freeze({ 'yk-image':smallReferenceImages, 'diw-image':smallReferenceImages });
+// Seedream behind Tuzi gives up on a reference after about 10 seconds of
+// downloading, which pictures of a few MB sometimes hit (December 2026).
+const lightReferenceImageBytes = 1024 * 1024;
+const needsLightReferences = task => task.imageRouteAdapter === 'tuzi-image' && Boolean(seedreamModel(task.modelId));
 // Pictures made here can be far larger than any upload (a 4K one is 27–40 MB).
 // The upload limit does not apply to them.
 // After its cloud copy expired, the same file comes back as a plain upload.
 function isGeneratedImage(userId, asset) {
   return asset?.kind === 'image' && Boolean(asset.sourceGenerationId || (asset.sha256 && findAssetBySha256(userId, asset.sha256, asset.size, { generated:true })));
 }
-async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0, rules = null } = {}) {
+async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0, rules = null, light = false } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
@@ -1777,6 +1781,15 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes:ch
   try {
     task.referencePreparationStage = 'fit';
     if (rules) ({ file:sourceFile, mimeType } = await referenceImageFitter.fitToRules(sourceFile, mimeType, rules, targetDir));
+    if (light) {
+      // Only makes the download quicker, so a picture that cannot be made smaller is sent as it is.
+      const lightened = await referenceImageFitter.lighten(sourceFile, lightReferenceImageBytes, targetDir, { slowDownloads:slowReferenceDownloads(task) })
+        .catch(error => { console.warn('[image-reference] 参考图未能压缩，按原图发送', { generationId:task.id, assetId:asset.id, message:error.message }); return null; });
+      if (lightened?.resized) {
+        console.info('[image-reference] 参考图已压缩以加快下载', { generationId:task.id, assetId:asset.id, from:asset.size, size:lightened.size });
+        ({ file:sourceFile, mimeType } = lightened);
+      }
+    }
     const fitted = await referenceImageFitter.fitToBytes(sourceFile, maxBytes, targetDir);
     if (fitted.resized) {
       console.info('[image-reference] 参考图已按渠道限制压缩', { generationId:task.id, assetId:asset.id, maxBytes, size:fitted.size });
@@ -1829,7 +1842,7 @@ async function resolveImageRefs(userId, ids, task = {}) {
         if (task.midjourneyOptions?.edit) throw new Error('参考图片准备失败：角色图已不存在');
         continue;
       }
-      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes }));
+      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes, light:needsLightReferences(task) }));
       refs.push(staged.get(id));
     }
     return refs;
