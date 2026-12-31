@@ -134,7 +134,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=125/);
+  assert.match(adminHtml, /guguadmin\.js\?v=126/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -176,10 +176,11 @@ test('admin HTTP permissions and core workflows', async t => {
 
   const overviewAfterRefund = await admin.call('/api/admin/overview');
   assert.equal(overviewAfterRefund.data.credits.spent, 0.01725);
-  const insights = await admin.call('/api/admin/insights');
+  const insights = await admin.call('/api/admin/usage?range=all');
   assert.equal(insights.response.status, 200);
   assert.equal(typeof insights.data.funnel.registered, 'number');
   assert.ok(Array.isArray(insights.data.models));
+  assert.equal((await admin.call('/api/admin/usage?range=custom&start=2026-02-31&end=2026-03-01')).response.status, 400);
   const paidOrders = await admin.call('/api/admin/payment-orders');
   assert.equal(paidOrders.response.status, 200);
   assert.deepEqual(paidOrders.data.items.map(item => item.orderNo), ['ORDER-REFUNDED-1', 'ORDER-PAID-1']);
@@ -614,7 +615,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(unavailable1080.response.status, 503);
   const forbidden = await userClient.call('/api/admin/overview');
   assert.equal(forbidden.response.status, 401);
-  assert.equal((await userClient.call('/api/admin/insights')).response.status, 401);
+  assert.equal((await userClient.call('/api/admin/usage')).response.status, 401);
   const userLoginAsAdmin = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_user', password: 'user-password-123' } });
   assert.equal(userLoginAsAdmin.response.status, 401);
 

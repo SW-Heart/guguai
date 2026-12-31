@@ -1,6 +1,7 @@
 import { createApiClient } from './api-client.js?v=4';
 import { logSummary, createLogDrawer, bindLogStickyHeader } from './features/admin/log-details.js?v=1';
 import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
+import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
 
 (() => {
   const logDrawer = createLogDrawer({ copy:(...args) => copyText(...args), formatDate:value => date(value), statusText:value => statusLabels[value] || value || '' });
@@ -22,7 +23,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     modelItems: [],
     routeData: null,
     modelsTab: 'routes',
-    overviewRange: 'all',
+    overview: { range: '7d', start: '', end: '' },
     requestSeq: {},
     filters: {
       users: { query: '', status: '', role: '', sort: '' },
@@ -764,16 +765,32 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
   window.addEventListener('popstate', () => { if (state.admin) showView(viewFromHash()); });
 
   /* ---------- 总览 ---------- */
-  const overviewRanges = [['all', '全部'], ['today', '今天'], ['7d', '近 7 天'], ['30d', '近 30 天']];
+  const usageDashboard = createUsageDashboard({ esc, icon, pill, emptyMarkup, modelLabels: routeModelLabels });
+  const beijingToday = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
   async function loadOverview() {
     const root = $('#view-overview');
-    root.innerHTML = pageHead('overviewTitle', '总览', '平台用户、积分、生成任务与待处理事项', `${segmented('overviewRange', overviewRanges, state.overviewRange, '统计时间范围')}${refreshButton('overview')}`) + `<div id="overviewBody">${skeletonMarkup(8)}</div>`;
+    const selection = state.overview;
+    root.innerHTML = pageHead('overviewTitle', '总览', '', `${usageDashboard.rangeControls(selection)}${refreshButton('overview')}${usageDashboard.customRange(selection, beijingToday())}`) + `<div id="overviewBody">${skeletonMarkup(8)}</div>`;
     bindRefresh($('[data-refresh="overview"]', root), fetchOverview);
-    $$('[data-seg="overviewRange"]', root).forEach(button => button.onclick = () => {
-      state.overviewRange = button.dataset.value;
-      $$('[data-seg="overviewRange"]', root).forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    const dates = $('[data-usage-dates]', root);
+    const mark = range => $$('[data-usage-range]', root).forEach(item => item.setAttribute('aria-pressed', String(item.dataset.usageRange === range)));
+    $$('[data-usage-range]', root).forEach(button => button.onclick = () => {
+      const range = button.dataset.usageRange;
+      mark(range);
+      dates.hidden = range !== 'custom';
+      // 自定义时间要选好日期并点“查询”后才生效。
+      if (range === 'custom') { dates.elements.start.focus(); return; }
+      selection.range = range;
       fetchOverview();
     });
+    dates.onsubmit = event => {
+      event.preventDefault();
+      const start = dates.elements.start.value;
+      const end = dates.elements.end.value;
+      if (start > end) { toast('开始日期不能晚于结束日期', 'error'); return; }
+      Object.assign(selection, { range: 'custom', start, end });
+      fetchOverview();
+    };
     await fetchOverview();
   }
 
@@ -783,48 +800,13 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     const refresh = $('[data-refresh="overview"]');
     setButtonBusy(refresh, true, '刷新中…');
     markLoading(body);
-    const params = new URLSearchParams();
-    const from = rangeStart(state.overviewRange);
-    if (from) { params.set('from', inputToIso(from)); params.set('to', new Date().toISOString()); }
-    const rangeLabel = overviewRanges.find(([key]) => key === state.overviewRange)?.[1] || '全部';
+    const { range, start, end } = state.overview;
+    const params = new URLSearchParams(range === 'custom' ? { range, start, end } : { range });
     try {
-      const query = params.toString() ? `?${params}` : '';
-      const [data, insights] = await Promise.all([api(`/api/admin/overview${query}`), api(`/api/admin/insights${query}`)]);
+      const usage = await api(`/api/admin/usage?${params}`, { timeout: 70000 });
       if (isStale('overview', token)) return;
-      const exceptions = Number(data.exceptions.reconcile || 0) + Number(data.exceptions.refundFailed || 0);
-      const finished = Number(data.generations.completed || 0) + Number(data.generations.failed || 0);
-      const successRate = finished ? Math.round((Number(data.generations.completed || 0) / finished) * 1000) / 10 : null;
-      const availableRate = Number(data.credits.balance) > 0 ? Math.max(0, Math.min(100, (1 - Number(data.credits.held || 0) / Number(data.credits.balance)) * 100)) : 100;
-      body.innerHTML = `
-        <div class="cards">
-          <button class="stat" type="button" data-jump="users"><span class="stat-head">用户总数<span class="stat-icon">${icon('users')}</span></span><strong>${money(data.users.total)}</strong><span class="stat-sub">正常 ${money(data.users.active)} · 已停用 ${money(data.users.disabled)}</span></button>
-          <button class="stat tone-info" type="button" data-jump="logs" data-log-category="credits"><span class="stat-head">积分余额<span class="stat-icon">${icon('wallet')}</span></span><strong>${money(data.credits.balance)}</strong><span class="stat-sub">冻结 ${money(data.credits.held)} · 消耗（${esc(rangeLabel)}）${money(data.credits.spent)}</span></button>
-          <button class="stat tone-success" type="button" data-jump="logs" data-log-category="generations"><span class="stat-head">生成任务（${esc(rangeLabel)}）<span class="stat-icon">${icon('activity')}</span></span><strong>${money(data.generations.total)}</strong><span class="stat-sub">完成 ${money(data.generations.completed)} · 失败 ${money(data.generations.failed)} · 进行中 ${money(data.generations.pending)}</span></button>
-          <button class="stat ${exceptions ? 'tone-danger' : 'tone-warn'}" type="button" data-jump="logs" data-log-category="system"><span class="stat-head">待处理异常<span class="stat-icon">${icon('triangle')}</span></span><strong>${money(exceptions)}</strong><span class="stat-sub">待核账 ${money(data.exceptions.reconcile)} · 退款失败 ${money(data.exceptions.refundFailed)}</span></button>
-        </div>
-        <div class="overview-grid">
-          <section class="overview-card"><h3>任务质量</h3><p>${esc(rangeLabel)}内已结束任务的成功率</p>
-            <div class="meter-caption"><span>成功率</span><b>${successRate === null ? '暂无数据' : `${successRate}%`}</b></div>
-            <div class="meter${successRate !== null && successRate < 90 ? ' is-warn' : ''}"><span style="width:${successRate ?? 0}%"></span></div>
-            <div class="kv-list" style="margin-top:10px"><div class="kv-row"><span>已完成</span><strong>${money(data.generations.completed)}</strong></div><div class="kv-row"><span>失败</span><strong>${money(data.generations.failed)}</strong></div><div class="kv-row"><span>排队 / 运行中</span><strong>${money(data.generations.pending)}</strong></div></div>
-          </section>
-          <section class="overview-card"><h3>账务与系统</h3><p>需要人工关注的事项</p>
-            <div class="meter-caption"><span>可用积分占比</span><b>${Math.round(availableRate)}%</b></div>
-            <div class="meter is-brand"><span style="width:${availableRate}%"></span></div>
-            <div class="kv-list" style="margin-top:10px"><div class="kv-row"><span>待核账</span>${Number(data.exceptions.reconcile) ? pill(`${money(data.exceptions.reconcile)} 项`, 'warn') : pill('无', 'ok')}</div><div class="kv-row"><span>退款失败</span>${Number(data.exceptions.refundFailed) ? pill(`${money(data.exceptions.refundFailed)} 项`, 'bad') : pill('无', 'ok')}</div><div class="kv-row"><span>未处理异常</span>${Number(data.exceptions.openIssues) ? `<button class="btn btn-sm" type="button" data-jump="issues">查看 ${money(data.exceptions.openIssues)} 个</button>` : pill('无', 'ok')}</div></div>
-          </section>
-          <section class="overview-card"><h3>常用操作</h3><p>快速进入高频管理页面</p>
-            <div class="shortcut-list">
-              <button class="shortcut" type="button" data-jump="users">${icon('users')}查找用户或调整积分</button>
-              <button class="shortcut" type="button" data-jump="orders">${icon('card')}查看付费订单</button>
-              <button class="shortcut" type="button" data-jump="models" data-models-tab="routes">${icon('box')}检查模型线路</button>
-              <button class="shortcut" type="button" data-jump="invites">${icon('ticket')}创建兑换码</button>
-              <button class="shortcut" type="button" data-jump="announcements">${icon('megaphone')}发布消息通知</button>
-            </div>
-          </section>
-        </div>
-        ${insightsMarkup(insights, rangeLabel)}
-        <p class="muted" style="margin:14px 2px 0">数据更新于 ${esc(new Date().toLocaleTimeString('zh-CN', { hour12: false }))}；用户数与积分余额为当前值，任务与消耗按所选时间范围统计。</p>`;
+      body.innerHTML = usageDashboard.markup(usage);
+      usageDashboard.mount(body, usage, { openUser: showUser });
       doneLoading(body);
     } catch (error) {
       if (isStale('overview', token)) return;
@@ -834,35 +816,6 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     } finally {
       if (!isStale('overview', token)) setButtonBusy(refresh, false);
     }
-  }
-
-  const seconds = value => value === null || value === undefined ? '—' : value < 60 ? `${value} 秒` : `${Math.floor(value / 60)} 分 ${value % 60} 秒`;
-  const yuanText = value => value === null || value === undefined ? '—' : `¥${money(value)}`;
-  function funnelStep(label, count, rate, hint) {
-    return `<div class="funnel-step"><div class="meter-caption"><span>${esc(label)}</span><b>${money(count)}${rate === null || rate === undefined ? '' : ` · ${percent(rate)}`}</b></div>
-      <div class="meter is-brand"><span style="width:${rate ?? 0}%"></span></div>${hint ? `<p class="muted">${esc(hint)}</p>` : ''}</div>`;
-  }
-  function insightsMarkup({ funnel, models }, rangeLabel) {
-    const funnelBody = funnel.registered ? `<div class="funnel-grid">
-        ${funnelStep('注册', funnel.registered, 100)}
-        ${funnelStep('提交过生成', funnel.generated, funnel.generatedRate)}
-        ${funnelStep('拿到过成品', funnel.succeeded, funnel.succeededRate)}
-        ${funnelStep('付过费', funnel.paid, funnel.paidRate)}
-        ${funnelStep('7 日内回来再用', funnel.returned, funnel.returnedRate, `只统计注册满 7 天的 ${money(funnel.returnEligible)} 人`)}
-      </div>` : emptyMarkup('所选时间内没有新注册用户');
-    const modelRows = models.map(item => `<tr>
-        <td><div class="cell-stack"><b>${esc(routeModelLabels[item.modelId] || item.modelId)}</b>${routeModelLabels[item.modelId] ? idText(item.modelId, '模型 ID') : ''}</div></td>
-        <td class="num">${money(item.total)}</td>
-        <td>${item.successRate === null ? '—' : pill(percent(item.successRate), item.successRate < 80 ? 'bad' : item.successRate < 90 ? 'warn' : 'ok')}<span class="detail">失败 ${money(item.failed)}${item.pending ? ` · 进行中 ${money(item.pending)}` : ''}</span></td>
-        <td class="num">${seconds(item.avgSeconds)}</td>
-        <td class="num">${yuanText(item.revenueYuan)}</td>
-        <td class="num">${item.costYuan === null ? '<span class="muted">未录入</span>' : `${yuanText(item.costYuan)}${item.costCoverage !== null && item.costCoverage < 100 ? `<span class="detail">覆盖 ${percent(item.costCoverage)} 的成品</span>` : ''}`}</td>
-        <td class="num">${item.grossProfitYuan === null ? '—' : `${yuanText(item.grossProfitYuan)}<span class="detail">${percent(item.grossMarginRate)}</span>`}</td>
-      </tr>`).join('');
-    return `
-      <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>新用户转化（${esc(rangeLabel)}注册）</h3><p>按注册时间圈定用户，看各自走到了哪一步；比例都以注册人数为基数</p></div></header>${funnelBody}</section>
-      <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>模型表现（${esc(rangeLabel)}）</h3><p>收入按成品实际扣除的积分折算（10 积分 = 1 元，含赠送积分）；成本取提交时线路登记的上游价格，未走线路的模型没有成本数据</p></div></header>
-        ${models.length ? `<div class="table-wrap"><table aria-label="模型表现"><thead><tr><th>模型</th><th class="num">任务</th><th>成功率</th><th class="num">平均耗时</th><th class="num">收入</th><th class="num">上游成本</th><th class="num">毛利</th></tr></thead><tbody>${modelRows}</tbody></table></div>` : emptyMarkup('所选时间内没有生成任务')}</section>`;
   }
 
   /* ---------- 用户 ---------- */
