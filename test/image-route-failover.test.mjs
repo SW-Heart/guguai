@@ -2,7 +2,7 @@ import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, selectImageRoute, tuziMidjourneyStall, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, listImageRoutes, selectImageRoute, tuziMidjourneyStall, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
 import { createImageRouteHealth, imageChannelFailure, nextImageRoute, IMAGE_ROUTE_PAUSE_MS } from '../services/image-route-failover.mjs';
 import { createTuziMidjourneyStall, TUZI_STALL_TRIAL_MS } from '../services/tuzi-midjourney-stall.mjs';
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
@@ -110,7 +110,7 @@ test('a description too long for TTAPI skips it, and a refusal for length moves 
   assert.equal(fail(task, tooLong), 'tuzi', 'reference links can still push it over the limit');
   assert.equal(imageRouteHealth.paused(ttapi.id), false);
   const last = { ...job(), prompt:'a'.repeat(4990), ...imageRouteTaskFields(selectImageRoute('midjourney', { promptLength:4990 })) };
-  for (let index = 0; index < 8; index++) fail(last, limited());
+  for (let index = 0; index < 6; index++) fail(last, limited());
   assert.equal(last.imageRouteId, v82.id);
   assert.equal(nextImageRoute(last, limited(), { selectImageRoute })?.provider === 'ttapi', false, 'busy stays the reported reason');
 });
@@ -122,6 +122,19 @@ test('TTAPI takes V8.2 descriptions of up to 1024 characters only', () => {
   const start = length => ({ ...job(), modelId:'midjourney-v8.2', prompt:'a'.repeat(length), ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { promptLength:length })) });
   assert.equal(fail(start(1024), stuck), 'ttapi');
   assert.equal(fail(start(1025), stuck), 'turbo');
+});
+
+test('Apilio is passed over for descriptions of more than 1024 characters', () => {
+  sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE id LIKE 'img-midjourney%apilio%'").run();
+  for (const modelId of ['midjourney', 'midjourney-v8.2']) {
+    const others = listImageRoutes().filter(route => route.modelId === modelId && route.provider !== 'apilio').map(route => route.id);
+    const pick = promptLength => selectImageRoute(modelId, { promptLength, resolution:'1k', excludeRouteIds:others, failoverOnly:true })?.provider;
+    assert.equal(pick(1024), 'apilio', modelId);
+    assert.equal(pick(1025), undefined, modelId);
+    const next = prompt => nextImageRoute({ ...job(), modelId, prompt, midjourneyOptions:{ resolution:'1k' }, generationAttempts:others.map(imageRouteId => ({ imageRouteId })) }, broken(), { selectImageRoute })?.provider;
+    assert.equal(next('a'.repeat(1025)), undefined, modelId);
+    assert.equal(next(`${'a'.repeat(1000)} --sref https://example.com/${'b'.repeat(200)}.png`), 'apilio', 'links and parameters do not count');
+  }
 });
 
 test('an unknown parameter is refused once and not sent again', () => {

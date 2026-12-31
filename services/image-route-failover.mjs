@@ -2,6 +2,7 @@ import { channelBusy, generationFailureCode } from '../lib/generation-failure-co
 import { GPT_IMAGE_25_MODEL_ID } from '../lib/gpt-image-25.mjs';
 import { GPT_IMAGE_26_MODEL_ID } from '../lib/gpt-image-26.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
+import { parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
 // A job tries its first channel this many times, then each backup once. A
@@ -111,7 +112,7 @@ export function nextImageRoute(task, error, { selectImageRoute, selectEditRoute 
   const tried = [task.imageRouteId, ...earlier];
   // Edits have channels of their own. A word one of them refuses by its own list may pass on the other.
   if (task.midjourneyOptions?.edit) return selectEditRoute({ masked:Boolean(task.midjourneyOptions.masked), excludeRouteIds:tried, failoverOnly:true });
-  const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, excludeRouteIds:tried, failoverOnly:true, ...options });
+  const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, ...(midjourneyModel(task.modelId) ? { textLength:Array.from(parseMidjourneyPrompt(task.prompt).text).length } : {}), excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.
   const tuziStuck = stuckOnTuzi(task, error);
   // Both modes of Apilio review alike.
