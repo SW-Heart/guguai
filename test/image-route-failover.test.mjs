@@ -157,9 +157,9 @@ test('a job stuck on Tuzi skips its other modes for Duomi or TTAPI, and returns 
   sql("UPDATE image_model_routes SET admin_enabled = 0 WHERE credential_id = 'apilio-image'").run();
   const stuck = () => failure('图片任务等待超时', { pollTimedOut:true });
   const large = { ...job('2k') };
-  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['duomi', 'ttapi', 'ttapi-v8.2-relax']);
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(large, error)), ['ttapi', 'duomi', 'ttapi-v8.2-relax']);
   const small = job('1k');
-  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(small, error)), ['duomi', 'ttapi', 'ttapi-v8.2-relax']);
+  assert.deepEqual([stuck(), broken(), broken()].map(error => fail(small, error)), ['ttapi', 'duomi', 'ttapi-v8.2-relax']);
   const v82Job = { ...job(), modelId:'midjourney-v8.2', ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2')) };
   assert.equal(fail(v82Job, stuck()), 'ttapi');
   const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
@@ -182,13 +182,13 @@ test('while Tuzi is stuck new jobs start on the other channels, and return to Tu
   try {
     assert.equal(tuziMidjourneyStall.report(waiting), true);
     assert.equal(tuziMidjourneyStall.report(waiting), false);
-    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['duomi', 'duomi', 'apilio']);
+    assert.deepEqual([start('1k'), start('2k'), start('1k', {}, 'midjourney-v8.2')], ['apilio', 'ttapi', 'apilio']);
     assert.deepEqual([start('1k', { draft:true }), start('1k', {}, 'midjourney-niji-8')], ['apilio', 'tuzi'], 'besides Tuzi only Apilio draws drafts, and nobody Niji');
     assert.equal(start('2k', {}, 'seedream-5.5'), 'diw', 'other models are not affected');
     const refused = Object.assign(new Error('400 banned prompt words：exposed'), { upstreamStatus:400 });
     const fresh = { ...job('1k'), generationAttempts:[], ...imageRouteTaskFields({ ...ttapi, provider:'ttapi' }) };
-    assert.equal(nextImageRoute(fresh, refused, { selectImageRoute, tuziStalled:tuziMidjourneyStall.active }).provider, 'duomi');
-    for (let index = 0; index < 3; index++) { imageRouteHealth.failed(tuzi.id); imageRouteHealth.failed('img-midjourney-default'); }
+    assert.equal(nextImageRoute(fresh, refused, { selectImageRoute, tuziStalled:tuziMidjourneyStall.active }).provider, 'apilio');
+    for (let index = 0; index < 3; index++) { imageRouteHealth.failed(tuzi.id); imageRouteHealth.failed(v9ApilioRelax.id); imageRouteHealth.failed(v9ApilioFast.id); }
     assert.equal(start('1k'), 'ttapi', 'a paused channel is passed over');
     assert.equal(await tuziMidjourneyStall.probe(async () => { throw new Error('network'); }), false);
     assert.equal(tuziMidjourneyStall.active(), true);
@@ -318,7 +318,7 @@ test('with a key, ePhone draws a standard V9 picture once every other channel ha
     assert.equal(nextImageRoute(task, broken(), { selectImageRoute }), null);
     sql("UPDATE image_model_routes SET admin_enabled = 1").run();
     const stuck = job('1k');
-    assert.deepEqual([failure('图片任务等待超时', { pollTimedOut:true }), broken(), broken(), broken(), broken(), broken(), broken()].map(error => fail(stuck, error)), ['duomi', 'ttapi', 'ephone', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'ttapi-v8.2-relax', 'turbo']);
+    assert.deepEqual([failure('图片任务等待超时', { pollTimedOut:true }), broken(), broken(), broken(), broken(), broken(), broken()].map(error => fail(stuck, error)), ['apilio-v8.2-relax', 'apilio-v8.2-fast', 'ttapi', 'duomi', 'ephone', 'ttapi-v8.2-relax', 'turbo']);
   } finally {
     delete process.env.EPHONE_API_KEY;
     imageRouteHealth.succeeded('img-midjourney-ephone');
@@ -357,11 +357,11 @@ test('a standard V9 job reaches Duomi while Tuzi is down, and one TTAPI has nobo
     for (let index = 0; index < 3; index++) tuziMidjourneyStall.refused();
     // 1282 characters: too long for V8.2 on Apilio and TTAPI.
     const long = { ...job(), prompt:'a'.repeat(1282), generationAttempts:[{ provider:'tuzi', imageRouteId:tuzi.id }] };
-    assert.equal(selectImageRoute('midjourney', { resolution:'1k', promptLength:1282 }).provider, 'duomi');
+    assert.equal(selectImageRoute('midjourney', { resolution:'1k', promptLength:1282 }).provider, 'ttapi');
     Object.assign(long, imageRouteTaskFields({ ...listImageRoutes().find(route => route.id === ttapi.id) }));
     assert.equal(fail(long, noV9()), 'duomi');
     const short = { ...job(), prompt:'a teapot', generationAttempts:[{ provider:'tuzi', imageRouteId:tuzi.id }] };
-    assert.deepEqual([broken(), noV9(), broken(), broken()].map(error => fail(short, error)), ['ttapi', 'apilio-v8.2-relax', 'apilio-v8.2-fast', 'ttapi-v8.2-relax']);
+    assert.deepEqual([broken(), broken(), noV9(), broken()].map(error => fail(short, error)), ['apilio-v8.2-fast', 'ttapi', 'duomi', 'ttapi-v8.2-relax']);
   } finally { tuziMidjourneyStall.completed('midjourney'); }
 });
 
@@ -369,4 +369,25 @@ test('TTAPI draws V9 as V8.2 only for descriptions V8.2 takes, not counting para
   const excludeRouteIds = listImageRoutes().filter(route => route.modelId === 'midjourney' && route.id !== ttapiV82.id).map(route => route.id);
   const pick = options => selectImageRoute('midjourney', { excludeRouteIds, failoverOnly:true, ...options })?.id;
   assert.deepEqual([pick({ promptLength:1500, textLength:1024 }), pick({ promptLength:1025 }), pick({ resolution:'2k' }), pick({ draft:true })], [ttapiV82.id, undefined, ttapiV82.id, undefined]);
+});
+
+test('while Tuzi is down the other channels keep the order set by the administrator', () => {
+  process.env.EPHONE_API_KEY = 'ephone-test';
+  try {
+    const order = ids => ids.forEach((id, index) => sql('UPDATE image_model_routes SET admin_enabled = 1, priority = :priority WHERE id = :id').run({ id, priority:index + 1 }));
+    const path = () => {
+      const excludeRouteIds = [];
+      for (let route; (route = selectImageRoute('midjourney', { resolution:'1k', excludeRouteIds })) && route.provider !== 'tuzi';) excludeRouteIds.push(route.id);
+      return excludeRouteIds;
+    };
+    for (let index = 0; index < 3; index++) tuziMidjourneyStall.refused();
+    const others = [v9ApilioRelax.id, v9ApilioFast.id, 'img-midjourney-ephone', 'img-midjourney-default', ttapi.id, ttapiV82.id];
+    for (const wanted of [others, [...others].reverse()]) {
+      order([tuzi.id, turbo.id, fast.id, v82Relax.id, v82.id, ...wanted]);
+      assert.deepEqual(path(), wanted);
+    }
+  } finally {
+    delete process.env.EPHONE_API_KEY;
+    tuziMidjourneyStall.completed('midjourney');
+  }
 });

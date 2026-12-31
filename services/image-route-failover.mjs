@@ -117,6 +117,6 @@ export function nextImageRoute(task, error, { selectImageRoute, selectEditRoute 
   const tuziStuck = stuckOnTuzi(task, error);
   // Both modes of Apilio review alike, and both versions on TTAPI use one word list.
   const next = select({ tuziStuck, ...(reviewRefused ? { excludeProvider:'apilio' } : wordsRefused ? { excludeProvider:'ttapi' } : {}) });
-  // A word only TTAPI refuses is fine with Tuzi, and with Duomi while Tuzi is stuck.
-  return wordsRefused && next?.provider !== 'tuzi' && !(next?.provider === 'duomi' && (tuziStuck || tuziStalled())) ? null : next;
+  // A word only TTAPI refuses is fine with Tuzi, and while Tuzi is stuck with the next channel (ePhone drew "exposed", December 2026).
+  return wordsRefused && next?.provider !== 'tuzi' && !tuziStuck && !tuziStalled() ? null : next;
 }
