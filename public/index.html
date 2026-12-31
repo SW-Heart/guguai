@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/payment.css?v=7">
   <link rel="stylesheet" href="/styles/theme.css?v=4">
   <link rel="stylesheet" href="/styles/promotion.css?v=1">
-  <link rel="stylesheet" href="/styles/onboarding.css?v=2">
+  <link rel="stylesheet" href="/styles/onboarding.css?v=3">
 </head>
 <body>
   <a class="skip-link" href="#workspaceMain">跳到创作区</a>
@@ -380,7 +380,7 @@
       <header class="credit-purchase-head"><div class="credit-purchase-heading"><h2 id="creditPurchaseTitle">积分充值</h2><p class="credit-purchase-balance"><span>当前余额</span><b id="creditPurchaseBalance">0</b><span>积分</span></p></div><button id="closeCreditPurchase" class="detail-close" type="button" aria-label="关闭积分充值"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></header>
       <div class="credit-purchase-modes" role="tablist" aria-label="充值方式">
         <button id="creditBuyTab" type="button" role="tab" aria-selected="true" aria-controls="creditBuyPanel">购买积分</button>
-        <button id="creditRedeemTab" type="button" role="tab" aria-selected="false" aria-controls="creditRedeemPanel" tabindex="-1">兑换码 / 活动码</button>
+        <button id="creditRedeemTab" type="button" role="tab" aria-selected="false" aria-controls="creditRedeemPanel" tabindex="-1">兑换码</button>
       </div>
       <section id="creditBuyPanel" class="credit-buy-panel" role="tabpanel" aria-labelledby="creditBuyTab">
       <div class="credit-purchase-body">
@@ -398,9 +398,9 @@
       </section>
       <section id="creditRedeemPanel" class="credit-redeem-panel" role="tabpanel" aria-labelledby="creditRedeemTab" hidden>
         <form id="creditRedeemForm" class="credit-redeem-form" novalidate>
-          <label for="creditRedeemCode">兑换码或活动码</label>
-          <p id="creditRedeemHint">兑换码可增加积分，每个码每个账号限用一次。活动码可领取 Midjourney 免费体验，仅限新用户领取一次。</p>
-          <input id="creditRedeemCode" type="text" maxlength="40" placeholder="请输入兑换码或活动码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="creditRedeemHint creditRedeemFeedback" aria-invalid="false">
+          <label for="creditRedeemCode">兑换码</label>
+          <p id="creditRedeemHint">兑换码可增加积分，每个码每个账号限用一次。</p>
+          <input id="creditRedeemCode" type="text" maxlength="40" placeholder="请输入兑换码" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="creditRedeemHint creditRedeemFeedback" aria-invalid="false">
           <p id="creditRedeemFeedback" class="credit-redeem-feedback" role="status" aria-live="polite" aria-atomic="true"></p>
           <button id="creditRedeemSubmit" class="alipay-pay-button" type="submit" disabled>兑换</button>
         </form>
@@ -481,6 +481,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <script type="module" src="/app.js?v=718"></script>
+  <script type="module" src="/app.js?v=719"></script>
 </body>
 </html>

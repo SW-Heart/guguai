@@ -38,7 +38,7 @@ export function createCreditRedemptionController({ root = document, api, account
     if (busy) return;
     const code = redeemableCode(input.value);
     if (!code) {
-      message('请输入有效的兑换码或活动码', 'error');
+      message('请输入有效的兑换码', 'error');
       input.focus();
       return;
     }

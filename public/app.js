@@ -24,7 +24,7 @@ import { createMaskedEditController } from './features/generation/masked-edit-co
 import { canVaryPicture, isMidjourneyActionTask, midjourneyActionCredits, midjourneyActionLabel } from './features/generation/midjourney-actions.js?v=1';
 import { createCreditPresentation } from './features/credits/presentation.js?v=12';
 import { createRechargePromotion } from './features/promotions/recharge-promotion.js?v=1';
-import { createCreditRedemptionController } from './features/credits/redemption.js?v=2';
+import { createCreditRedemptionController } from './features/credits/redemption.js?v=3';
 import { trialClaimedText, trialCostText, trialUsesFor } from './features/credits/trial.js?v=1';
 import { createCreditShortagePrompt, isInsufficientCreditsError } from './features/credits/shortage.js?v=1';
 import { createPromptEditorCodec, linkTextMentions, pastePlainText, textMentionEntries } from './components/prompt-editor.js?v=3';
@@ -45,7 +45,7 @@ import { createProjectLibrary, openProjectTypeDialog } from './features/projects
 import { createDramaStyleDialog } from './features/drama/style-dialog.js?v=4';
 import { createPromptPrecheck } from './features/prompt-precheck/guard.js?v=4';
 import { createErrorReporter } from './features/errors/reporter.js?v=1';
-import { createOnboardingController } from './features/onboarding/controller.js?v=2';
+import { createOnboardingController } from './features/onboarding/controller.js?v=3';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -235,12 +235,6 @@ const onboardingController = createOnboardingController({
   // 看到欢迎弹窗的当天不再自动弹出模型价格。
   onWelcome:() => markModelPricesAutoOpened(),
   openHelp:() => window.open('/help#quick-start', '_blank', 'noopener'),
-  canClaimTrial:() => Boolean(state.trial?.canClaim),
-  claimTrial:async code => {
-    const account = accountScope.snapshot();
-    const result = await api('/api/credits/redeem', { method:'POST', body:JSON.stringify({ code }) });
-    if (accountScope.isCurrent(account)) applyRedeemed(result);
-  },
 });
 $('#onboardingButton').onclick = event => {
   event.stopPropagation();
