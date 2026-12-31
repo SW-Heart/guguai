@@ -157,7 +157,7 @@ const duomiBase = (process.env.DUOMI_API_BASE || 'https://duomiapi.com').replace
 const tuziBase = (process.env.TUZI_API_BASE || 'https://api.tu-zi.com').replace(/\/$/, '');
 const wjImageBase = (process.env.WJ_API_BASE || 'https://www.weijinapi.top').replace(/\/$/, '');
 const ttapiBase = (process.env.TTAPI_API_BASE || 'https://api.ttapi.io').replace(/\/$/, '');
-const configuredCntcnBase = (process.env.CNTCN_API_BASE || 'https://api.ai.cntcn.com').replace(/\/$/, '');
+const configuredCntcnBase = String(process.env.CNTCN_API_BASE || '').trim().replace(/\/$/, '');
 const cntcnBase = /\/v1$/i.test(configuredCntcnBase) ? configuredCntcnBase : `${configuredCntcnBase}/v1`;
 const configuredOaiBase = (process.env.OAI_API_BASE || 'https://newapi.oairegbox.cc/v1').replace(/\/$/, '');
 const oaiBase = /\/v1$/i.test(configuredOaiBase) ? configuredOaiBase : `${configuredOaiBase}/v1`;
@@ -169,7 +169,7 @@ const videoUpscaleSweepMs = 60 * 60_000;
 const mediaRetentionEnabled = String(process.env.MEDIA_RETENTION_ENABLED ?? 'true').toLowerCase() !== 'false';
 const mediaRetentionSweepMs = 60 * 60_000;
 const ttapiConfigured = Boolean(process.env.TTAPI_API_KEY);
-const cntcnConfigured = Boolean(process.env.CNTCN_KEY);
+const cntcnConfigured = Boolean(process.env.CNTCN_KEY && configuredCntcnBase);
 const oaiConfigured = Boolean(process.env.OAIAPI_GEMINI_KEY);
 const oaiVeoConfigured = Boolean(process.env.OAIAPI_VEO_KEY);
 const oaiPollIntervalMs = 4_000;

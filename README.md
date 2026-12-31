@@ -102,10 +102,10 @@ VIDEO_MAX_POLL_DURATION_MS=7200000
 # OAI 兼容视频任务的最长轮询时长（默认沿用视频任务设置；单次 HTTP 请求超时仍为 300 秒）
 OAI_MAX_POLL_DURATION_MS=7200000
 
-CNTCN_API_BASE=https://api.ai.kbai.cc
+CNTCN_API_BASE=
 CNTCN_KEY=your_cntcn_key
 CNTCN_SD2_MODEL=933qudao-g
-DIW_API_BASE=https://mjnewapi.diwdiw.cn
+DIW_API_BASE=https://mjnewapi.unmau.com
 DIW_KEY=your_diw_key
 WJ_API_BASE=https://www.weijinapi.top
 WJ_TJWD_KEY=your_wj_tjwd_key
