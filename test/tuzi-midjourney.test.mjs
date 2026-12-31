@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apilioMidjourneyMode, APILIO_PROVIDER, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
+import { apilioMidjourneyMode, APILIO_PROVIDER, RELAX_SUBMIT_TRIES, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
@@ -268,4 +268,57 @@ test('Apilio draws V9 jobs as V8.2, and a setting it names unknown only moves th
   assert.deepEqual([TUZI_V82_RELAX, TUZI_V82_FAST].map(upstream => [apilioMidjourneyMode(v9(upstream)), tuziMidjourneyMaxPollMs(v9(upstream))]), [['mj-relax', 360_000], ['mj-fast', 180_000]]);
   await assert.rejects(provider.pollImage('a1', {}, Date.now(), { ...once, modelId:'midjourney' }), error => imageChannelFailure(error) === 'unknown');
   await assert.rejects(provider.pollImage('a1', {}, Date.now(), { ...once, modelId:'midjourney-v8.2' }), error => imageChannelFailure(error) === '');
+});
+
+test('V9 relax sends a rate-limited new group again every few seconds, and nothing else', async () => {
+  const limited = () => Object.assign(new Error('400 Rate limit exceeded, please retry later'), { upstreamStatus:400 });
+  const run = async (job, { accept = Infinity, error = limited, extra = {}, hooks = {} } = {}) => {
+    const waits = [];
+    let calls = 0;
+    const provider = createTuziMidjourneyProvider({
+      baseUrl:'https://tuzi.example', apiKey:'key', sleep:async ms => { waits.push(ms); }, imageMaxPollDurationMs:60_000,
+      fetchJson:async () => { if (++calls < accept) throw error(); return { code:1, result:'j' }; },
+      trackProviderSubmission:promise => promise, videoPollRemainingMs:() => 60_000, videoPollRequestSignal:() => AbortSignal.timeout(1_000),
+      videoPollTimeoutError:() => new Error('timeout'), videoPollStartedAt:() => Date.now(),
+      upstreamRequestErrorDetail:reason => reason.message, errorMessage:(value, fallback) => value || fallback, ...extra,
+    });
+    const result = await provider.createImage(job, [], { deferPolling:true, ...hooks }).catch(reason => reason);
+    return { result, calls, waits };
+  };
+  const v9 = { ...task(), imageRouteId:'relax' };
+
+  const late = await run(v9, { accept:RELAX_SUBMIT_TRIES });
+  assert.equal(late.result.taskId, 'j');
+  assert.equal(late.calls, RELAX_SUBMIT_TRIES);
+  assert.ok(late.waits.every(ms => ms >= 3_500 && ms <= 4_500));
+
+  const refused = await run(v9);
+  assert.equal(refused.calls, RELAX_SUBMIT_TRIES);
+  assert.equal(refused.result.channelTriesUsed, true);
+  assert.equal(imageChannelFailure(refused.result), 'busy');
+
+  // A shutdown stops it at once and leaves the job its usual tries.
+  const stopped = await run(v9, { hooks:{ canResubmit:() => false } });
+  assert.equal(stopped.calls, 1);
+  assert.equal(stopped.result.channelTriesUsed, undefined);
+  // So does a cancelled job.
+  assert.equal((await run(v9, { hooks:{ canResubmit:() => { throw new Error('lease lost'); } } })).calls, 1);
+
+  // Whatever is not a plain refusal for the rate limit is sent once.
+  for (const error of [() => new Error('socket closed'), () => Object.assign(new Error('503 service unavailable'), { upstreamStatus:503 })]) {
+    assert.equal((await run(v9, { error })).calls, 1);
+  }
+  for (const [name, job, extra] of [
+    ['V8.2', { ...v9, modelId:'midjourney-v8.2' }],
+    ['Niji 8', { ...v9, modelId:'midjourney-niji-8' }],
+    ['V9 drawn by V8.2', { ...v9, imageUpstreamModelId:TUZI_V82_RELAX }],
+    ['turbo', { ...v9, imageUpstreamModelId:'turbo' }, { mode:'turbo' }],
+    ['Apilio', v9, { provider:APILIO_PROVIDER, mode:'mj-relax' }],
+    ['edit', { ...v9, prompt:'teapot --edit https://img.example/a.png', midjourneyOptions:{ ...midjourneyOptions, edit:true } }],
+    ['another channel first', { ...v9, generationAttempts:[{ imageRouteId:'other' }] }],
+  ]) {
+    const { calls, result } = await run(job, { extra });
+    assert.equal(calls, 1, name);
+    assert.equal(result.channelTriesUsed, undefined, name);
+  }
 });

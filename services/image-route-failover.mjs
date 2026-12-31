@@ -6,7 +6,8 @@ import { parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
 // A job tries its first channel this many times, then each backup once. A
-// channel that only asks to slow down gets one more try, after a longer wait.
+// channel that only asks to slow down gets one more try, after a longer wait,
+// unless its provider already sent the job several times (channelTriesUsed).
 export const IMAGE_ATTEMPTS_ON_FIRST_ROUTE = 2;
 export const IMAGE_ATTEMPTS_WHEN_BUSY = 3;
 export const IMAGE_ROUTE_PAUSE_FAILURES = 3;
@@ -64,7 +65,7 @@ function stuckOnTuzi(task, error) {
 }
 
 function switchesNow(error) {
-  return Boolean(error.pollTimedOut || error.referenceFetchFailed) || [401, 402, 403].includes(Number(error.upstreamStatus))
+  return Boolean(error.pollTimedOut || error.referenceFetchFailed || error.channelTriesUsed) || [401, 402, 403].includes(Number(error.upstreamStatus))
     || SWITCH_NOW_CODES.has(generationFailureCode({ error:String(error.message || '') }));
 }
 

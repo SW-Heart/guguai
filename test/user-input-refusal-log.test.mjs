@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { causedByUserInput } from '../lib/generation-failure-code.mjs';
-import { createTuziMidjourneyProvider } from '../providers/tuzi-midjourney.mjs';
+import { createTuziMidjourneyProvider, RELAX_SUBMIT_TRIES } from '../providers/tuzi-midjourney.mjs';
 import { createTtapiImageProvider } from '../providers/ttapi-image.mjs';
 
 const refusal = (message, upstreamStatus = 400) => Object.assign(new Error(message), { upstreamStatus });
@@ -55,7 +55,8 @@ test('Midjourney channels keep user input refusals and busy replies out of the e
     }
   } finally { Object.assign(console, original); }
   assert.deepEqual(logged, [
-    ['warn', '[image] Tuzi Midjourney submission failure'], ['warn', '[image] Tuzi Midjourney submission failure'], ['error', '[image] Tuzi Midjourney submission failure'],
+    // V9 relax sends a rate-limited job several times, each refusal only a warning.
+    ...Array(1 + RELAX_SUBMIT_TRIES).fill(['warn', '[image] Tuzi Midjourney submission failure']), ['error', '[image] Tuzi Midjourney submission failure'],
     ['warn', '[image] TTAPI submission failure'], ['warn', '[image] TTAPI submission failure'], ['error', '[image] TTAPI submission failure'],
   ]);
 });

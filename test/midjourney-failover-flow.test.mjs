@@ -16,6 +16,9 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
   const { __test } = await import('../server.mjs');
   openDatabase({ file:path.join(dir, 'studio.db') });
   const originalFetch = globalThis.fetch;
+  const originalSetTimeout = globalThis.setTimeout;
+  // Relax waits about 4 seconds between its tries.
+  const skipRelaxWaits = () => { globalThis.setTimeout = (run, ms, ...args) => originalSetTimeout(run, ms >= 3_500 && ms <= 4_500 ? 0 : ms, ...args); };
   try {
     ensureDefaultModelRoutes();
     ensureDefaultImageRoutes();
@@ -54,6 +57,7 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
 
     // Rate limited on relax and turbo: fast draws it, as written.
     calls.length = 0;
+    skipRelaxWaits();
     const prompts = [];
     globalThis.fetch = async (url, options = {}) => {
       const mode = String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1] || 'other';
@@ -64,8 +68,9 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
     };
     const limited = await __test.generationRoute.submit({ user, scope, input:{ type:'image', modelId:'midjourney', prompt:'a wrestler, crotch', quantity:4, referenceAssetIds:[], midjourneyOptions:{ aspectRatio:'1:1', resolution:'1k' } } });
     const current = () => findGeneration(user.id, limited.data.tasks[0].id, scope);
-    for (let index = 0; index < 5; index++) await __test.processGenerationTask(user.id, current());
-    assert.deepEqual(calls, ['relax', 'relax', 'relax', 'turbo', 'fast']);
+    for (let index = 0; index < 3; index++) await __test.processGenerationTask(user.id, current());
+    globalThis.setTimeout = originalSetTimeout;
+    assert.deepEqual(calls, [...Array(7).fill('relax'), 'turbo', 'fast']);
     assert.ok(prompts.every(prompt => prompt.startsWith('a wrestler, crotch')));
     assert.equal(current().providerTaskId, 'fast-job');
     assert.equal(current().creditStatus, 'charged');
@@ -142,6 +147,7 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
 
     // Back up with relax still full: the trial job finds that out and goes on to turbo.
     calls.length = 0;
+    skipRelaxWaits();
     globalThis.fetch = async url => {
       const mode = String(url).match(/tu-zi\.com\/(\w+)\/mj/)?.[1] || 'other';
       calls.push(mode);
@@ -152,11 +158,13 @@ test('a V9 job Tuzi cannot draw moves to turbo, fast, V8.2 on Tuzi and on TTAPI 
     Object.assign(trial, { status:'queued', providerTaskId:'', submittedAt:null, provider:'tuzi', imageRouteId:'img-midjourney-tuzi', imageRouteAdapter:'tuzi-image', imageRouteBaseUrl:'https://api.tu-zi.com', imageRouteCredentialId:'tuzi-image', generationAttempts:[], generationRetryCount:0 });
     delete trial.imageUpstreamModelId;
     saveGenerationRecord(user.id, trial);
-    for (let index = 0; index < 4; index++) await __test.processGenerationTask(user.id, down());
-    assert.deepEqual(calls, ['relax', 'relax', 'relax', 'turbo']);
+    for (let index = 0; index < 2; index++) await __test.processGenerationTask(user.id, down());
+    globalThis.setTimeout = originalSetTimeout;
+    assert.deepEqual(calls, [...Array(7).fill('relax'), 'turbo']);
     assert.deepEqual([down().providerTaskId, tuziMidjourneyStall.active()], ['turbo-job', false]);
   } finally {
     globalThis.fetch = originalFetch;
+    globalThis.setTimeout = originalSetTimeout;
     closeDatabase({ checkpoint:false });
     rmSync(dir, { recursive:true, force:true });
   }

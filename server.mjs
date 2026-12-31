@@ -2063,6 +2063,8 @@ function clearPollFailureState(task) {
 function imagePersistenceHooks(userId, task) {
   return {
     ...progressPersistenceHooks(userId, task),
+    // A cancelled job throws here; one interrupted by a shutdown goes back to the queue.
+    canResubmit: () => { assertGenerationJobLease(task); return !serverDraining; },
     onSubmitted: async ({ provider, taskId }) => {
       clearProviderTaskIdTimeout(task.id);
       task.provider = provider;

@@ -89,6 +89,13 @@ test('a rate-limited job gets two more tries on Tuzi relax before it moves on', 
   }
 });
 
+test('a job relax refused at every quick try goes straight to turbo', () => {
+  const task = job();
+  assert.equal(fail(task, Object.assign(limited(), { channelTriesUsed:true })), 'turbo');
+  assert.equal(task.generationAttempts.length, 1);
+  assert.equal(imageRouteHealth.paused(tuzi.id), false);
+});
+
 test('with TTAPI switched on by hand, a description its word list refuses goes back to Tuzi, but never on to Duomi', () => {
   sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE id WHEN 'img-midjourney-ttapi' THEN 2 ELSE priority + 5 END WHERE model_id = 'midjourney' AND id <> 'img-midjourney-tuzi'").run();
   const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });

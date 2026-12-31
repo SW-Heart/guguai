@@ -28,6 +28,12 @@ const FOLLOW_UP_BUTTONS = {
   left:/::pan_left::/, right:/::pan_right::/, up:/::pan_up::/, down:/::pan_down::/,
 };
 const followUpOf = task => task.image4k || task.midjourneyAction;
+// V9 relax refuses about half of the jobs for its rate limit, at once and without accepting them, and often
+// takes the same job seconds later (December 2026). A new group is sent again every 4 seconds or so, for
+// about 25 seconds in all, before the next channel gets it.
+export const RELAX_SUBMIT_TRIES = 7;
+const relaxRetryDelayMs = () => 3_500 + Math.round(Math.random() * 1_000);
+const rateLimited = error => Number(error?.upstreamStatus) === 400 && !error.submissionUncertain && generationFailureCode({ error:String(error.message || '') }) === 'RATE_LIMITED';
 // A group is drawn within 2 minutes, a 2K one within 3.5 (780 jobs, December 2026).
 // One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
 // two jobs in a row that no other channel can take: they keep the general limit.
@@ -246,6 +252,23 @@ export function createTuziMidjourneyProvider({
     })());
   }
 
+  // hooks.canResubmit() is asked before every further try: false while the server shuts down.
+  async function submitGroup(task, payload, hooks, options) {
+    const elsewhere = (task.generationAttempts || []).some(attempt => attempt.imageRouteId !== task.imageRouteId);
+    const tries = provider === 'tuzi' && mode === 'relax' && task.modelId === 'midjourney' && !task.imageUpstreamModelId
+      && !task.midjourneyOptions?.edit && !elsewhere ? RELAX_SUBMIT_TRIES : 1;
+    for (let attempt = 1; ; attempt++) {
+      try { return await submitJob(task, 'imagine', payload, hooks, options); }
+      catch (error) {
+        if (tries === 1 || !rateLimited(error)) throw error;
+        // The job has had its tries on this channel.
+        if (attempt >= tries) throw Object.assign(error, { channelTriesUsed:true });
+        await sleep(relaxRetryDelayMs());
+        if (hooks.canResubmit?.() === false) throw error;
+      }
+    }
+  }
+
   async function createImage(task, refs = [], hooks = {}) {
     if (followUpOf(task)) return createFollowUp(task, hooks);
     if (!midjourneyModel(task.modelId || task.model)) throw terminal('当前图片模型暂不可用');
@@ -258,10 +281,10 @@ export function createTuziMidjourneyProvider({
       // A refused prompt was not accepted, so sending it once more never draws, or costs, twice.
       const reworded = withoutWordHyphens(prompt);
       const willReword = error => reworded !== prompt && !error.submissionUncertain && Boolean(refusedPromptWording({ ...task, error:error.message }));
-      taskId = await submitJob(task, 'imagine', { prompt }, hooks, { willReword }).catch(error => {
+      taskId = await submitGroup(task, { prompt }, hooks, { willReword }).catch(error => {
         if (!willReword(error)) throw error;
         console.warn(`[image] ${name} Midjourney prompt sent again without hyphens`, { generationId:task.id });
-        return submitJob(task, 'imagine', { prompt:reworded }, hooks);
+        return submitGroup(task, { prompt:reworded }, hooks);
       });
     } catch (error) {
       throw asV82 ? settingV82Lacks(error) : error;
