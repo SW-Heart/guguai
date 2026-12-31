@@ -439,7 +439,8 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
     if (closeSelectPopup(true) || performance.now() < selectEscapeGuardUntil) return;
     if (!dialogIsBusy()) finishAdminDialog(null);
   });
-  $('#adminDialog').addEventListener('close', () => { if (adminDialogResolver) finishAdminDialog(null); });
+  // close 事件是异步派发的：连续切换弹窗时，它到达时新弹窗可能已经打开，此时不能把新弹窗关掉。
+  $('#adminDialog').addEventListener('close', event => { if (adminDialogResolver && !event.currentTarget.open) finishAdminDialog(null); });
   $('#adminDialog').addEventListener('input', () => { if ($('#adminDialogError').textContent) $('#adminDialogError').textContent = ''; });
 
   /* ---------- 下拉选择 ---------- */

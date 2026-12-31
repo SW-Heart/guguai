@@ -31,7 +31,7 @@ test('feedback entry is wired into the account menu and versioned imports', asyn
   assert.ok(html.includes('/app.js?v=718'));
   assert.ok(html.includes('/styles.css?v=471'));
   assert.ok(app.includes("./features/feedback/controller.js?v=1"));
-  assert.ok(adminHtml.includes('/guguadmin.js?v=127'));
+  assert.ok(adminHtml.includes('/guguadmin.js?v=128'));
   assert.ok(adminHtml.includes('/guguadmin.css?v=46'));
   assert.ok(adminHtml.includes('data-view="feedback"'));
   assert.ok(admin.includes('feedback: loadFeedback'));
@@ -50,4 +50,16 @@ test('generic segmented handler does not take over feedback category buttons', a
   assert.match(html, /id="feedbackCategories" class="segmented[^"]*"(?![^>]*data-select)/);
   assert.ok(app.includes("$$('.segmented[data-select]').forEach"));
   assert.ok(!app.includes("$$('.segmented').forEach"));
+});
+
+test('a late close event from the previous admin dialog does not dismiss the reply dialog', async () => {
+  const admin = await readFile(new URL('../public/guguadmin.js', import.meta.url), 'utf8');
+  const source = admin.match(/\$\('#adminDialog'\)\.addEventListener\('close', (event => \{.*\})\);/)?.[1];
+  assert.ok(source);
+  let finished = 0;
+  const onClose = new Function('adminDialogResolver', 'finishAdminDialog', `return ${source}`)(() => {}, () => { finished += 1; });
+  onClose({ currentTarget: { open: true } });
+  assert.equal(finished, 0);
+  onClose({ currentTarget: { open: false } });
+  assert.equal(finished, 1);
 });
