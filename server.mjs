@@ -56,6 +56,7 @@ import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { createEphoneMidjourneyProvider } from './providers/ephone-midjourney.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
 import { apilioMidjourneyMode, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
+import { kling45Channel } from './lib/kling-45-channels.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
 import { createTtapiProvider } from './providers/ttapi.mjs';
@@ -1758,7 +1759,7 @@ const imageReferenceByteCaps = Object.freeze({ 'yk-image':smallReferenceImages, 
 function isGeneratedImage(userId, asset) {
   return asset?.kind === 'image' && Boolean(asset.sourceGenerationId || (asset.sha256 && findAssetBySha256(userId, asset.sha256, asset.size, { generated:true })));
 }
-async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0 } = {}) {
+async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0, rules = null } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
@@ -1775,6 +1776,7 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes:ch
   let mimeType = asset.mimeType;
   try {
     task.referencePreparationStage = 'fit';
+    if (rules) ({ file:sourceFile, mimeType } = await referenceImageFitter.fitToRules(sourceFile, mimeType, rules, targetDir));
     const fitted = await referenceImageFitter.fitToBytes(sourceFile, maxBytes, targetDir);
     if (fitted.resized) {
       console.info('[image-reference] 参考图已按渠道限制压缩', { generationId:task.id, assetId:asset.id, maxBytes, size:fitted.size });
@@ -1848,7 +1850,7 @@ async function resolveRefs(userId, ids, task = {}) {
       if (!staged.has(id)) {
         let url;
         if (asset.kind === 'image') {
-          url = await stageImageReference(userId, task, asset, jobDir);
+          url = await stageImageReference(userId, task, asset, jobDir, { rules:kling45Channel(task.routeAdapter, task.model)?.referenceImage });
         } else if (asset.externalUrl) {
           url = asset.externalUrl;
         } else {

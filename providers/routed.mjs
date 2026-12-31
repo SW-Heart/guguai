@@ -1,5 +1,6 @@
 import { generationFailureCode } from '../lib/generation-failure-code.mjs';
 import { minimaxH3SubmitModel } from './minimax-h3.mjs';
+import { kling45Channel, numberedImageMentions } from '../lib/kling-45-channels.mjs';
 
 export function createRoutedProvider({
   fetchJson,
@@ -63,13 +64,17 @@ export function createRoutedProvider({
       generation_mode: frames.length === 2 ? 'first_last_frame' : 'first_frame',
       media: frames.map((url, index) => ({ type: 'image', label: `图片${index + 1}`, url })),
     };
-    if (task.routeAdapter === 'wj-video') return {
-      ...base, seconds: Number(task.duration), aspect_ratio: task.aspectRatio,
-      first_frame: frames[0], ...(frames[1] ? { last_frame: frames[1] } : {}),
-    };
+    const channel = kling45Channel(task.routeAdapter, model);
+    if (task.routeAdapter === 'wj-video') {
+      const [first, last] = channel?.frameFields || ['first_frame', 'last_frame'];
+      return {
+        ...base, seconds: Number(task.duration), aspect_ratio: task.aspectRatio,
+        [first]: frames[0], ...(frames[1] ? { [last]: frames[1] } : {}),
+      };
+    }
     if (task.routeAdapter === 'diw-video') return {
       ...base, duration: Number(task.duration), aspect_ratio: task.aspectRatio, resolution: task.quality,
-      kling_mode: 'frames', images: frames,
+      ...(channel?.klingMode === false ? {} : { kling_mode: 'frames' }), images: frames,
     };
     throw Object.assign(new Error('当前线路不支持首帧或首尾帧生成，请稍后重试'), { upstreamTerminal: true });
   }
@@ -99,14 +104,16 @@ export function createRoutedProvider({
       ...(videos.length ? { reference_videos: videos } : {}),
       ...(audios.length ? { reference_audios: audios } : {}),
     };
+    const channel = kling45Channel(task.routeAdapter, model);
     const value = {
       model,
-      prompt: task.prompt,
+      prompt: channel?.numberedMentions && images.length ? numberedImageMentions(task.prompt, images.length) : task.prompt,
       [task.routeAdapter === 'wj-video' ? 'seconds' : 'duration']: task.duration,
       aspect_ratio: task.aspectRatio,
     };
     if (task.routeAdapter === 'diw-video') value.resolution = task.quality;
     if (images.length) value.images = images;
+    if (images.length && channel?.klingMode) value.kling_mode = 'reference';
     if (videos.length) value.videos = videos;
     if (audios.length) value.audios = audios;
     return value;

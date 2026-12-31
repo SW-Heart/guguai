@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import ffmpegPath from 'ffmpeg-static';
+import { probeVideo } from './agent-video-analysis.mjs';
 
 function runProcess(command, args) {
   return new Promise((resolve, reject) => {
@@ -35,7 +36,7 @@ const WHITE_BACKGROUND = 'format=rgba,split[picture][copy];[copy]drawbox=c=white
  * together. A file over the cap is re-encoded as JPEG, and scaled down
  * only when that is not enough, so the request still goes through.
  */
-export function createReferenceImageFitter({ executable = ffmpegPath, run = runProcess, maxParallel = 2 } = {}) {
+export function createReferenceImageFitter({ executable = ffmpegPath, run = runProcess, probe = probeVideo, maxParallel = 2 } = {}) {
   // Re-encoding is CPU work on our own machine; many jobs may ask at once.
   let running = 0;
   const waiting = [];
@@ -68,7 +69,22 @@ export function createReferenceImageFitter({ executable = ffmpegPath, run = runP
     throw new Error('参考图过大，请换一张较小的图片');
   }
 
-  return Object.freeze({ fitToBytes });
+  // Some channels refuse formats, very small or very long pictures. Those are
+  // re-encoded, padded to an allowed shape and enlarged; others stay as they are.
+  async function fitToRules(sourceFile, mimeType, { mimeTypes, minEdge, maxAspect }, targetDir) {
+    const { width, height } = await probe(sourceFile);
+    const long = Math.max(width, height), short = Math.min(width, height);
+    if (mimeTypes.includes(mimeType) && short >= minEdge && long <= short * maxAspect) return { file:sourceFile, mimeType, resized:false };
+    if (!executable) throw new Error('当前环境未安装图片处理组件');
+    const output = path.join(targetDir, `${path.basename(sourceFile).replace(/\.[^.]+$/, '')}-rules.jpg`);
+    const aspect = maxAspect * 0.98; // rounding must not end up over the limit
+    const pad = long > short * maxAspect ? `,pad=w='max(iw,ceil(ih/${aspect}))':h='max(ih,ceil(iw/${aspect}))':x='(ow-iw)/2':y='(oh-ih)/2':color=black` : '';
+    const enlarge = `,scale=w='ceil(iw*max(1,${minEdge}/min(iw,ih)))':h='ceil(ih*max(1,${minEdge}/min(iw,ih)))'`;
+    await runLimited(executable, ['-hide_banner', '-loglevel', 'error', '-i', sourceFile, '-vf', `${WHITE_BACKGROUND}${pad}${enlarge}`, '-frames:v', '1', '-q:v', '2', '-an', '-y', output]);
+    return { file:output, mimeType:'image/jpeg', resized:true };
+  }
+
+  return Object.freeze({ fitToBytes, fitToRules });
 }
 
 /**

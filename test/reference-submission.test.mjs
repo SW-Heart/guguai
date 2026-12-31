@@ -98,6 +98,7 @@ test('server stages one file but forwards all eight reference positions', async 
   const source = backend.slice(backend.indexOf('async function resolveRefs('), backend.indexOf('async function validateReferenceAssets(', backend.indexOf('async function resolveRefs(')));
   let staged = 0;
   const context = vm.createContext({
+    kling45Channel:() => null,
     withMediaTempDir:async (_name, callback) => callback('/tmp'),
     findAsset:(_userId, id) => ({ id, kind:'image' }),
     stageImageReference:async () => { staged++; return 'https://example.test/same.png'; },
