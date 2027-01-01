@@ -673,11 +673,8 @@ async function submitRecharge(event) {
     const qr = $('#payQr');
     qr.hidden = !data.qrCodeUrl;
     if (data.qrCodeUrl) qr.src = data.qrCodeUrl; else qr.removeAttribute('src');
-    const link = $('#payLink');
-    link.hidden = !data.paymentUrl;
-    if (data.paymentUrl) link.href = data.paymentUrl;
     $('#payAmount').innerHTML = `<b>¥${escapeHtml(data.order.totalAmount)}</b><span>到账 ${formatNumber(data.order.credits, 0)} 积分</span>`;
-    $('#payStatus').innerHTML = '<span class="pay-dot"></span>请使用微信扫一扫完成支付';
+    $('#payStatus').innerHTML = '<span class="pay-dot"></span><span class="pay-hint-scan">请使用微信扫一扫完成支付</span><span class="pay-hint-phone">请用电脑打开本站充值，再用微信扫码付款</span>';
     setPayState('pending');
     $('#payDialog').showModal();
     schedulePayPolling();

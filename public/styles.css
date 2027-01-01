@@ -2188,6 +2188,11 @@ dialog::backdrop { background: rgba(24,24,27,.48); backdrop-filter: blur(3px); }
 .wechat-pay-qr[data-state="expired"] .wechat-pay-qr-expired { display: flex; }
 .wechat-pay-qr[data-state="expired"] img { filter: grayscale(1) blur(1px); opacity: .45; }
 .wechat-pay-hint { margin: 16px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
+.pay-hint-phone { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .pay-hint-scan { display: none; }
+  .pay-hint-phone { display: inline; }
+}
 .wechat-pay-timer { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .wechat-pay-status { width: 100%; margin: 12px 0 0; padding: 8px 12px; border-radius: 12px; color: var(--ink-soft); background: rgba(99,102,241,.06); font-size: 12px; line-height: 1.5; }
 .wechat-pay-status:empty { display: none; }

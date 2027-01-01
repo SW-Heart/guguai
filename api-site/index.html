@@ -7,7 +7,7 @@
   <meta name="robots" content="index,follow">
   <link rel="icon" href="/favicon.svg?v=1" type="image/svg+xml">
   <link rel="stylesheet" href="/styles/base.css?v=2">
-  <link rel="stylesheet" href="/styles/console.css?v=22">
+  <link rel="stylesheet" href="/styles/console.css?v=23">
   <title>GuGu AI 开放平台</title>
 </head>
 <body data-screen="boot">
@@ -504,9 +504,8 @@
       <h2 id="payTitle">微信扫码支付</h2>
       <p class="pay-amount" id="payAmount"></p>
       <div class="pay-qr-frame"><img class="pay-qr" id="payQr" alt="微信支付二维码" width="208" height="208"></div>
-      <p class="pay-status" id="payStatus"><span class="pay-dot"></span>请使用微信扫一扫完成支付</p>
+      <p class="pay-status" id="payStatus"><span class="pay-dot"></span><span class="pay-hint-scan">请使用微信扫一扫完成支付</span><span class="pay-hint-phone">请用电脑打开本站充值，再用微信扫码付款</span></p>
       <div class="dialog-actions center">
-        <a class="secondary-button" id="payLink" target="_blank" rel="noopener" hidden>在微信中打开</a>
         <button class="primary-button" type="button" id="payCheck">我已支付</button>
       </div>
     </div>
@@ -523,6 +522,6 @@
     <label class="palette-field"><i data-icon="search"></i><span class="visually-hidden">搜索文档</span><input type="search" id="docsQuery" placeholder="搜索模型、接口、参数或错误码" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="docsResults"></label>
     <div class="palette-results" id="docsResults" role="listbox" aria-label="搜索结果"></div>
   </dialog>
-  <script type="module" src="/js/app.js?v=42"></script>
+  <script type="module" src="/js/app.js?v=43"></script>
 </body>
 </html>
