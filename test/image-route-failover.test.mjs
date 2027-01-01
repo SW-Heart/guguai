@@ -418,13 +418,17 @@ test('a description our own account refuses goes on to the next channel, not to 
   } finally { delete process.env.MJAPI_API_KEY; }
 });
 
-test('our own account is passed over for descriptions of more than 1024 characters', () => {
+test('our own account takes descriptions of up to 1024 characters, and of 4096 in V9', () => {
   process.env.MJAPI_API_KEY = 'mjapi-test';
   try {
     for (const modelId of ['midjourney-v8.2', 'midjourney-niji-8']) {
       const pick = (textLength, promptLength = textLength) => selectImageRoute(modelId, { textLength, promptLength, resolution:'1k' }).provider;
       assert.deepEqual([pick(1024), pick(1024, 1500), pick(1025)], ['mjapi', 'mjapi', 'tuzi'], modelId);
     }
+    const v9 = listImageRoutes().filter(route => route.modelId === 'midjourney');
+    const own = (textLength, asV82) => selectImageRoute('midjourney', { textLength, promptLength:textLength + 300, resolution:'1k', failoverOnly:true,
+      excludeRouteIds:v9.filter(route => route.provider !== 'mjapi' || route.upstreamModelId.startsWith('v8.2') !== asV82).map(route => route.id) })?.provider;
+    assert.deepEqual([own(4096, false), own(4097, false), own(1024, true), own(1025, true)], ['mjapi', undefined, 'mjapi', undefined]);
   } finally { delete process.env.MJAPI_API_KEY; }
 });
 
