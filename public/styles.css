@@ -5116,7 +5116,10 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 
 #imageMidjourneyOptions { display: grid; gap: 10px; padding-top: 2px; }
 .image-reference-use .segmented { margin-bottom: 8px; }
-.image-reference-use .reference-capability-hint { margin: 0 0 8px; font: 11px/1.5 inherit; font-family: inherit; white-space: normal; overflow: visible; }
+.mj-option-hint { display: block; color: var(--muted); font: 400 11px/1.5 var(--sans); white-space: normal; }
+.image-reference-use .mj-option-hint, .image-style-field > .mj-option-hint { margin: 0 0 8px; }
+.mj-switch-edit { min-height: 32px; margin: 0 0 10px; padding: 5px 12px; border: 1px solid var(--brand-line); border-radius: 8px; color: var(--brand); background: var(--control-surface-selected); font: 600 11px/1.4 var(--sans); cursor: pointer; }
+.mj-switch-edit:hover { border-color: var(--brand); }
 .image-style-field .field-label { margin-bottom: 8px; }
 .image-style-field .reference-strip { padding-bottom: 8px; }
 .image-style-field .mj-two-cols { gap: 8px; padding-bottom: 14px; }
@@ -5156,6 +5159,9 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 .mj-toggle-row label { min-width: 0; min-height: 34px; justify-content: center; padding: 5px 3px; border: 1px solid var(--control-border); border-radius: 8px; background: rgb(var(--theme-panel-rgb, 247 248 255) / 0.68); box-shadow: none; line-height: 1.25; text-align: center; }
 .mj-toggle-row label:has(input:checked) { border-color: rgba(99,102,241,.28); color: var(--theme-brand, #4c4eb1); background: var(--control-surface-selected); }
 .mj-toggle-row input { margin: 0; accent-color: var(--brand); }
+#imageForm .mj-toggle-row { grid-template-columns: 1fr; }
+#imageForm .mj-toggle-row label { justify-content: flex-start; padding: 7px 10px; font-size: 11px; }
+#imageForm .mj-toggle-row .mj-option-hint { flex: 1; min-width: 0; }
 
 #imageMidjourneyOptions .mj-style-details > summary small { color: var(--theme-muted, #7f75d9); }
 #imageMidjourneyOptions .mj-range-grid { display: grid; gap: 13px; margin: 0; padding: 12px 10px 13px; border-top: 0; border-radius: 0 0 9px 9px; background: rgb(var(--theme-panel-rgb, 247 248 255) / 0.46); }
@@ -5596,6 +5602,7 @@ body .app-shell.drama-director-open .drama-stage{height:calc(100dvh - 56px);min-
 .director-workspace .dw-gen-advanced-grid .dw-gen-wide{grid-column:1/-1}
 .director-workspace .dw-gen-advanced-grid .dw-gen-check{flex-direction:row;align-items:center;gap:6px;color:var(--theme-ink-soft, #4a4e6a);white-space:nowrap}
 .director-workspace .dw-gen-advanced-grid input[type=checkbox]{margin:0;accent-color:#5750c8}
+.director-workspace .dw-gen-hint{display:block;color:var(--theme-muted, #7d819c);font:400 11px/1.5 var(--sans);white-space:normal}.director-workspace .dw-gen-menu-section>.dw-gen-hint{margin-top:8px}.director-workspace .dw-gen-advanced-grid .dw-gen-check{grid-column:1/-1}.director-workspace .dw-gen-check .dw-gen-hint{flex:1;min-width:0}
 .director-workspace .dw-manual-frame[data-state=completed]{border:0;background:transparent;box-shadow:none}
 @keyframes dw-gen-open{from{opacity:0;transform:translateY(-5px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes dw-gen-menu-open{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}

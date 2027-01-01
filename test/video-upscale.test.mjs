@@ -319,8 +319,8 @@ test('changed frontend modules are reachable through current cache keys', () => 
   assert.match(app, /features\/credits\/presentation\.js\?v=12'/);
   assert.match(app, /features\/credits\/presentation\.js\?v=12'/);
   assert.match(controller, /'\.\/upscale\.js\?v=1'/);
-  assert.match(html, /\/app\.js\?v=719"/);
-  assert.match(html, /\/styles\.css\?v=472"/);
+  assert.match(html, /\/app\.js\?v=720"/);
+  assert.match(html, /\/styles\.css\?v=473"/);
   assert.match(html, /id="videoUpscaleDialog"/);
 });
 

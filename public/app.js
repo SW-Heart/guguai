@@ -6,6 +6,7 @@ import { releaseNotesFor } from './features/updates/release-notes.js?v=2';
 import { defaultVideoDuration } from './features/generation/video-defaults.js?v=12';
 import { createConfigSync } from './state/config-sync.js?v=2';
 import { MIDJOURNEY_DRAFT_SIZE, typesMidjourneyDraft, isMidjourneyModel, midjourneyCredits, midjourneyEditAvailable, midjourneyEditProblem, midjourneyJobModel, midjourneyModel, midjourneyPriceQuality, midjourneyStyleImageLimit, profileCodesFromText, styleCodesFromText, typesMidjourneyEdit } from './state/midjourney.js?v=5';
+import { MIDJOURNEY_OPTION_HINTS, MIDJOURNEY_REFERENCE_HINTS, MIDJOURNEY_STYLE_IMAGE_HINT, asksToKeepPerson } from './state/midjourney-hints.js?v=1';
 import { officialPriceDiscount, priceComparisonRow, requestPricePerSecond } from './state/official-model-prices.js?v=20';
 import { createModelPriceNotice } from './state/model-price-notice.js?v=1';
 import { listSignature, mergeActiveRecords, mergeRecordsAddedDuringRequest, recordSignature } from './list-sync.js?v=3';
@@ -2491,8 +2492,8 @@ function loadReferenceCanvasStyles() {
 
 // Startup begins downloading the opening route's module while sign-in and
 // settings load; the later controller setup reuses the same request.
-const importAgentWorkspace = () => import('./features/agent/workspace.js?v=234');
-const importDramaStudio = () => import('./drama-studio.js?v=367');
+const importAgentWorkspace = () => import('./features/agent/workspace.js?v=235');
+const importDramaStudio = () => import('./drama-studio.js?v=368');
 function prefetchRouteModule(route) {
   const load = ['agent', 'project'].includes(route) ? importAgentWorkspace : route === 'drama' ? importDramaStudio : null;
   void load?.().catch(() => {});
@@ -4484,6 +4485,7 @@ function renderReferences() {
   const imageReferences = $('#imageReferences');
   const strip = (files, target, label, limit) => files.map(file => `<div class="reference-thumb${file.pendingUpload ? ' pending-reference-thumb' : ''}">${referenceMediaMarkup(file, file.name)}${file.pendingUpload ? '<small>待上传</small>' : ''}<button type="button" class="remove-ref" data-target="${target}" data-id="${file.id}" aria-label="移除${label}">×</button></div>`).join('') + (files.length < limit ? `<button class="add-reference pick-reference" aria-label="添加${label}" data-target="${target}" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>添加</span></button>` : '');
   if (imageReferences) imageReferences.innerHTML = strip(imageSelected, 'image', '参考图', Infinity);
+  syncMidjourneyReferenceHint();
   state.refs.style = normalizeStyleReferenceIds(state.refs.style);
   const styleReferences = $('#imageStyleReferences');
   if (styleReferences) styleReferences.innerHTML = strip(state.refs.style.map(id => referenceFileById(id)).filter(Boolean), 'style', '风格参考图', midjourneyStyleImageLimit);
@@ -4761,6 +4763,8 @@ $$('.ratio-grid').forEach(group => group.querySelectorAll('button[data-value]').
 $('.ratio-grid[data-select="imageTuziAspect"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('.segmented[data-select="imageTuziQuality"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) syncTuziImageParameters(); });
 $('#imageMjDraft').addEventListener('change', () => updateImageCost());
+renderMidjourneyOptionHints();
+$('#imageMjSwitchToEdit')?.addEventListener('click', () => $('.segmented[data-select="imageMjReferenceUse"] button[data-value="edit"]')?.click());
 $('.segmented[data-select="imageMjReferenceUse"]')?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) { syncMidjourneyEdit(); updateImageCost(); } });
 ['imageQuality', 'imageMjResolution'].forEach(name => $(`.segmented[data-select="${name}"]`)?.addEventListener('click', event => { if (event.target.closest('button[data-value]')) updateImageCost(); }));
 function bindRatioMoreToggle(toggle, extras) {
@@ -4977,12 +4981,28 @@ function midjourneyEditing(modelId = $('#imageModel')?.value) {
   return isMidjourneyModel(modelId) && (typesMidjourneyEdit(imagePromptText())
     || $('#imageMjReferenceUse')?.value === 'edit' && midjourneyEditAvailable(modelId, state.config?.modelPrices));
 }
+// Says what the chosen use does; offers the switch when the description asks to
+// keep a person that the chosen use would draw anew.
+function syncMidjourneyReferenceHint() {
+  const editing = midjourneyEditing();
+  const hint = $('#imageMjReferenceHint');
+  if (hint) hint.textContent = MIDJOURNEY_REFERENCE_HINTS[editing ? 'edit' : 'reference'];
+  $('#imageMjSwitchToEdit')?.classList.toggle('hidden', editing || !state.refs.image.length || !asksToKeepPerson(imagePromptText()));
+}
+function renderMidjourneyOptionHints() {
+  const add = (host, text) => { if (!host) return; const hint = document.createElement('small'); hint.className = 'mj-option-hint'; hint.textContent = text; host.append(hint); };
+  Object.entries(MIDJOURNEY_OPTION_HINTS).forEach(([name, text]) => {
+    const input = $({ profileCodes:'#imageMjProfile', negativePrompt:'#imageMjNegative' }[name] || `#imageMj${name[0].toUpperCase()}${name.slice(1)}`);
+    add(input?.closest('label, .control-section'), text);
+  });
+  $('#imageMjStyleHint').textContent = MIDJOURNEY_STYLE_IMAGE_HINT;
+}
 function syncMidjourneyEdit() {
   const modelId = $('#imageModel')?.value;
   const available = midjourneyEditAvailable(modelId, state.config?.modelPrices);
   const editing = available && $('#imageMjReferenceUse')?.value === 'edit';
   $('#imageMjReferenceUseField')?.classList.toggle('hidden', !available);
-  $('#imageMjEditHint')?.classList.toggle('hidden', !editing);
+  syncMidjourneyReferenceHint();
   if (!isMidjourneyModel(modelId)) return;
   $('#imageMjDraft')?.closest?.('label')?.classList.toggle('hidden', editing || !midjourneyModel(modelId).draft);
   ['#imageMjTile', '#imageMjImageWeight'].forEach(id => $(id)?.closest?.('label')?.classList.toggle('hidden', editing));
@@ -5233,7 +5253,7 @@ const videoPromptMaxLength = 10000;
 function videoPromptLimit() { return videoPromptMaxLength; }
 const promptMaxHeight = 200;
 function autoResizePrompt(prompt) { if (!prompt) return; prompt.style.height = 'auto'; prompt.style.height = `${Math.min(prompt.scrollHeight, promptMaxHeight)}px`; }
-function syncImagePromptState() { const prompt = imagePromptEditor(); autoResizePrompt(prompt); const count = Array.from(imagePromptText()).length; const countElement = $('#imagePromptCount'); const overLimit = count > imagePromptMaxLength; countElement.textContent = count; countElement.classList.toggle('over-limit', overLimit); prompt.setAttribute('aria-invalid', String(overLimit)); prompt.dataset.maxLength = String(imagePromptMaxLength); $('#imageForm .generate').disabled = overLimit || !$('#imageModel')?.value; if (isMidjourneyModel($('#imageModel')?.value)) updateImageCost(); }
+function syncImagePromptState() { const prompt = imagePromptEditor(); autoResizePrompt(prompt); const count = Array.from(imagePromptText()).length; const countElement = $('#imagePromptCount'); const overLimit = count > imagePromptMaxLength; countElement.textContent = count; countElement.classList.toggle('over-limit', overLimit); prompt.setAttribute('aria-invalid', String(overLimit)); prompt.dataset.maxLength = String(imagePromptMaxLength); $('#imageForm .generate').disabled = overLimit || !$('#imageModel')?.value; if (isMidjourneyModel($('#imageModel')?.value)) { updateImageCost(); syncMidjourneyReferenceHint(); } }
 function syncVideoPromptState() {
   const prompt = videoPromptEditor();
   autoResizePrompt(prompt);

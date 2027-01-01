@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,7 @@ import { createTtapiImageProvider } from '../providers/ttapi-image.mjs';
 import { supportsActions } from '../services/midjourney-actions.mjs';
 import { nextImageRoute } from '../services/image-route-failover.mjs';
 import * as client from '../public/state/midjourney.js';
+import * as hints from '../public/state/midjourney-hints.js';
 import { canvasGenerationPayload } from '../public/features/drama/canvas-generation.js';
 
 const A = 'https://img.example/a.png', B = 'https://img.example/b.png', S = 'https://img.example/style.png';
@@ -223,4 +224,16 @@ test('an edit goes to Apilio relax first and to TTAPI when Apilio refuses, break
     closeDatabase({ checkpoint:false });
     rmSync(dir, { recursive:true, force:true });
   }
+});
+
+test('every Midjourney option says what it does, and keeping the person points to an edit', () => {
+  const read = file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
+  const canvas = read('features/drama/director-workspace.js'), html = read('index.html');
+  const named = { profileCodes:'Profile', negativePrompt:'Negative' };
+  for (const name of Object.keys(hints.MIDJOURNEY_OPTION_HINTS)) assert.ok(html.includes(`id="imageMj${named[name] || name[0].toUpperCase() + name.slice(1)}"`), name);
+  for (const [, name] of canvas.matchAll(/data-gen-mj="(\w+)"/g)) assert.ok(hints.MIDJOURNEY_OPTION_HINTS[name] && canvas.includes(`mjHint('${name}')`), name);
+  for (const id of ['imageMjReferenceHint', 'imageMjSwitchToEdit', 'imageMjStyleHint']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const file of ['app.js', 'features/drama/director-workspace.js']) assert.ok(read(file).includes('state/midjourney-hints.js?v=1'), file);
+  for (const text of ['保持参考图片中的人物不动 改变光影和色彩', '保持人物脸型不变，改变背景', '人物神态动作保持不动', '不要改变人物，只换背景', '衣服换成红色，脸不要变']) assert.equal(hints.asksToKeepPerson(text), true, text);
+  for (const text of ['', '一个女孩在雨中奔跑', '保持画面干净，人物站在海边', '人物穿着红色长裙，背景是雪山']) assert.equal(hints.asksToKeepPerson(text), false, text);
 });

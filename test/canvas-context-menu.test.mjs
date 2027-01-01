@@ -12,10 +12,10 @@ test('right-click placement accounts for the canvas offset, pan and zoom', () =>
 test('the context menu is reachable through fresh script and stylesheet cache versions', () => {
   const read = file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=719', '/styles.css?v=472']],
-    ['app.js', ['./drama-studio.js?v=367', './features/agent/workspace.js?v=234']],
-    ['drama-studio.js', ['./features/drama/director-workspace.js?v=256']],
-    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=256']],
+    ['index.html', ['/app.js?v=720', '/styles.css?v=473']],
+    ['app.js', ['./drama-studio.js?v=368', './features/agent/workspace.js?v=235']],
+    ['drama-studio.js', ['./features/drama/director-workspace.js?v=257']],
+    ['features/agent/workspace.js', ['../drama/director-workspace.js?v=257']],
     ['features/drama/director-workspace.js', ['./canvas-context-menu.js?v=2']],
   ]) for (const url of urls) {
     const [path,version]=url.split('?v=');
