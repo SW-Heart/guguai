@@ -118,6 +118,12 @@ test("Kling 4.5 first and last frames go out in each channel's own fields", () =
   const base = { model: 'kling-v4.5-m9-1080p', prompt: '镜头缓慢推进', seconds: 10, aspect_ratio: '16:9' };
   assert.deepEqual(provider.payload(m9, refs([first, last])), { ...base, image_url: first, last_image_url: last });
   assert.deepEqual(provider.payload(m9, refs([first])), { ...base, image_url: first });
+  // WJ J2 takes the same frame fields as M9; J keeps first_frame / last_frame.
+  const j2 = { ...m9, model: 'kling-v4.5-j2-1080p' };
+  assert.deepEqual(provider.payload(j2, refs([first, last])), { ...base, model: j2.model, image_url: first, last_image_url: last });
+  assert.deepEqual(provider.payload(j2, refs([first])), { ...base, model: j2.model, image_url: first });
+  const j = { ...m9, model: 'kling-v4.5-j-1080p' };
+  assert.deepEqual(provider.payload(j, refs([first, last])), { ...base, model: j.model, first_frame: first, last_frame: last });
   const reference = { generationType: 'REFERENCE', referenceLimits: { image: 9, video: 0, audio: 0 } };
   assert.deepEqual(provider.payload({ ...m9, ...reference, prompt: 'Image1 走向 Image2' }, refs([first, last])), { ...base, prompt: '@图片1 走向 @图片2', images: [first, last] });
   const jd = provider.payload({ ...task, model: 'jd-kling-4.5按次', routeAdapter: 'diw-video' }, refs([first, last]));
