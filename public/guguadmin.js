@@ -1287,6 +1287,27 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
     </tr>`).join('')}</tbody></table></div>`;
   }
 
+  const filterScope = scope => scope.startsWith('channel:') ? `${scope.slice(8)} 线路` : scope === 'model:midjourney' ? 'Midjourney 全部线路' : `${scope.slice(6)} 全部线路`;
+  function filterWordTable(rows) {
+    return `<div class="table-wrap"><table aria-label="自动过滤名单"><thead><tr><th>词</th><th>适用范围</th><th>来源</th><th class="is-num">遇到次数</th><th>最近遇到</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows.map((row, index) => `<tr>
+      <td><b>${esc(row.term)}</b></td><td>${esc(filterScope(row.scope))}</td><td>${row.source === 'channel' ? '线路拒绝' : '提交前检查'}</td>
+      <td class="is-num">${money(row.seenCount)}</td><td>${date(row.lastSeenAt)}</td><td>${row.enabled ? pill('过滤中', 'ok') : pill('已停用', 'muted')}</td>
+      <td><button class="btn btn-sm" type="button" data-filter-word="${index}">${row.enabled ? '停用' : '启用'}</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  function renderFilterWords(rows) {
+    const host = $('#promptFilterWords'); if (!host) return;
+    host.innerHTML = rows.length ? filterWordTable(rows) : emptyMarkup('名单为空', '遇到被拒或标出的词后会自动加入。');
+    $$('[data-filter-word]', host).forEach(button => button.onclick = async () => {
+      const row = rows[Number(button.dataset.filterWord)];
+      setButtonBusy(button, true, '保存中…');
+      try {
+        const data = await api('/api/admin/prompt-filter', { method:'PATCH', body:JSON.stringify({ term:row.term, scope:row.scope, enabled:!row.enabled }) });
+        toast(`“${row.term}”已${row.enabled ? '停用' : '启用'}`);
+        renderFilterWords(data.filterWords);
+      } catch (error) { toast(error.message, 'error'); setButtonBusy(button, false); }
+    });
+  }
+
   async function fetchPrecheck() {
     const body = $('#precheckBody'); if (!body) return;
     const token = nextRequest('precheck');
@@ -1318,6 +1339,8 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
             <div class="kv-list" style="margin-top:10px"><div class="kv-row"><span>照原样提交并已出结果</span><strong>${money(accuracy.keptFinished)}</strong></div><div class="kv-row"><span>服务端拦下（前端未弹窗）</span><strong>${money(summary.blocked)}</strong></div></div>
           </section>
         </div>
+        <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>自动过滤名单</h3><p>生成图片前自动去掉这些词。线路拒绝时点名的词和提交前检查标出的词会自动加入；涉及未成年人的词和描述不会过滤</p></div></header>
+          <div id="promptFilterWords"></div></section>
         <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>误报候选</h3><p>至少 3 次照原样提交、且八成以上生成成功的词，建议降级或加放行短语</p></div></header>
           ${data.falsePositives.length ? precheckTermTable(data.falsePositives, '误报候选') : emptyMarkup('暂无误报候选', '照原样提交的次数还不够多。')}</section>
         <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>漏报</h3><p>因描述被拒、提交时没有任何标记的任务；“当前词表”按现在的词表重新检查，显示已能标出的规则，“待补充”的才需要处理</p></div></header>
@@ -1327,6 +1350,7 @@ import { formatPriceSheet } from './features/admin/price-sheet.js?v=1';
         <section class="panel" style="margin-top:16px"><header class="panel-head"><div><h3>词条触发排行</h3><p>按触发次数排序，最多 50 条</p></div></header>
           ${data.terms.length ? precheckTermTable(data.terms, '词条触发排行') : emptyMarkup('所选时间内没有触发记录')}</section>
         <p class="muted" style="margin:14px 2px 0">统计自 ${date(data.since)}；生成结果以任务当前状态为准，排队中的任务不计入比例。</p>`;
+      renderFilterWords(data.filterWords);
       doneLoading(body);
     } catch (error) {
       if (isStale('precheck', token)) return;

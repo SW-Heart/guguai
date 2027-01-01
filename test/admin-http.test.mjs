@@ -134,7 +134,7 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(page.status, 200);
   const adminHtml = await page.text();
   assert.match(adminHtml, /管理后台/);
-  assert.match(adminHtml, /guguadmin\.js\?v=124/);
+  assert.match(adminHtml, /guguadmin\.js\?v=125/);
 
   const login = await admin.call('/api/admin/auth/login', { method: 'POST', headers: { Origin: base }, body: { username: 'http_admin', password: adminPassword } });
   assert.equal(login.response.status, 200);
@@ -160,6 +160,15 @@ test('admin HTTP permissions and core workflows', async t => {
   assert.equal(failedText.response.status,200);
   assert.equal(failedText.data.passed,false);
   assert.equal(failedText.data.items[0].testedAt,null);
+
+  const checked = await admin.call('/api/admin/prompt-precheck');
+  assert.equal(checked.response.status, 200, JSON.stringify(checked.data));
+  assert.ok(checked.data.filterWords.some(row => row.term === 'bath' && row.scope === 'channel:ttapi' && row.enabled));
+  const switchWord = (body, headers = { Origin: base, 'X-CSRF-Token': csrf }) => admin.call('/api/admin/prompt-filter', { method:'PATCH', headers, body });
+  assert.equal((await switchWord({ term:'bath', scope:'channel:ttapi', enabled:false }, {})).response.status, 403);
+  assert.equal((await switchWord({ term:'absent', scope:'channel:ttapi', enabled:false })).response.status, 404);
+  const switched = await switchWord({ term:'bath', scope:'channel:ttapi', enabled:false });
+  assert.equal(switched.data.filterWords.find(row => row.term === 'bath').enabled, false);
 
   const models = await admin.call('/api/admin/models');
   assert.equal(models.response.status, 200);

@@ -97,6 +97,7 @@ import { createGenerationRouteHandler } from './server/routes/generations.mjs';
 import { createPromptPrecheckRouteHandler } from './server/routes/prompt-precheck.mjs';
 import { recordPromptPrecheckEvent } from './repositories/prompt-precheck.mjs';
 import { scanPromptRisk } from './lib/prompt-precheck.mjs';
+import { promptFilter } from './services/prompt-filter.mjs';
 import { createSystemRouteHandler } from './server/routes/system.mjs';
 import { createOpenAiCompatRoute } from './server/routes/openai-compat.mjs';
 import { createApiConsoleRoute } from './server/routes/api-console.mjs';
@@ -2436,6 +2437,9 @@ async function failGeneration(userId, task, error) {
   // moves on to the next one while it is still inside its retry window.
   trackModelRouteFailure(task, error);
   trackImageRouteFailure(task, error);
+  if (task.type === 'image') {
+    try { promptFilter.learnRefusal(task, error); } catch (failure) { console.error('[prompt-filter] refused words not kept', failure.message); }
+  }
   const at = now();
   if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && task.providerTaskId && error.pollTimedOut && error.neverStarted && tuziMidjourneyStall.report(task)) {
     console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
@@ -2775,7 +2779,9 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       hooks.deferPolling = deferPolling;
       if (hasStyleReference(task) && midjourneyModel(task.modelId)) task.styleReferenceSkipped = !STYLE_REFERENCE_ADAPTERS.includes(task.imageRouteAdapter) && !task.midjourneyOptions?.edit;
       const result = task.type === 'image'
-        ? await imageProviderFor(task).createImage(task, refs, hooks)
+        ? await (autoPromptRepairEnabled(findUserById(userId))
+          ? promptFilter.send(task, sent => imageProviderFor(task).createImage(sent, refs, hooks))
+          : imageProviderFor(task).createImage(task, refs, hooks))
         : await createVideo(task, refs, hooks);
       if (result?.pending) return;
       if (!result.url) throw new Error('模型任务完成，但没有返回结果地址');
@@ -3491,7 +3497,10 @@ const midjourneyActions = createMidjourneyActionService({
 // enforce (default) shows the check dialog and asks for confirmation on red
 // marks; shadow only records matches; off skips the check entirely.
 const promptPrecheckMode = ['off', 'shadow', 'enforce'].includes(process.env.PROMPT_PRECHECK_MODE) ? process.env.PROMPT_PRECHECK_MODE : 'enforce';
-const promptPrecheck = { mode:() => promptPrecheckMode, autoFix:userId => autoPromptRepairEnabled(findUserById(userId)), scan:(prompt, { modelId, excluded = false, autoFix = false }) => scanPromptRisk(prompt, { modelId, excluded, autoFix }), record:recordPromptPrecheckEvent };
+const promptPrecheck = { mode:() => promptPrecheckMode, autoFix:userId => autoPromptRepairEnabled(findUserById(userId)), scan:(prompt, { modelId, excluded = false, autoFix = false }) => {
+  const result = scanPromptRisk(prompt, { modelId, excluded, autoFix });
+  return autoFix ? promptFilter.withoutFilteredHits(prompt, result, { modelId, excluded }) : result;
+}, record:event => { recordPromptPrecheckEvent(event); promptFilter.learnChecked(event); } };
 const promptPrecheckRoute = createPromptPrecheckRouteHandler({ bodyJson, sendJson, requireUser, promptPrecheck });
 const speech=createSpeechService({sql,currentPricing});
 async function lyricsRoute(req, res, url) {
