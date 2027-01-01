@@ -1,3 +1,4 @@
+import { midjourneyQuality } from '../providers/midjourney-prompt.mjs';
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
@@ -97,7 +98,7 @@ test('a job relax refused at every quick try goes straight to turbo', () => {
 });
 
 test('with TTAPI switched on by hand, a description its word list refuses goes back to Tuzi, but never on to Duomi', () => {
-  sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE id WHEN 'img-midjourney-ttapi' THEN 2 ELSE priority + 5 END WHERE model_id = 'midjourney' AND id <> 'img-midjourney-tuzi'").run();
+  sql("UPDATE image_model_routes SET admin_enabled = 1, priority = CASE id WHEN 'img-midjourney-tuzi' THEN 1 WHEN 'img-midjourney-ttapi' THEN 2 ELSE priority + 5 END WHERE model_id = 'midjourney'").run();
   const refused = Object.assign(new Error('400 banned prompt words：crotch'), { upstreamStatus:400 });
   const task = job();
   for (let index = 0; index < 3; index++) fail(task, limited());
@@ -402,4 +403,40 @@ test('while Tuzi is down the other channels keep the order set by the administra
     delete process.env.EPHONE_API_KEY;
     tuziMidjourneyStall.completed('midjourney');
   }
+});
+
+test('a description our own account refuses goes on to the next channel, not to its other mode', () => {
+  process.env.MJAPI_API_KEY = 'mjapi-test';
+  try {
+    const task = { type:'image', modelId:'midjourney-v8.2', prompt:'a red lantern', midjourneyOptions:{ resolution:'1k' }, ...imageRouteTaskFields(selectImageRoute('midjourney-v8.2', { resolution:'1k' })) };
+    assert.equal(task.provider, 'mjapi');
+    const next = error => nextImageRoute(task, error, { selectImageRoute });
+    assert.equal(next(new Error('Banned prompt detected')).provider, 'tuzi');
+    const full = Object.assign(new Error('queue_full'), { upstreamStatus:429 });
+    task.generationAttempts = [1, 2].map(() => ({ provider:'mjapi', imageRouteId:task.imageRouteId }));
+    assert.deepEqual([next(full).provider, next(full).upstreamModelId], ['mjapi', 'fast']);
+  } finally { delete process.env.MJAPI_API_KEY; }
+});
+
+test('our own account is passed over for descriptions of more than 1024 characters', () => {
+  process.env.MJAPI_API_KEY = 'mjapi-test';
+  try {
+    for (const modelId of ['midjourney-v8.2', 'midjourney-niji-8']) {
+      const pick = (textLength, promptLength = textLength) => selectImageRoute(modelId, { textLength, promptLength, resolution:'1k' }).provider;
+      assert.deepEqual([pick(1024), pick(1024, 1500), pick(1025)], ['mjapi', 'mjapi', 'tuzi'], modelId);
+    }
+  } finally { delete process.env.MJAPI_API_KEY; }
+});
+
+test('V9 jobs of another quality, chosen or typed, go past our own account, also after a failure', () => {
+  process.env.MJAPI_API_KEY = 'mjapi-test';
+  try {
+    assert.deepEqual([midjourneyQuality({ quality:'1' }, 'a cat'), midjourneyQuality({ quality:'4' }, 'a cat'), midjourneyQuality({ quality:'1' }, 'a cat --quality 2')], [1, 4, 2]);
+    const pick = (modelId, quality) => selectImageRoute(modelId, { resolution:'1k', midjourneyQuality:quality }).provider;
+    assert.deepEqual([pick('midjourney', 1), pick('midjourney', 4), pick('midjourney-v8.2', 4)], ['mjapi', 'tuzi', 'mjapi']);
+    const task = { type:'image', modelId:'midjourney', prompt:'a cat --q 4', midjourneyOptions:{ resolution:'1k', quality:'1' }, ...imageRouteTaskFields(tuzi) };
+    task.generationAttempts = [1, 2, 3].map(() => ({ provider:'tuzi', imageRouteId:tuzi.id }));
+    const next = nextImageRoute(task, limited(), { selectImageRoute });
+    assert.equal(next.provider, 'tuzi');
+  } finally { delete process.env.MJAPI_API_KEY; }
 });

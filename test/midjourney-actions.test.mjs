@@ -97,3 +97,18 @@ test('4K is only offered where it is reached: Apilio just doubles a picture', ()
   assert.equal(supportsActions({ ...task, imageRouteAdapter:'apilio-image' }, { upscalable:true }), true);
   assert.equal(image4kJob({ provider:'apilio', providerTaskId:'t' }).route.provider, 'apilio', 'a later variation goes back to the same channel');
 });
+
+test('pictures our own account cannot extend can still be varied, and panning is refused before any charge', async () => {
+  const drawn = (modelId, route, resolution = '1k') => ({ ...picture, modelId, midjourneyOptions:{ ...picture.midjourneyOptions, resolution }, midjourney4kSource:{ ...picture.midjourney4kSource, route:{ ...picture.midjourney4kSource.route, ...route } } });
+  const own = { imageRouteAdapter:'mjapi-image' }, asV82 = { ...own, imageUpstreamModelId:'v8.2-relax' };
+  const { service, create, charges } = harness(drawn('midjourney', own));
+  await assert.rejects(create({ kind:'pan', direction:'up' }), { code:'ACTION_NOT_SUPPORTED' });
+  assert.equal(charges.length, 0);
+  assert.equal((await create({ kind:'vary' })).tasks.length, 4);
+  const both = (modelId, route) => ['1k', '2k'].map(resolution => service.pannable(drawn(modelId, route, resolution)));
+  assert.deepEqual(both('midjourney', { ...own, imageUpstreamModelId:'fast' }), [false, false]);
+  assert.deepEqual(both('midjourney', asV82), [true, false]);
+  assert.deepEqual(both('midjourney-v8.2', own), [true, false]);
+  assert.deepEqual(both('midjourney-niji-8', own), [true, false]);
+  assert.deepEqual(both('midjourney', { imageRouteAdapter:'tuzi-image' }), [true, true]);
+});

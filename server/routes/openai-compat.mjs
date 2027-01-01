@@ -533,7 +533,7 @@ export function createOpenAiCompatRoute({
     },
     ...Object.fromEntries([['vary', '变体'], ['pan', '平移']].map(([kind, label]) => [kind, {
       hashKind:`image-${kind}`, unfinished:`图片还在生成中，完成后才能做${label}`,
-      unsupported:['ACTION_NOT_SUPPORTED', `这张图片不支持${label}，请使用查询结果中 variable 为 true 的图片`, 'action_not_supported'],
+      unsupported:['ACTION_NOT_SUPPORTED', kind === 'pan' ? '这张图片不支持平移，可以改做变体，或换一张图片' : '这张图片不支持变体，请使用查询结果中 variable 为 true 的图片', 'action_not_supported'],
       submit:(options, input, requestId) => submitMidjourneyAction({ ...options, kind, direction:input.direction, requestId }),
       params:([lead], input) => ({ resolution:lead.midjourneyOptions.resolution, action:kind, ...(input.direction ? { direction:input.direction } : {}) }),
     }])),

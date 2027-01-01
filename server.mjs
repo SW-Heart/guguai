@@ -55,7 +55,7 @@ import { createYkImageProvider } from './providers/yk-image.mjs';
 import { createTtapiImageProvider } from './providers/ttapi-image.mjs';
 import { createEphoneMidjourneyProvider } from './providers/ephone-midjourney.mjs';
 import { hasStyleReference } from './providers/midjourney-prompt.mjs';
-import { apilioMidjourneyMode, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
+import { apilioMidjourneyMode, MJAPI_PROVIDER, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode } from './providers/tuzi-midjourney.mjs';
 import { kling45Channel } from './lib/kling-45-channels.mjs';
 import { createReferenceImageFitter, referenceImageByteBudget } from './services/reference-image-fit.mjs';
 import { GPT_IMAGE_26_ASPECTS } from './lib/gpt-image-26.mjs';
@@ -712,7 +712,7 @@ function publicGeneration(task) {
     ...value,
     ...upscale,
     ...(image4k.eligible(task) ? { canUpscale4k:true } : {}),
-    ...(midjourneyActions.eligible(task) ? { canVary:true } : {}),
+    ...(midjourneyActions.eligible(task) ? { canVary:true, ...(midjourneyActions.pannable(task) ? {} : { canPan:false }) } : {}),
     ...(task.midjourneyAction ? { midjourneyAction:{ kind:task.midjourneyAction.kind, ...(task.midjourneyAction.direction ? { direction:task.midjourneyAction.direction } : {}), sourceGenerationId:task.midjourneyAction.sourceGenerationId } } : {}),
     ...(task.maskedSource ? { maskedSource:{ generationId:task.maskedSource.generationId } } : {}),
     ...(task.image4k ? { image4k:{ sourceGenerationId:task.image4k.sourceGenerationId } } : {}),
@@ -1126,7 +1126,7 @@ function imageProviderFor(task) {
   let provider = routedImageProviders.get(cacheKey);
   if (provider) return provider;
   const common = { baseUrl, apiKey, ...providerTransport, sleep };
-  if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, mode:midjourneyMode, ...(apilio ? { provider:'apilio' } : {}), submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
+  if (tuziMidjourney) provider = createTuziMidjourneyProvider({ ...common, mode:midjourneyMode, ...(apilio ? { provider:'apilio' } : task.imageRouteAdapter === 'mjapi-image' ? { provider:MJAPI_PROVIDER } : {}), submitTimeoutMs:providerTaskIdTimeoutMs, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, errorMessage });
   else if (task.imageRouteAdapter === 'tuzi-image') provider = createTuziProvider({ ...common, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, imageMaxPollDurationMs, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs, errorMessage });
   else if (task.imageRouteAdapter === 'wj-image') provider = createWjImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
   else if (task.imageRouteAdapter === 'diw-image') provider = createDiwImageProvider({ ...common, imageSubmitTimeoutMs:tuziImageSubmitTimeoutMs });
@@ -2779,7 +2779,7 @@ function startGeneration(userId, task, { deferPolling = false } = {}) {
       const refs = task.type === 'image'
         ? await resolveImageRefs(userId, task.referenceAssetIds, task)
         : await resolveRefs(userId, task.referenceAssetIds, task);
-      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio', 'ephone', 'diw'].includes(task.provider)
+      const hooks = task.type === 'image' && ['duomi', 'tuzi', 'wj', 'yk', 'ttapi', 'apilio', 'ephone', 'diw', 'mjapi'].includes(task.provider)
         ? imagePersistenceHooks(userId, task)
         : task.provider === 'oai'
         ? oaiPersistenceHooks(userId, task)
@@ -2986,7 +2986,7 @@ function processGenerationTask(userId, task, kind = 'generation') {
   if (task.type === 'image' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiImageGeneration(userId, task, { pollOnce });
   if (task.type === 'image' && task.provider === 'tuzi' && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
   // YK, TTAPI, Apilio and ePhone image jobs are polled the same way, through the task's own channel.
-  if (task.type === 'image' && ['yk', 'ttapi', 'apilio', 'ephone'].includes(task.provider) && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
+  if (task.type === 'image' && ['yk', 'ttapi', 'apilio', 'ephone', 'mjapi'].includes(task.provider) && task.imageRouteId && task.providerTaskId) return resumeTuziImageGeneration(userId, task, { pollOnce });
   if (task.type === 'video' && task.provider === 'duomi' && task.providerTaskId) return resumeDuomiVideoGeneration(userId, task, { pollOnce });
   if (task.provider === 'oai' && task.providerTaskId) return resumeOaiGeneration(userId, task, { pollOnce });
   if (task.routeId && task.providerTaskId) return resumeRoutedGeneration(userId, task, { pollOnce });

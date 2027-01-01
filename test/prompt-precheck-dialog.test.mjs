@@ -154,8 +154,8 @@ test('what to leave out is checked as its own text and the check says which one 
 test('every submit entry passes through the check and versioned URLs are bumped together', () => {
   const app = read('app.js'), drama = read('drama-studio.js'), director = read('features/drama/director-workspace.js'), html = read('index.html');
   assert.match(app, /from '\.\/features\/prompt-precheck\/guard\.js\?v=4'/);
-  assert.match(html, /\/app\.js\?v=720"/);
-  assert.match(html, /\/styles\.css\?v=473"/);
+  assert.match(html, /\/app\.js\?v=721"/);
+  assert.match(html, /\/styles\.css\?v=474"/);
   assert.match(app, /\.\/drama-studio\.js\?v=368'/);
   assert.match(app, /\.\/features\/agent\/workspace\.js\?v=235'/);
   assert.match(drama, /director-workspace\.js\?v=257'/);

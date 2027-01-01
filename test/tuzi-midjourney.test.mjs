@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apilioMidjourneyMode, APILIO_PROVIDER, RELAX_SUBMIT_TRIES, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
+import { apilioMidjourneyMode, APILIO_PROVIDER, MJAPI_PROVIDER, RELAX_SUBMIT_TRIES, createTuziMidjourneyProvider, tuziMidjourneyMaxPollMs, tuziMidjourneyMode, TUZI_V82_FAST, TUZI_V82_RELAX } from '../providers/tuzi-midjourney.mjs';
 import { generationRetryAllowed, prepareGenerationRetry } from '../services/generation-retry.mjs';
 import { imageChannelFailure } from '../services/image-route-failover.mjs';
 
@@ -321,4 +321,27 @@ test('V9 relax sends a rate-limited new group again every few seconds, and nothi
     assert.equal(calls, 1, name);
     assert.equal(result.channelTriesUsed, undefined, name);
   }
+});
+
+test('our own account returns the grid alone, offers follow-ups on it, and names its 4K button differently', async () => {
+  const own = { provider:MJAPI_PROVIDER };
+  const group = { status:'SUCCESS', imageUrl:'https://cdn.example/grid.webp', imageUrls:['https://cdn.example/grid.webp'], prompt:'teapot --v 8.2', properties:{ finalPrompt:'teapot --relax' }, buttons:buttons('U1', 'U2', 'U3', 'U4') };
+  assert.deepEqual(await setup(async () => group, own).pollImage('j', {}, Date.now(), once), { provider:'mjapi', taskId:'j', url:group.imageUrl, upscalable:true });
+  assert.equal((await setup(async () => ({ ...group, buttons:[] }), own).pollImage('j', {}, Date.now(), once)).upscalable, undefined);
+  const picked = { status:'SUCCESS', imageUrl:'https://cdn.example/one.png', buttons:[['Upscale (4K)', 'MJ::JOB::upsample_4k::1::a::SOLO'], ['Vary (Strong)', 'MJ::JOB::high_variation::1::a::SOLO'], ['', 'MJ::JOB::pan_down::1::a::SOLO']].map(([label, customId]) => ({ label, customId })) };
+  for (const [followUp, button] of [[{ image4k:{} }, 0], [{ midjourneyAction:{ kind:'vary' } }, 1], [{ midjourneyAction:{ kind:'pan', direction:'down' } }, 2]]) {
+    const pressed = [];
+    const provider = setup(async (url, options) => {
+      if (options.method !== 'POST') return url.includes('/group/') ? group : picked;
+      pressed.push(JSON.parse(options.body).customId);
+      return { code:1, result:'picked' };
+    }, own);
+    const key = Object.keys(followUp)[0];
+    const job = { modelId:'midjourney-v8.2', ...followUp, [key]:{ ...followUp[key], sourceTaskId:'group', index:2 } };
+    await provider.createImage(job, [], { deferPolling:true });
+    await provider.pollFollowUp({ ...job, providerTaskId:'picked' }, {}, Date.now(), once);
+    assert.deepEqual(pressed, [group.buttons[2].customId, picked.buttons[button].customId]);
+  }
+  const limit = imageUpstreamModelId => tuziMidjourneyMaxPollMs({ provider:'mjapi', imageUpstreamModelId, midjourneyOptions:{ resolution:'1k' } });
+  assert.deepEqual([limit(undefined), limit('fast')], [360_000, 180_000]);
 });

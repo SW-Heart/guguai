@@ -88,7 +88,7 @@ test('canvas catalogs and restored selections contain only available models', ()
 
 test('model list changes have refreshed cache keys through every importing entry', () => {
   const entries = [
-    ['index.html', ['/app.js?v=720']],
+    ['index.html', ['/app.js?v=721']],
     ['app.js', ['./drama-studio.js?v=368', './features/agent/workspace.js?v=235']],
     ['drama-studio.js', ['./features/drama/director-workspace.js?v=257']],
     ['features/agent/workspace.js', ['../drama/director-workspace.js?v=257', './model-preference-picker.js?v=52']],

@@ -2,7 +2,7 @@ import { channelBusy, generationFailureCode } from '../lib/generation-failure-co
 import { GPT_IMAGE_25_MODEL_ID } from '../lib/gpt-image-25.mjs';
 import { GPT_IMAGE_26_MODEL_ID } from '../lib/gpt-image-26.mjs';
 import { midjourneyModel } from '../lib/midjourney-models.mjs';
-import { parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
+import { midjourneyQuality, parseMidjourneyPrompt } from '../providers/midjourney-prompt.mjs';
 import { isPromptContentRejection } from './generation-prompt-repair.mjs';
 
 // A job tries its first channel this many times, then each backup once. A
@@ -42,8 +42,9 @@ function refusedByTtapiWords(task, error) {
 // Apilio reviews descriptions more strictly than the other channels: it refuses
 // "blood", which Tuzi accepts. What it refuses is always left to the next channel.
 const APILIO_REFUSAL_CODES = new Set(['CONTENT_REJECTED', 'PORTRAIT_RESTRICTED', 'INVALID_REFERENCE', 'REFERENCE_UNAVAILABLE', 'INVALID_REQUEST']);
-function refusedByApilio(task, error) {
-  return task.provider === 'apilio' && !error?.submissionUncertain && APILIO_REFUSAL_CODES.has(generationFailureCode({ error:String(error?.message || '') }));
+// So is what our own account refuses: Discord has a word list of its own.
+function refusedByStricterReview(task, error) {
+  return ['apilio', 'mjapi'].includes(task.provider) && !error?.submissionUncertain && APILIO_REFUSAL_CODES.has(generationFailureCode({ error:String(error?.message || '') }));
 }
 
 // GPT Image 2.5 and 2.6 go through several models, each tried once. They now and
@@ -104,7 +105,7 @@ export function nextImageRoute(task, error, { selectImageRoute, selectEditRoute 
   if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction) return null;
   const failure = imageChannelFailure(error) || (vaguelyRefused(task, error) ? 'unknown' : '');
   const wordsRefused = !failure && refusedByTtapiWords(task, error);
-  const reviewRefused = !failure && refusedByApilio(task, error);
+  const reviewRefused = !failure && refusedByStricterReview(task, error);
   if (!failure && !wordsRefused && !reviewRefused) return null;
   const earlier = (task.generationAttempts || []).map(attempt => attempt.imageRouteId).filter(Boolean);
   const attempts = earlier.filter(id => id === task.imageRouteId).length + 1;
@@ -113,11 +114,11 @@ export function nextImageRoute(task, error, { selectImageRoute, selectEditRoute 
   const tried = [task.imageRouteId, ...earlier];
   // Edits have channels of their own. A word one of them refuses by its own list may pass on the other.
   if (task.midjourneyOptions?.edit) return selectEditRoute({ masked:Boolean(task.midjourneyOptions.masked), excludeRouteIds:tried, failoverOnly:true });
-  const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, ...(midjourneyModel(task.modelId) ? { textLength:Array.from(parseMidjourneyPrompt(task.prompt).text).length } : {}), excludeRouteIds:tried, failoverOnly:true, ...options });
+  const select = (options = {}) => selectImageRoute(task.modelId, { resolution:task.midjourneyOptions?.resolution || '', size:task.size || '', quality:task.quality || '', draft:Boolean(task.midjourneyOptions?.draft), promptLength:Array.from(String(task.prompt || '')).length, ...(midjourneyModel(task.modelId) ? { textLength:Array.from(parseMidjourneyPrompt(task.prompt).text).length, midjourneyQuality:midjourneyQuality(task.midjourneyOptions, task.prompt) } : {}), excludeRouteIds:tried, failoverOnly:true, ...options });
   // Tuzi's other modes still get their turn when no other channel can take the job.
   const tuziStuck = stuckOnTuzi(task, error);
-  // Both modes of Apilio review alike, and both versions on TTAPI use one word list.
-  const next = select({ tuziStuck, ...(reviewRefused ? { excludeProvider:'apilio' } : wordsRefused ? { excludeProvider:'ttapi' } : {}) });
+  // Both modes of Apilio, or of our own account, review alike, and both versions on TTAPI use one word list.
+  const next = select({ tuziStuck, ...(reviewRefused ? { excludeProvider:task.provider } : wordsRefused ? { excludeProvider:'ttapi' } : {}) });
   // A word only TTAPI refuses is fine with Tuzi, and while Tuzi is stuck with the next channel (ePhone drew "exposed", December 2026).
   return wordsRefused && next?.provider !== 'tuzi' && !tuziStuck && !tuziStalled() ? null : next;
 }

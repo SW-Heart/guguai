@@ -3976,6 +3976,7 @@ function openGenerationDetail(id) {
   maskButton.textContent = maskedEditText();
   const midjourneyActions = $('#midjourneyActions'); midjourneyActions.classList.toggle('hidden', !localReady || !canVaryPicture(task));
   $('#varyGeneration').textContent = midjourneyActionText('变体', task, 'vary');
+  $$('#midjourneyActions .pan-actions, #midjourneyActions .pan-actions + .midjourney-actions-hint').forEach(element => element.classList.toggle('hidden', task.canPan === false));
   $('#panGenerationLabel').textContent = midjourneyActionText('平移', task, 'pan');
   const deriveButton = $('#deriveGeneration'); const deriveSame = task.type !== 'image'; deriveButton.classList.toggle('hidden', !localReady); deriveButton.classList.toggle('gradient-button', deriveSame); deriveButton.classList.toggle('secondary-button', !deriveSame); deriveButton.innerHTML = deriveSame ? '<svg viewBox="0 0 24 24"><path d="m12 3 1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7L12 3Z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z"/></svg>生成同款' : '生成视频'; deriveButton.parentElement.classList.toggle('single-action', deriveSame);
   const deleteButton = $('#deleteGeneration'); const active = localSyncing || ['queued','running'].includes(task.status); deleteButton.disabled = active; deleteButton.title = active ? '作品生成中，完成后才能删除' : '';

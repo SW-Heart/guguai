@@ -201,7 +201,7 @@ function followUpSection(model) {
       <li><b>平移</b>：朝一个方向补出更多画面，例如把半身像往下补，对应 Midjourney 的 Pan。所选方向的边长变为原来的 1.5 倍，例如 3:4 向下平移得到 1:2。结果是标准清晰度，原图为 2k 时也是如此。</li>
     </ul>
     <h3>哪些图片可以使用</h3>
-    <p>查询图片任务时，<code>data</code> 里 <code>variable</code> 为 <code>true</code> 的图片都可以。草稿模式、4K 超分${model.edit ? '和改图' : ''}得到的图片不支持。变体和平移得到的图片可以继续做变体、平移${model.upscale ? '或 4K 超分' : ''}。</p>
+    <p>查询图片任务时，<code>data</code> 里 <code>variable</code> 为 <code>true</code> 的图片都可以。草稿模式、4K 超分${model.edit ? '和改图' : ''}得到的图片不支持。变体和平移得到的图片可以继续做变体、平移${model.upscale ? '或 4K 超分' : ''}。${model.pan ? '个别图片只能做变体，平移时会返回 <code>action_not_supported</code>，不扣积分。' : ''}</p>
     <h3>请求参数</h3>
     <div class="param-list">${[...picture, direction].map(param => paramHtml(param, model)).join('')}</div>
     <p>不需要传 <code>model</code> 和 <code>prompt</code>。这两个接口不能修改描述，也不能指定换衣服或换动作${model.edit ? '，这类需求请使用<a href="#edit">改图</a>' : ''}。完整代码见调用示例中的“变体”和“平移”。</p>

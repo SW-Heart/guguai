@@ -121,7 +121,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   const { readFile, access, readdir } = await import('node:fs/promises');
   const site = new URL('../api-site/', import.meta.url);
   const html = await readFile(new URL('index.html', site), 'utf8');
-  assert.ok(html.includes('/js/app.js?v=43'));
+  assert.ok(html.includes('/js/app.js?v=44'));
   assert.ok(html.includes('/styles/base.css?v=2'));
   assert.ok(html.includes('/styles/console.css?v=23'));
   assert.doesNotMatch(html, /marketing\.css|api-console/, 'the platform does not load website files');
@@ -152,7 +152,7 @@ test('API platform is a standalone front end with matching cache keys', async ()
   assert.equal(keys.get('core.js'), '11');
   assert.equal(keys.get('icons.js'), '2');
   assert.equal(keys.get('docs.js'), '25');
-  assert.equal(keys.get('docs-view.js'), '16');
+  assert.equal(keys.get('docs-view.js'), '17');
   assert.equal(keys.get('docs-guides.js'), '15');
   assert.equal(keys.get('insights.js'), '15');
   assert.equal(keys.get('select.js'), '2');

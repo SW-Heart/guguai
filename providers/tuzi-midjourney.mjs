@@ -17,14 +17,16 @@ export const isV82Backup = task => [TUZI_V82_RELAX, TUZI_V82_FAST].includes(task
 export const drawnAsV82 = task => ({ ...task, modelId:'midjourney-v8.2', midjourneyOptions:{ ...task.midjourneyOptions, version:'8.2' } });
 // Apilio speaks the same interface under its own address. It draws V8.2 only (V9 is refused).
 export const APILIO_PROVIDER = 'apilio';
+// So does the gateway of our own account, which draws through Discord. It returns the grid alone.
+export const MJAPI_PROVIDER = 'mjapi';
 export const apilioMidjourneyMode = task => `mj-${tuziMidjourneyMode(task)}`;
 // 1: accepted; 21: the task already exists; 22: accepted and queued.
 const ACCEPTED_CODES = new Set([1, 21, 22]);
 // The account's queue is full; the job was not accepted.
 const QUEUE_FULL_CODE = 23;
-// What a follow-up on one picture of a group presses: a button's label, or a pattern for its customId.
+// What a follow-up on one picture of a group presses: a pattern for a button's label or customId.
 const FOLLOW_UP_BUTTONS = {
-  upscale:'Upscale (Subtle)', vary:/::high_variation::/,
+  upscale:/^Upscale \(Subtle\)$|::upsample_4k::/, vary:/::high_variation::/,
   left:/::pan_left::/, right:/::pan_right::/, up:/::pan_up::/, down:/::pan_down::/,
 };
 const followUpOf = task => task.image4k || task.midjourneyAction;
@@ -38,8 +40,9 @@ const rateLimited = error => Number(error?.upstreamStatus) === 400 && !error.sub
 // One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
 // two jobs in a row that no other channel can take: they keep the general limit.
 // Apilio's relax mode takes 2 to 3 minutes for a standard group, so it gets twice as long; its fast mode takes about one.
+// Our own account took up to 200 seconds in relax with six jobs at once (January 2027).
 export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
-  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * (task.provider === APILIO_PROVIDER && tuziMidjourneyMode(task) === 'relax' ? 2 : 1) * 60_000;
+  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * ([APILIO_PROVIDER, MJAPI_PROVIDER].includes(task.provider) && tuziMidjourneyMode(task) === 'relax' ? 2 : 1) * 60_000;
 // Apilio can go on reporting a finished group as in progress for minutes (December 2026:
 // drawn in 100 seconds, still "96%" after 6 minutes). Moving on then pays for it twice, so
 // a relax job that is nearly done gets until here.
@@ -102,7 +105,7 @@ export function createTuziMidjourneyProvider({
   for (const [name, dependency] of Object.entries({ fetchJson, trackProviderSubmission, sleep, videoPollRemainingMs, videoPollRequestSignal, videoPollTimeoutError, videoPollStartedAt, upstreamRequestErrorDetail, errorMessage })) {
     if (typeof dependency !== 'function') throw new TypeError(`Tuzi Midjourney 适配器缺少 ${name} 依赖`);
   }
-  const name = provider === APILIO_PROVIDER ? 'Apilio' : 'Tuzi';
+  const name = { [APILIO_PROVIDER]:'Apilio', [MJAPI_PROVIDER]:'Own' }[provider] || 'Tuzi';
   const root = `${String(baseUrl || '').replace(/\/+$/, '')}/${mode}/mj`;
   const authorization = `Bearer ${String(apiKey || '').trim()}`;
   const terminal = (message, extra = {}) => Object.assign(new Error(message), { provider, upstreamTerminal:true, ...extra });
@@ -184,22 +187,25 @@ export function createTuziMidjourneyProvider({
     const state = await pollJob(taskId, hooks, pollStartedAt, options)
       .catch(error => { throw provider === APILIO_PROVIDER && options.modelId === 'midjourney' ? settingV82Lacks(error) : error; });
     if (state.pending) return state;
-    const removed = removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
+    // Discord leaves out settings at their default and writes others its own way; words are never removed there.
+    const removed = provider === MJAPI_PROVIDER ? [] : removedWords(state.prompt, state.properties?.finalPrompt || state.promptEn || state.prompt);
     if (removed.length) console.warn(`[image] ${name} Midjourney removed words from the prompt`, { taskId, removed:removed.slice(0, 20) });
     return groupResult(taskId, state);
   }
 
   function groupResult(taskId, state) {
     const urls = (Array.isArray(state.imageUrls) ? state.imageUrls : []).map(item => item?.url || item).filter(item => typeof item === 'string' && /^https?:\/\//.test(item));
+    // Our own account returns only the grid, which is cut up later in full size.
+    const complete = urls.length === 4 || provider === MJAPI_PROVIDER;
     // A draft job returns 24 single images and no grid.
     return {
       provider, taskId, url:state.imageUrl, ...(urls.length >= 4 ? { urls } : {}),
-      ...(urls.length === 4 && [1, 2, 3, 4].every(number => buttonOf(state, `U${number}`)) ? { upscalable:true } : {}),
+      ...(complete && [1, 2, 3, 4].every(number => buttonOf(state, `U${number}`)) ? { upscalable:true } : {}),
     };
   }
 
   const buttonOf = (state, button) => (Array.isArray(state?.buttons) ? state.buttons : [])
-    .find(item => item?.customId && (button instanceof RegExp ? button.test(item.customId) : item.label === button))?.customId || '';
+    .find(item => item?.customId && (button instanceof RegExp ? button.test(item.customId) || button.test(item.label || '') : item.label === button))?.customId || '';
 
   // Sends one job and hands back its ID.
   // willReword(error) says that a refusal is answered with a reworded prompt, so it is no failure yet.

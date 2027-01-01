@@ -1,7 +1,7 @@
 import { MASKED_EDIT_BODY_LIMIT } from '../../services/masked-edit.mjs';
 import { MIDJOURNEY_DRAFT_SIZE, MIDJOURNEY_EDIT_IMAGE_LIMIT, MIDJOURNEY_GROUP_SIZE, midjourneyEditModelId, midjourneyModel, midjourneyQuantity, midjourneyPriceTier, MIDJOURNEY_PROFILE_CODE_LIMIT, MIDJOURNEY_STYLE_CODE_LIMIT, MIDJOURNEY_STYLE_IMAGE_LIMIT, normalizeProfileCodes, normalizeStyleCodes } from '../../lib/midjourney-models.mjs';
 import { MIDJOURNEY_EDIT_PROMPT_MAX_LENGTH, MIDJOURNEY_MASK_PROMPT_MAX_LENGTH, midjourneyEditRoute } from '../../lib/image-routes.mjs';
-import { parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
+import { midjourneyQuality, parseMidjourneyPrompt } from '../../providers/midjourney-prompt.mjs';
 import { musicGenerationIds, musicQuote } from '../../services/music-generation.mjs';
 import { GPT_IMAGE_26_MODEL_ID, GPT_IMAGE_26_CREDITS, GPT_IMAGE_26_QUALITIES, gptImage26Size } from '../../lib/gpt-image-26.mjs';
 import { currentSeedreamRequest, seedreamModel, seedreamQualityError, seedreamSize } from '../../lib/seedream.mjs';
@@ -540,7 +540,7 @@ export function createGenerationRouteHandler({
       if (referenceProblem) return sendJson(res, 400, { error:referenceProblem }), true;
       return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     }
-    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute({ masked, claim:!previewOnly }) : selectImageRoute(modelId, { promptLength:charLength(prompt), ...(isMidjourney ? { textLength:charLength(parseMidjourneyPrompt(prompt).text) } : {}), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, quality:imageQuality, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
+    const imageRoute = type === 'image' && selectImageRoute ? editing ? midjourneyEditRoute({ masked, claim:!previewOnly }) : selectImageRoute(modelId, { promptLength:charLength(prompt), ...(isMidjourney ? { textLength:charLength(parseMidjourneyPrompt(prompt).text), midjourneyQuality:midjourneyQuality(midjourneyOptions, prompt) } : {}), resolution:isMidjourney ? midjourneyOptions.resolution : '', size, quality:imageQuality, draft:Boolean(midjourneyOptions?.draft), claim:!previewOnly }) : null;
     if (type === 'image' && selectImageRoute && !imageRoute) return sendJson(res, 503, { error:'当前模型暂不可用，请稍后重试' }), true;
     const imageRouteFields = imageRoute ? imageRouteTaskFields(imageRoute) : null;
     const provider = type === 'image' ? (imageRouteFields?.provider || (isTuziImage || isSeedream ? 'tuzi' : isGptImage26 ? 'wj' : 'duomi')) : routeSelection?.provider || videoRequest.provider;

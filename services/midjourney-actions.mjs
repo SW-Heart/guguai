@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { midjourneyModel, midjourneyPriceTier } from '../lib/midjourney-models.mjs';
 import { visibleGenerationPrompt } from '../lib/drama-style.mjs';
 import { MIDJOURNEY_ACTION_LABELS, PAN_DIRECTIONS } from '../public/features/generation/midjourney-actions.js';
+import { isV82Backup } from '../providers/tuzi-midjourney.mjs';
 import { isMidjourneyDraft } from './image-4k.mjs';
 
 const outputCount = 4;
@@ -41,6 +42,12 @@ export function createMidjourneyActionService({
       && task.status === 'completed' && !task.userDeleted && available(task.modelId));
   }
 
+  /** Our own account can extend neither 2K pictures nor what V9 drew there. V8.2 draws some V9 jobs, and those it can. */
+  function pannable(task) {
+    const route = originOf(task)?.route;
+    return route?.imageRouteAdapter !== 'mjapi-image' || task.midjourneyOptions?.resolution !== '2k' && (task.modelId !== 'midjourney' || isV82Backup(route));
+  }
+
   // Costs the same as drawing a group of that version and resolution.
   function price(userId, modelId, resolution) {
     const { quality, credits } = midjourneyPriceTier(modelId, resolution);
@@ -67,7 +74,7 @@ export function createMidjourneyActionService({
       return { tasks:earlier, existing:true, balance:walletOf(user.id).balance };
     }
     if (!source || source.userDeleted) throw httpError(404, '图片不存在，请刷新后重试');
-    if (!eligible(source)) throw httpError(409, `这张图片不支持${MIDJOURNEY_ACTION_LABELS[kind]}`, { code:'ACTION_NOT_SUPPORTED' });
+    if (!eligible(source) || (kind === 'pan' && !pannable(source))) throw httpError(409, `这张图片不支持${MIDJOURNEY_ACTION_LABELS[kind]}`, { code:'ACTION_NOT_SUPPORTED' });
     // An extended picture always comes back in the standard size.
     const resolution = kind === 'pan' ? '1k' : source.midjourneyOptions?.resolution || '1k';
     const snapshot = price(user.id, source.modelId, resolution);
@@ -109,5 +116,5 @@ export function createMidjourneyActionService({
     return { tasks:result.tasks.map(publicGeneration), existing:result.existing, balance:result.balance };
   }
 
-  return Object.freeze({ eligible, create, createForClient });
+  return Object.freeze({ eligible, pannable, create, createForClient });
 }
