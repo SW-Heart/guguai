@@ -142,8 +142,8 @@ const LONG_IMAGE_JOB_SQL = `(generation_jobs.kind = 'generation' AND EXISTS (
         ))`;
 const LANE_SQL = Object.freeze({ all:'', image:`AND ${LONG_IMAGE_JOB_SQL}`, general:`AND NOT ${LONG_IMAGE_JOB_SQL}` });
 
-/** lane: 'image' takes only long-running image jobs, 'general' everything else. holdNew leaves generations that have not begun in the queue. */
-export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [], lane = 'all', holdNew = false } = {}) {
+/** lane: 'image' takes only long-running image jobs, 'general' everything else. holdNew leaves generations that have not begun in the queue, holdArchives finished results not yet stored. */
+export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseMs = 300_000, excludeGenerationIds = [], lane = 'all', holdNew = false, holdArchives = false } = {}) {
   if (!Object.hasOwn(LANE_SQL, lane)) throw new Error('任务分组无效');
   const normalizedOwner = String(owner || '').trim();
   if (!normalizedOwner) throw new Error('任务执行器标识不能为空');
@@ -170,6 +170,7 @@ export function claimGenerationJobs({ owner, now = Date.now(), limit = 4, leaseM
         ${excludedWhere}
         ${LANE_SQL[lane]}
         ${holdNew ? "AND kind != 'generation'" : ''}
+        ${holdArchives ? "AND kind != 'archive'" : ''}
       ORDER BY next_run_at ASC, created_at ASC, id ASC
       LIMIT :limit`).all({ now, limit: candidateLimit, ...excludedParams });
     const claimed = [];

@@ -5,12 +5,14 @@ import path from 'node:path';
 // a restart in the middle loses the result. Before a deployment this file asks
 // the running server not to begin new generations; they stay queued and start
 // after the restart. It expires by itself, so an abandoned deployment can
-// never leave the site without generations.
+// never leave the site without generations. Once the last picture is drawn,
+// saves: true also keeps finished results waiting, so that none is being cut up
+// or stored when the server stops. A restart would not lose those, only delay them.
 const holdFile = dataDir => path.join(dataDir, 'generation-hold.json');
 
-export function setGenerationHold(dataDir, durationMs, now = Date.now()) {
+export function setGenerationHold(dataDir, durationMs, now = Date.now(), { saves = false } = {}) {
   const file = holdFile(dataDir);
-  writeFileSync(`${file}.tmp`, JSON.stringify({ expiresAt:now + durationMs }));
+  writeFileSync(`${file}.tmp`, JSON.stringify({ expiresAt:now + durationMs, saves }));
   renameSync(`${file}.tmp`, file);
 }
 
@@ -18,9 +20,17 @@ export function clearGenerationHold(dataDir) {
   rmSync(holdFile(dataDir), { force:true });
 }
 
+/** What a deployment keeps waiting: new generations, and saving finished results. */
+export function generationHoldState(dataDir, now = Date.now()) {
+  try {
+    const { expiresAt, saves } = JSON.parse(readFileSync(holdFile(dataDir), 'utf8'));
+    const active = Number(expiresAt) > now;
+    return { generations:active, saves:active && saves === true };
+  } catch { return { generations:false, saves:false }; }
+}
+
 export function generationHoldActive(dataDir, now = Date.now()) {
-  try { return Number(JSON.parse(readFileSync(holdFile(dataDir), 'utf8')).expiresAt) > now; }
-  catch { return false; }
+  return generationHoldState(dataDir, now).generations;
 }
 
 /** Whether stopping the server now would lose this generation. */

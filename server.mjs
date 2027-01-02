@@ -37,7 +37,7 @@ import { closeDatabase, openDatabase, resolveDbFile, sql, tx } from './lib/db.mj
 import { chargeGenerationBatchMicro, chargeGenerationMicro, configureLedger, markLlmBillingReconcile, recentCreditEntries, refundGenerationMicro, releaseLlmCredits, reserveLlmCredits, settleLlmCredits, walletOf } from './lib/ledger.mjs';
 import { onboardingPending } from './lib/onboarding.mjs';
 import { claimLegacyWorkspace, claimUploadIntent, decodeCursor, encodeCursor, completeUploadIntentWithAsset, configureCursors, countActiveUploadIntents, cancelUploadIntent, createSessionRecord, createSmsUser, createUploadIntent, deleteAsset, deleteDramaProject, deleteSession, expireUploadIntent, expireUploadIntents, findAsset, findAssetBySha256, findCloudAssets, listAssetsWithObjects, findDramaProject, findGeneration, findUploadIntent, findUserById, findUserByLogin, findUserByPhoneNumber, latestDramaProject, listAssetChanges, listAssets, listDramaProjects, listGenerations, listLyricsGenerations, listPendingAssetDeliveries, listPendingGenerations, listRecoverableUploadIntents, markAssetDeliveryPending, markAssetDeliveryReady, markUploadIntentFailed, parseLimit, purgeExpiredSessions, registerUser, saveAssetRecord, saveDramaProjectRecord, saveGenerationRecord, renewSession, updateUserProfile, userForSession } from './lib/store.mjs';
-import { clearGenerationHold, generationHoldActive, lostByRestart, prepareInterruptedResubmission } from './services/generation-hold.mjs';
+import { clearGenerationHold, generationHoldActive, generationHoldState, lostByRestart, prepareInterruptedResubmission } from './services/generation-hold.mjs';
 import { claimGenerationJobs, completeGenerationJob, createGenerationRequest, enqueueGenerationJob, findGenerationRequest, generationJobLeaseActive, generationQueueStats, releaseAbandonedGenerationJobs, rescheduleGenerationJob, renewGenerationJobLease, revokeGenerationJobs } from './repositories/generation-jobs.mjs';
 import { STORYBOARD_ENGINE_VERSION } from './lib/storyboard-engine.mjs';
 import { callLlm, isLlmConfigured, llmConfigFromEnv } from './lib/llm-client.mjs';
@@ -3082,12 +3082,13 @@ function drainGenerationLane(lane) {
   const active = [...activeGenerationJobs.values()].filter(job => job.lane === lane).length;
   const capacity = generationJobConcurrency[lane] - active;
   if (capacity <= 0) return;
-  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds], lane, holdNew:generationHoldActive(dataDir) });
+  const hold = generationHoldState(dataDir);
+  const jobs = claimGenerationJobs({ owner:generationJobOwner, limit:capacity, leaseMs:generationJobLeaseMs, excludeGenerationIds:[...activeGenerationIds], lane, holdNew:hold.generations, holdArchives:hold.saves });
   runtimeMetrics.generationJobsClaimed += jobs.length;
   for (const job of jobs) {
     activeGenerationIds.add(job.generationId);
     const promise = runtimeLifecycle.track(runGenerationJob(job));
-    activeGenerationJobs.set(job.id, { lane, promise, userId:job.userId, generationId:job.generationId });
+    activeGenerationJobs.set(job.id, { lane, kind:job.kind, promise, userId:job.userId, generationId:job.generationId });
     void promise.finally(() => {
       activeGenerationJobs.delete(job.id);
       activeGenerationIds.delete(job.generationId);
@@ -3271,6 +3272,7 @@ function metricsText() {
     activeGenerations: activeGenerations.size,
     activeGenerationJobs: activeGenerationJobs.size,
     generationHold: generationHoldActive(dataDir),
+    generationsBeingSaved: [...activeGenerationJobs.values()].filter(job => job.kind === 'archive').length,
     generationsLostByRestart: [...activeGenerationJobs.values()].filter(job => lostByRestart(findGeneration(job.userId, job.generationId))).length,
   };
   return Object.entries(values)
