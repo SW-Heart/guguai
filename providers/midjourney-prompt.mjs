@@ -92,12 +92,6 @@ export function hasStyleReference(task) {
   return Number(options.styleReferenceCount) > 0 || Boolean(options.styleCodes) || parseMidjourneyPrompt(task?.prompt).styles.length > 0;
 }
 
-/** The --q of a job: the chosen one, or else the one typed in the description. */
-export function midjourneyQuality(options, prompt) {
-  const chosen = Number(options?.quality || NUMERIC.q.default);
-  return chosen === NUMERIC.q.default ? Number(parseMidjourneyPrompt(prompt).numbers.q ?? chosen) : chosen;
-}
-
 const list = value => String(value || '').split(/\s+/).filter(Boolean);
 
 /** Reference links first, then the description, then the option flags.
