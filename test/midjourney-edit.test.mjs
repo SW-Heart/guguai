@@ -235,7 +235,9 @@ test('an edit goes to our own account first, in relax and then fast mode, and le
     const order = [], ids = [];
     for (let route; (route = midjourneyEditRoute({ env, excludeRouteIds:ids, failoverOnly:true }));) { ids.push(route.id); order.push(`${route.provider} ${route.upstreamModelId}`.trim()); }
     assert.deepEqual(order, ['mjapi', 'mjapi fast', 'apilio', 'ttapi']);
-    assert.equal(midjourneyEditRoute({ env, masked:true }).provider, 'ttapi');
+    const masked = [];
+    for (let route; (route = midjourneyEditRoute({ env, masked:true, excludeRouteIds:masked, failoverOnly:true }));) masked.push(route.id);
+    assert.deepEqual(masked, [ids[0], ids[1], ids[3]], 'Apilio cannot redraw an area');
     const job = { type:'image', provider:'mjapi', modelId:'midjourney-v8.2', imageRouteId:ids[0], midjourneyOptions:{ edit:true } };
     const next = (message, extra = {}) => nextImageRoute(job, Object.assign(new Error(message), extra), { selectImageRoute:() => null, selectEditRoute:options => midjourneyEditRoute({ env, ...options }) });
     assert.equal(next('消息包含敏感词汇').provider, 'apilio', 'both modes review alike');
@@ -256,4 +258,13 @@ test('every Midjourney option says what it does, and keeping the person points t
   for (const file of ['app.js', 'features/drama/director-workspace.js']) assert.ok(read(file).includes('state/midjourney-hints.js?v=1'), file);
   for (const text of ['保持参考图片中的人物不动 改变光影和色彩', '保持人物脸型不变，改变背景', '人物神态动作保持不动', '不要改变人物，只换背景', '衣服换成红色，脸不要变']) assert.equal(hints.asksToKeepPerson(text), true, text);
   for (const text of ['', '一个女孩在雨中奔跑', '保持画面干净，人物站在海边', '人物穿着红色长裙，背景是雪山']) assert.equal(hints.asksToKeepPerson(text), false, text);
+});
+
+test('an area painted over is described without what was removed from it', () => {
+  const ask = (prompt, painted = 'magenta') => midjourneyPrompt(task('midjourney', prompt, { masked:true }), [A], { thinking:false, painted });
+  const wanted = prompt => ask(prompt).match(/^Fill the solid magenta area with: (.*)\. Keep the rest of the picture exactly the same\. --ar 3:4 /)[1];
+  assert.equal(ask('a red hat --no feather', 'green'), `Fill the solid green area with: a red hat. Keep the rest of the picture exactly the same. --ar 3:4 --c 0 --s 100 --w 0 --no feather --edit ${A} --v 8.2`);
+  assert.equal(midjourneyPrompt(task('midjourney', 'a red hat', { masked:true }), [A], { thinking:false }), 'a red hat --c 0 --s 100 --w 0 --v 8.2', 'a cut-out picture is sent apart');
+  for (const text of ['把帽子去掉', '请删除文字。', 'remove the hat and scarf', 'Erase the logo.']) assert.match(wanted(text), /^the scene around it/, text);
+  for (const [text, left] of [['去掉这把剑，只留后面的树林', '只留后面的树林'], ['去掉帽子换成金色皇冠', '换成金色皇冠'], ['Remove the hat and add a crown', 'add a crown'], ['不要去掉眼镜，改成红色', '不要去掉眼镜，改成红色'], ['一束向日葵，没有叶子', '一束向日葵，没有叶子']]) assert.equal(wanted(text), left);
 });

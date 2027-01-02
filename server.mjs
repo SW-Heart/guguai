@@ -66,6 +66,7 @@ import { createAutodlProvider } from './providers/autodl.mjs';
 import { createAliyunVsrProvider } from './providers/aliyun-vsr.mjs';
 import { VIDEO_UPSCALE_MODEL_ID, VIDEO_UPSCALE_PROVIDER } from './public/features/generation/upscale.js';
 import { createVideoUpscaleService } from './services/video-upscale.mjs';
+import { paintCutOut, pasteRedrawnFiles } from './services/mask-paste.mjs';
 import { createImage4kService, image4kJob, image4kNeedsDrawingRoute, supports4k, useDrawingRoute } from './services/image-4k.mjs';
 import { createMaskedEditService } from './services/masked-edit.mjs';
 import { createMidjourneyActionService, supportsActions } from './services/midjourney-actions.mjs';
@@ -1491,6 +1492,13 @@ const mediaArchive = createMediaArchiveService({
   put:putObject,
   remove:deleteObject,
   splitImage:midjourneyGridService.splitImage,
+  // Our own account redraws the whole picture: only the area the user marked is kept of it.
+  finishImages:async (userId, task, files, jobDir) => {
+    if (!paintsMask(task)) return;
+    const asset = findAsset(userId, task.referenceAssetIds?.[0], task.referenceScope);
+    if (!asset) throw new Error('局部重画的原图已不存在');
+    await pasteRedrawnFiles(await ensureLocalAsset(userId, asset, jobDir), files);
+  },
   statFile:filePath => fs.stat(filePath),
   now,
 });
@@ -1765,7 +1773,8 @@ const needsLightReferences = task => task.imageRouteAdapter === 'tuzi-image' && 
 function isGeneratedImage(userId, asset) {
   return asset?.kind === 'image' && Boolean(asset.sourceGenerationId || (asset.sha256 && findAssetBySha256(userId, asset.sha256, asset.size, { generated:true })));
 }
-async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0, rules = null, light = false } = {}) {
+const paintsMask = task => Boolean(task.midjourneyOptions?.masked) && task.imageRouteAdapter === 'mjapi-image';
+async function stageImageReference(userId, task, asset, targetDir, { maxBytes:channelMaxBytes = 0, rules = null, light = false, paint = false } = {}) {
   // A public link sent through the API goes to the provider unchanged.
   if (asset.externalUrl) return asset.externalUrl;
   if (!r2Reference) throw storageUnavailable('r2-reference');
@@ -1782,6 +1791,12 @@ async function stageImageReference(userId, task, asset, targetDir, { maxBytes:ch
   let mimeType = asset.mimeType;
   try {
     task.referencePreparationStage = 'fit';
+    if (paint) {
+      const painted = await paintCutOut(await fs.readFile(sourceFile));
+      sourceFile = path.join(targetDir, `${asset.id}-painted.png`);
+      await fs.writeFile(sourceFile, painted.buffer, { mode:0o600 });
+      task.maskPaint = painted.color;
+    }
     if (rules) ({ file:sourceFile, mimeType } = await referenceImageFitter.fitToRules(sourceFile, mimeType, rules, targetDir));
     if (light) {
       // Only makes the download quicker, so a picture that cannot be made smaller is sent as it is.
@@ -1844,7 +1859,7 @@ async function resolveImageRefs(userId, ids, task = {}) {
         if (task.midjourneyOptions?.edit) throw new Error('参考图片准备失败：角色图已不存在');
         continue;
       }
-      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes, light:needsLightReferences(task) }));
+      if (!staged.has(id)) staged.set(id, await stageImageReference(userId, task, asset, jobDir, { maxBytes, light:needsLightReferences(task), paint:paintsMask(task) }));
       refs.push(staged.get(id));
     }
     return refs;

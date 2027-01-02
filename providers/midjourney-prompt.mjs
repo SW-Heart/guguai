@@ -92,21 +92,35 @@ export function hasStyleReference(task) {
   return Number(options.styleReferenceCount) > 0 || Boolean(options.styleCodes) || parseMidjourneyPrompt(task?.prompt).styles.length > 0;
 }
 
+// "Remove the sword": the area is covered already, so naming what was there only draws it again.
+const REMOVAL_EN = /\b(?:remove|delete|erase|take away|get rid of)\b.*?(?=[,.;，。；\n]|\b(?:and|then)\s+(?:then\s+)?(?:add|put|replace|draw|make|show|leave|keep|use|turn|change)\b|$)/gi;
+const REMOVAL_ZH = /[^,.;，。；\n]{0,20}?(?:去掉|去除|删掉|删除|删去|移除|移走|擦掉|抹掉|消除)[^,.;，。；\n]*?(?=[,.;，。；\n]|(?:并|然后|再)?(?:换成|改成|变成|加上|画上|只留|只保留)|$)/g;
+const KEEPS = /(?:不|别|勿|无需)[^,.;，。；\n]{0,12}?(?:去掉|去除|删|移除|移走|擦掉|抹掉|消除)|\b(?:not|don['’]t|never|without)\s+(?:\w+\s+)?(?:remov|delet|eras|tak|get)/i;
+const trimmed = text => text.replace(/\s+/g, ' ').replace(/^[\s,.;，。；]+|[\s,.;，。；!！]+$/g, '').replace(/^(?:and|then)\s+/i, '');
+
+/** What to ask for in an area painted over in a flat colour. */
+function paintedAreaPrompt(text, color) {
+  const wanted = KEEPS.test(text) ? trimmed(text) : trimmed(text.replace(REMOVAL_EN, ' ').replace(REMOVAL_ZH, ' '));
+  return `Fill the solid ${color} area with: ${wanted || 'the scene around it, continued naturally as if nothing had been there'}. Keep the rest of the picture exactly the same.`;
+}
+
 const list = value => String(value || '').split(/\s+/).filter(Boolean);
 
 /** Reference links first, then the description, then the option flags.
  * Style images are the last styleReferenceCount references of the job;
  * channels that cannot take a style reference draw the picture without it.
  * In an edit the pictures are the characters to keep, not image prompts;
- * with a mask the picture is sent apart from the prompt and sets the shape.
+ * with a mask the picture is sent apart from the prompt and sets the shape,
+ * unless painted names the flat colour that covers the area to redraw.
  * thinking says whether the channel may be sent --thinking. */
-export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true } = {}) {
+export function midjourneyPrompt(task, allRefs, { styleReferences = false, thinking = true, painted = '' } = {}) {
   const options = task.midjourneyOptions || {};
+  const cutOut = options.masked && !painted;
   // Some versions have their edits drawn by another one.
   const model = midjourneyModel(options.edit ? midjourneyEditModelId(task.modelId) : task.modelId);
   const version = options.edit && model ? model.version : options.version;
   const styleStart = allRefs.length - Math.min(allRefs.length, Number(options.styleReferenceCount) || 0);
-  const refs = options.masked ? [] : allRefs.slice(0, styleStart).slice(0, 7);
+  const refs = cutOut ? [] : allRefs.slice(0, styleStart).slice(0, 7);
   // The editor stores image mentions as Image1/Image2 tokens. MJ expects the
   // staged image URLs at the beginning of the prompt instead. In an edit they
   // say which picture is meant ("the man of image 1 wears image 2"), so they stay.
@@ -121,7 +135,7 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
     return atDefault && typed.numbers[name] !== undefined ? typed.numbers[name] : chosen;
   };
   const add = name => { const value = number(name); if (value !== undefined && value !== '') flags.push(`--${name} ${value}`); };
-  if (options.aspectRatio && !options.masked) flags.push(`--ar ${options.aspectRatio}`);
+  if (options.aspectRatio && !cutOut) flags.push(`--ar ${options.aspectRatio}`);
   add('c');
   if (model?.quality !== false) add('q');
   add('s');
@@ -148,5 +162,6 @@ export function midjourneyPrompt(task, allRefs, { styleReferences = false, think
   // Drafts only come in the standard size.
   if (!options.edit && options.resolution !== '2k' && (options.draft || typed.switches.has('draft'))) flags.push('--draft');
   if (options.resolution === '2k') flags.push('--hd');
-  return [...(edits.length ? [] : refs), withoutWordDashes(typed.text), flags.join(' ')].filter(Boolean).join(' ').trim();
+  const text = withoutWordDashes(typed.text);
+  return [...(edits.length ? [] : refs), painted ? paintedAreaPrompt(text, painted) : text, flags.join(' ')].filter(Boolean).join(' ').trim();
 }
