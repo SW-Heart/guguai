@@ -281,7 +281,7 @@ export function createTuziMidjourneyProvider({
     const editing = Boolean(task.midjourneyOptions?.edit);
     if (editing && refs.length <= (Number(task.midjourneyOptions.styleReferenceCount) || 0) && !parseMidjourneyPrompt(task.prompt).edits.length) throw terminal('参考图片准备失败：角色图已不存在');
     const asV82 = isV82Backup(task) || (!editing && provider === APILIO_PROVIDER && task.modelId === 'midjourney');
-    const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true, thinking:!editing }));
+    const prompt = withoutStrandedHyphens(midjourneyPrompt(asV82 ? drawnAsV82(task) : task, refs, { styleReferences:true, thinking:!editing, painted:task.midjourneyOptions?.masked ? task.maskPaint : '' }));
     let taskId;
     try {
       // A refused prompt was not accepted, so sending it once more never draws, or costs, twice.
