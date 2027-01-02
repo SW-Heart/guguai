@@ -20,7 +20,9 @@ export const isMidjourneyDraft = task => Boolean(task?.midjourneyOptions?.draft 
  * makes 2.7K of the standard ones it draws.
  */
 export function supports4k(task, result) {
-  return Boolean(task?.imageRouteAdapter !== 'apilio-image' && result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k && !isMidjourneyDraft(task));
+  return Boolean(task?.imageRouteAdapter !== 'apilio-image' && result?.upscalable && midjourneyModel(task?.modelId)?.upscale4k && !isMidjourneyDraft(task)
+    // Only the redrawn area of it was kept.
+    && !task.midjourneyOptions?.masked);
 }
 
 /** What a later upscale needs to reach the job that drew the picture. */

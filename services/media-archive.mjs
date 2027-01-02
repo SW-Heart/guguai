@@ -29,6 +29,7 @@ export function createMediaArchiveService({
   put,
   remove,
   splitImage,
+  finishImages,
   statFile,
   now,
 }) {
@@ -163,6 +164,7 @@ export function createMediaArchiveService({
         await downloadFile(resultUrl, compositeFile, 4, { headers:generationSourceHeaders(leadTask, resultUrl), kind:'image' });
         await splitImage(compositeFile, outputFiles);
       }
+      await finishImages?.(userId, leadTask, outputFiles, jobDir);
       return inParallel(orderedTasks, async (outputTask, index) => {
         assertGenerationJobLease(leadTask, leaseGuard);
         const assetId = outputTask.assetId || `generation-${outputTask.id}`;
