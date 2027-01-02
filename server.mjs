@@ -116,7 +116,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, LAST_EDIT_ROUTE_ID, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, LAST_EDIT_ROUTE_ID, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, ownMidjourneyAccount, ownMidjourneyGateway, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS, tuziRefusedService } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -130,6 +130,7 @@ import { appendSystemEvent } from './lib/audit.mjs';
 import { startStallMonitor } from './lib/stall-monitor.mjs';
 import { handleClientErrorReport, installServerErrorCapture, isClientAbort, reportServerError } from './lib/error-tracker.mjs';
 import { backfillIssues, pruneErrorHistory } from './lib/error-issues.mjs';
+import { OWN_ACCOUNT_CHECK_MS, readOwnAccountHealth } from './services/own-midjourney-account.mjs';
 import { dispatchNewUserNotification, notifyGenerationFailure, notifySmsAlert } from './lib/feishu.mjs';
 import { putSupportLogObject, supportLogMaxBytes, supportLogObjectKey, supportLogStorageReady, SUPPORT_LOG_MIME } from './lib/support-logs.mjs';
 import {
@@ -2478,7 +2479,8 @@ async function failGeneration(userId, task, error) {
   // Update channel health first; the job then retries its channel once and
   // moves on to the next one while it is still inside its retry window.
   trackModelRouteFailure(task, error);
-  trackImageRouteFailure(task, error);
+  // A locked account is skipped as a whole, so it does not count against its channel.
+  if (task.provider !== 'mjapi' || !ownMidjourneyAccount.refused(error)) trackImageRouteFailure(task, error);
   const at = now();
   if (task.provider === 'tuzi' && midjourneyModel(task.modelId) && task.providerTaskId && error.pollTimedOut && error.neverStarted && tuziMidjourneyStall.report(task)) {
     console.warn('[image-routes] Tuzi stopped drawing Midjourney, new jobs use the other channels', { generationId:task.id, taskId:task.providerTaskId });
@@ -3162,6 +3164,24 @@ async function recoverPendingGenerations() {
   if (pending.length) {
     console.log(`[recovery] 待恢复 ${pending.length} 已入队 ${scheduled} 待核对 ${awaitingReconciliation} 退款对账 ${refundReconciliations} 耗时 ${Date.now() - startedAt}ms`);
   }
+}
+
+function startOwnMidjourneyAccountCheck() {
+  let unreadable = false;
+  const run = async () => {
+    try {
+      const gateway = ownMidjourneyGateway();
+      if (gateway) await ownMidjourneyAccount.check(() => readOwnAccountHealth(gateway));
+      unreadable = false;
+    } catch (error) {
+      if (!unreadable) console.warn('[image-routes] our own Midjourney account could not be checked', error.message);
+      unreadable = true;
+    }
+  };
+  const timer = setInterval(run, OWN_ACCOUNT_CHECK_MS);
+  timer.unref();
+  runtimeLifecycle.registerTimer(timer);
+  void run();
 }
 
 function startGenerationRecoverySweeper() {
@@ -4152,6 +4172,7 @@ if (isMainModule && process.env.NODE_ENV !== 'test') {
     generationRecoverySweeper = startGenerationRecoverySweeper();
     generationJobPoller = startGenerationJobPoller();
     startTuziMidjourneyStallProbe();
+    startOwnMidjourneyAccountCheck();
     startVideoUpscaleSourceSweeper();
     startMediaRetentionSweeper();
     apiPlatformSweeper = startApiPlatformSweeper();
