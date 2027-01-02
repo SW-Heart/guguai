@@ -57,6 +57,7 @@ test('Tuzi polling waits on an empty status and returns the grid with its four s
 test('a stuck job is given up after 3 minutes, or 4 in 2K, and its last state is logged; follow-ups wait longer', async () => {
   assert.equal(tuziMidjourneyMaxPollMs({ midjourneyOptions:{ resolution:'1k' } }), 180_000);
   assert.equal(tuziMidjourneyMaxPollMs(task()), 240_000);
+  assert.deepEqual(['1k', '2k'].map(resolution => tuziMidjourneyMaxPollMs({ provider:MJAPI_PROVIDER, midjourneyOptions:{ resolution } }) / 60_000), [9, 11], 'a line of 3 minutes comes first');
   for (const followUp of [{ image4k:{} }, { midjourneyAction:{ kind:'vary' } }]) assert.equal(tuziMidjourneyMaxPollMs({ ...task(), ...followUp }), undefined);
   const provider = createTuziMidjourneyProvider({
     baseUrl:'https://tuzi.example', apiKey:'key', fetchJson:async () => ({ status:'', progress:'0%', description:'waiting' }), sleep:async () => {},
@@ -343,5 +344,5 @@ test('our own account returns the grid alone, offers follow-ups on it, and names
     assert.deepEqual(pressed, [group.buttons[2].customId, picked.buttons[button].customId]);
   }
   const limit = imageUpstreamModelId => tuziMidjourneyMaxPollMs({ provider:'mjapi', imageUpstreamModelId, midjourneyOptions:{ resolution:'1k' } });
-  assert.deepEqual([limit(undefined), limit('fast')], [360_000, 180_000]);
+  assert.deepEqual([limit(undefined), limit('fast')], [540_000, 180_000]);
 });

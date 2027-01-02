@@ -114,7 +114,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, LAST_EDIT_ROUTE_ID, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, ownMidjourneyAccount, ownMidjourneyGateway, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, LAST_EDIT_ROUTE_ID, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, ownMidjourneyAccount, ownMidjourneyGateway, ownMidjourneyPace, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS, tuziRefusedService } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -3168,7 +3168,7 @@ function startOwnMidjourneyAccountCheck() {
   const run = async () => {
     try {
       const gateway = ownMidjourneyGateway();
-      if (gateway) await ownMidjourneyAccount.check(() => readOwnAccountHealth(gateway));
+      if (gateway) ownMidjourneyPace.update((await ownMidjourneyAccount.check(() => readOwnAccountHealth(gateway))).fastTime);
       unreadable = false;
     } catch (error) {
       if (!unreadable) console.warn('[image-routes] our own Midjourney account could not be checked', error.message);
