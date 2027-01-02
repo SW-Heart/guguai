@@ -226,6 +226,26 @@ test('an edit goes to Apilio relax first and to TTAPI when Apilio refuses, break
   }
 });
 
+test('an edit goes to our own account first, in relax and then fast mode, and leaves it when refused', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mj-edit-own-'));
+  openDatabase({ file:path.join(dir, 'studio.db') });
+  try {
+    ensureDefaultModelRoutes(); ensureDefaultImageRoutes();
+    const env = { MJAPI_API_KEY:'x', APILIO_API_KEY:'x', TTAPI_API_KEY:'x' };
+    const order = [], ids = [];
+    for (let route; (route = midjourneyEditRoute({ env, excludeRouteIds:ids, failoverOnly:true }));) { ids.push(route.id); order.push(`${route.provider} ${route.upstreamModelId}`.trim()); }
+    assert.deepEqual(order, ['mjapi', 'mjapi fast', 'apilio', 'ttapi']);
+    assert.equal(midjourneyEditRoute({ env, masked:true }).provider, 'ttapi');
+    const job = { type:'image', provider:'mjapi', modelId:'midjourney-v8.2', imageRouteId:ids[0], midjourneyOptions:{ edit:true } };
+    const next = (message, extra = {}) => nextImageRoute(job, Object.assign(new Error(message), extra), { selectImageRoute:() => null, selectEditRoute:options => midjourneyEditRoute({ env, ...options }) });
+    assert.equal(next('消息包含敏感词汇').provider, 'apilio', 'both modes review alike');
+    assert.equal(next('timed out', { pollTimedOut:true }).id, ids[1]);
+  } finally {
+    closeDatabase({ checkpoint:false });
+    rmSync(dir, { recursive:true, force:true });
+  }
+});
+
 test('every Midjourney option says what it does, and keeping the person points to an edit', () => {
   const read = file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
   const canvas = read('features/drama/director-workspace.js'), html = read('index.html');

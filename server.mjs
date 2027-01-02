@@ -115,7 +115,7 @@ import { musicSongPrice, currentPricing, pricingSnapshot, modelPrice, videoBilli
 import { claimTrial, takeTrialUse, trialStatus, trialUsesLeft } from './lib/trial-passes.mjs';
 import { discountEntryFields, discountedSnapshot, discountRate, userModelDiscountBp } from './lib/user-discounts.mjs';
 import { NANO_BANANA_MODELS, nanoBananaModel } from './lib/nano-banana.mjs';
-import { APILIO_EDIT_ROUTE_ID, ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
+import { ensureDefaultImageRoutes, FULL_MIDJOURNEY_ADAPTERS, LAST_EDIT_ROUTE_ID, midjourneyEditRoute, imageRouteHealth, imageRouteModel, imageRouteTaskFields, imageRouteUsable, relaxRouteFor4k, restoreTuziMidjourneyStall, selectImageRoute, STYLE_REFERENCE_ADAPTERS, tuziMidjourneyStall } from './lib/image-routes.mjs';
 import { TUZI_STALL_PROBE_MS, tuziRefusedService } from './services/tuzi-midjourney-stall.mjs';
 import { imageChannelFailure, nextImageRoute } from './services/image-route-failover.mjs';
 import { IMAGE_MODEL_DESCRIPTIONS, isModelEnabled, isImageModelAvailable, listModelControls, modelControl, publicVideoCapabilitiesWithControls, validateControlledVideoRequest as validateVideoRequest, withModelDescriptions } from './lib/model-controls.mjs';
@@ -2454,7 +2454,7 @@ function trackModelRouteSuccess(task) {
 // variation says nothing about drawing, so it never pauses the channel. An edit
 // only pauses the channel that has another one behind it.
 function trackImageRouteFailure(task, error) {
-  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || (task.midjourneyOptions?.edit && task.imageRouteId !== APILIO_EDIT_ROUTE_ID) || !imageRouteModel(task.modelId)?.failover) return;
+  if (task?.type !== 'image' || !task.imageRouteId || task.midjourneyAction || (task.midjourneyOptions?.edit && task.imageRouteId === LAST_EDIT_ROUTE_ID) || !imageRouteModel(task.modelId)?.failover) return;
   if ((task.generationAttempts || []).some(attempt => attempt.imageRouteId === task.imageRouteId)) return;
   if (imageChannelFailure(error) === 'fault' && imageRouteHealth.failed(task.imageRouteId)) console.warn('[image-routes] route paused', { routeId:task.imageRouteId, generationId:task.id });
 }
