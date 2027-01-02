@@ -1,4 +1,3 @@
-import { midjourneyQuality } from '../providers/midjourney-prompt.mjs';
 import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
@@ -418,29 +417,21 @@ test('a description our own account refuses goes on to the next channel, not to 
   } finally { delete process.env.MJAPI_API_KEY; }
 });
 
-test('our own account takes descriptions of up to 4096 characters in every version', () => {
+test('our own account takes descriptions of any length in every version', () => {
   process.env.MJAPI_API_KEY = 'mjapi-test';
   try {
-    for (const modelId of ['midjourney-v8.2', 'midjourney-niji-8']) {
-      const pick = (textLength, promptLength = textLength) => selectImageRoute(modelId, { textLength, promptLength, resolution:'1k' }).provider;
-      assert.deepEqual([pick(1025), pick(4096, 4700), pick(4097)], ['mjapi', 'mjapi', 'tuzi'], modelId);
+    for (const modelId of ['midjourney', 'midjourney-v8.2', 'midjourney-niji-8']) {
+      const pick = length => selectImageRoute(modelId, { textLength:length, promptLength:length + 700, resolution:'1k' }).provider;
+      assert.deepEqual([pick(1025), pick(4097), pick(6000)], ['mjapi', 'mjapi', 'mjapi'], modelId);
     }
-    const v9 = listImageRoutes().filter(route => route.modelId === 'midjourney');
-    const own = (textLength, asV82) => selectImageRoute('midjourney', { textLength, promptLength:textLength + 300, resolution:'1k', failoverOnly:true,
-      excludeRouteIds:v9.filter(route => route.provider !== 'mjapi' || route.upstreamModelId.startsWith('v8.2') !== asV82).map(route => route.id) })?.provider;
-    assert.deepEqual([own(4096, false), own(4097, false), own(4096, true), own(4097, true)], ['mjapi', undefined, 'mjapi', undefined]);
   } finally { delete process.env.MJAPI_API_KEY; }
 });
 
-test('V9 jobs of another quality, chosen or typed, go past our own account, also after a failure', () => {
+test('V9 jobs with --q go to our own account too, also after another channel failed', () => {
   process.env.MJAPI_API_KEY = 'mjapi-test';
   try {
-    assert.deepEqual([midjourneyQuality({ quality:'1' }, 'a cat'), midjourneyQuality({ quality:'4' }, 'a cat'), midjourneyQuality({ quality:'1' }, 'a cat --quality 2')], [1, 4, 2]);
-    const pick = (modelId, quality) => selectImageRoute(modelId, { resolution:'1k', midjourneyQuality:quality }).provider;
-    assert.deepEqual([pick('midjourney', 1), pick('midjourney', 4), pick('midjourney-v8.2', 4)], ['mjapi', 'tuzi', 'mjapi']);
-    const task = { type:'image', modelId:'midjourney', prompt:'a cat --q 4', midjourneyOptions:{ resolution:'1k', quality:'1' }, ...imageRouteTaskFields(tuzi) };
+    const task = { type:'image', modelId:'midjourney', prompt:'a cat --q 4', midjourneyOptions:{ resolution:'1k', quality:'4' }, ...imageRouteTaskFields(tuzi) };
     task.generationAttempts = [1, 2, 3].map(() => ({ provider:'tuzi', imageRouteId:tuzi.id }));
-    const next = nextImageRoute(task, limited(), { selectImageRoute });
-    assert.equal(next.provider, 'tuzi');
+    assert.equal(nextImageRoute(task, limited(), { selectImageRoute }).provider, 'mjapi');
   } finally { delete process.env.MJAPI_API_KEY; }
 });
