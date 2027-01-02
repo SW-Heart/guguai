@@ -226,19 +226,20 @@ test('an edit goes to Apilio relax first and to TTAPI when Apilio refuses, break
   }
 });
 
-test('an edit goes to our own account first, in relax and then fast mode, and leaves it when refused', () => {
+test('an edit goes to our own account first, 2K in relax and standard in fast mode, and leaves it when refused', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'mj-edit-own-'));
   openDatabase({ file:path.join(dir, 'studio.db') });
   try {
     ensureDefaultModelRoutes(); ensureDefaultImageRoutes();
     const env = { MJAPI_API_KEY:'x', APILIO_API_KEY:'x', TTAPI_API_KEY:'x' };
     const order = [], ids = [];
-    for (let route; (route = midjourneyEditRoute({ env, excludeRouteIds:ids, failoverOnly:true }));) { ids.push(route.id); order.push(`${route.provider} ${route.upstreamModelId}`.trim()); }
+    for (let route; (route = midjourneyEditRoute({ env, resolution:'2k', excludeRouteIds:ids, failoverOnly:true }));) { ids.push(route.id); order.push(`${route.provider} ${route.upstreamModelId}`.trim()); }
     assert.deepEqual(order, ['mjapi', 'mjapi fast', 'apilio', 'ttapi']);
+    assert.equal(midjourneyEditRoute({ env, resolution:'1k' }).id, ids[1]);
     const masked = [];
-    for (let route; (route = midjourneyEditRoute({ env, masked:true, excludeRouteIds:masked, failoverOnly:true }));) masked.push(route.id);
+    for (let route; (route = midjourneyEditRoute({ env, masked:true, resolution:'2k', excludeRouteIds:masked, failoverOnly:true }));) masked.push(route.id);
     assert.deepEqual(masked, [ids[0], ids[1], ids[3]], 'Apilio cannot redraw an area');
-    const job = { type:'image', provider:'mjapi', modelId:'midjourney-v8.2', imageRouteId:ids[0], midjourneyOptions:{ edit:true } };
+    const job = { type:'image', provider:'mjapi', modelId:'midjourney-v8.2', imageRouteId:ids[0], midjourneyOptions:{ edit:true, resolution:'2k' } };
     const next = (message, extra = {}) => nextImageRoute(job, Object.assign(new Error(message), extra), { selectImageRoute:() => null, selectEditRoute:options => midjourneyEditRoute({ env, ...options }) });
     assert.equal(next('消息包含敏感词汇').provider, 'apilio', 'both modes review alike');
     assert.equal(next('timed out', { pollTimedOut:true }).id, ids[1]);
