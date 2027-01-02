@@ -92,6 +92,8 @@ import { serveSeoRoute } from './server/seo.mjs';
 import { serveApiSitePage } from './server/api-site-pages.mjs';
 import { createAuthRouteHandler } from './server/routes/auth.mjs';
 import { createAccountRouteHandler } from './server/routes/account.mjs';
+import { createSupportChatRouteHandler } from './server/routes/support-chat.mjs';
+import { closeAllSupportStreams } from './lib/support-chat-hub.mjs';
 import { createDramaRouteHandler } from './server/routes/drama.mjs';
 import { createFilesRouteHandler } from './server/routes/files.mjs';
 import { createGenerationRouteHandler } from './server/routes/generations.mjs';
@@ -3397,6 +3399,12 @@ const dramaRoute = createDramaRouteHandler({
   charLength,
   optimizeShotPrompt,
 });
+const supportChatRoute = createSupportChatRouteHandler({
+  bodyJson,
+  bodyBuffer,
+  sendJson,
+  requireUser,
+});
 const filesRoute = createFilesRouteHandler({
   bodyJson,
   bodyBuffer,
@@ -4020,6 +4028,7 @@ const server = http.createServer(async (req, res) => {
     if (desktopAppOnly && url.pathname.startsWith('/api/') && !isDesktopRequest(req) && !websiteApiAllowed(url.pathname) && !isApiSiteRequest(req)) return sendJson(res, 404, { error: '请使用 GuGu AI 客户端' });
     if (await authRoute(req, res, url)) return;
     if (await accountRoute(req, res, url)) return;
+    if (await supportChatRoute(req, res, url)) return;
 
     // Older desktop clients did not record a workspace origin on server
     // metadata. Claim only records whose asset IDs are already present in the
@@ -4058,6 +4067,7 @@ async function shutdownServer() {
   if (shuttingDown) return;
   shuttingDown = true;
   serverDraining = true;
+  closeAllSupportStreams();
   await agentRuntime.stop();
   clearInterval(sessionSweeper);
   clearInterval(uploadSweeper);

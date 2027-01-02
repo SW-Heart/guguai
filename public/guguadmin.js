@@ -37,7 +37,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
   };
   const { request: requestApi } = createApiClient({ scopeHeaders: () => state.csrf ? { 'X-CSRF-Token': state.csrf } : {}, responseShapeFor: () => 'object' });
 
-  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', trialCodes: '新用户体验', announcements: '消息通知', feedback: '建议与需求', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
+  const viewTitles = { overview: '总览', users: '用户管理', orders: '付费订单', invites: '兑换码', trialCodes: '新用户体验', announcements: '消息通知', supportChat: '在线客服', feedback: '建议与需求', textModels:'文本模型', models: '模型与价格', credentials: '渠道与 Key', issues: '异常中心', logs: '日志中心' };
   const routeModelLabels = {
     'wan-3.0': 'Wan 3.0',
     'wan-3.0-value': 'Wan 3.0 特价',
@@ -667,7 +667,111 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
   enhanceSelects();
 
   /* ---------- 会话、导航 ---------- */
+  let adminSupportChat = null;
+  let adminSupportStream = null;
+  let adminSupportReconnectTimer = 0;
+  let pendingSupportConversationId = '';
+
+  function renderSupportBadge(summary = {}) {
+    const count = Number(summary?.unreadMessages ?? summary?.waitingConversations ?? 0) || 0;
+    const badge = $('[data-support-unread]');
+    if (!badge) return;
+    badge.hidden = !count;
+    badge.textContent = count > 99 ? '99+' : String(count);
+    if (count) badge.setAttribute('aria-label', `${count} 条未读客服消息`); else badge.removeAttribute('aria-label');
+  }
+
+  async function refreshSupportBadge() {
+    if (!state.admin) return;
+    try { renderSupportBadge(await api('/api/admin/support-chat/unread')); } catch {}
+  }
+
+  function disconnectAdminSupportStream() {
+    clearTimeout(adminSupportReconnectTimer);
+    adminSupportReconnectTimer = 0;
+    if (adminSupportStream) {
+      try { adminSupportStream.close(); } catch {}
+      adminSupportStream = null;
+    }
+  }
+
+  function connectAdminSupportStream() {
+    if (!state.admin || typeof EventSource === 'undefined') return;
+    disconnectAdminSupportStream();
+    const source = new EventSource('/api/admin/support-chat/stream');
+    adminSupportStream = source;
+    source.addEventListener('connected', event => {
+      try {
+        const data = JSON.parse(event.data || '{}');
+        if (data.unreadSummary) renderSupportBadge(data.unreadSummary);
+      } catch {}
+    });
+    source.addEventListener('message', event => {
+      try {
+        const data = JSON.parse(event.data || '{}');
+        if (data.unreadSummary) renderSupportBadge(data.unreadSummary);
+        adminSupportChat?.handleStreamEvent('message', data);
+        if (data.message?.senderType === 'user') {
+          if (state.view !== 'supportChat') toast('收到新的客服咨询消息');
+          if (document.hidden) document.title = `【新客服消息】${viewTitles[state.view] || '管理后台'} · GuGu 管理后台`;
+        }
+      } catch {}
+    });
+    source.addEventListener('read', event => {
+      try {
+        const data = JSON.parse(event.data || '{}');
+        if (data.unreadSummary) renderSupportBadge(data.unreadSummary);
+        adminSupportChat?.handleStreamEvent('read', data);
+      } catch {}
+    });
+    source.addEventListener('conversation', event => {
+      try {
+        const data = JSON.parse(event.data || '{}');
+        if (data.unreadSummary) renderSupportBadge(data.unreadSummary);
+        adminSupportChat?.handleStreamEvent('conversation', data);
+      } catch {}
+    });
+    source.onerror = () => {
+      if (adminSupportStream !== source) return;
+      try { source.close(); } catch {}
+      adminSupportStream = null;
+      if (state.admin) {
+        clearTimeout(adminSupportReconnectTimer);
+        adminSupportReconnectTimer = setTimeout(() => { if (state.admin) connectAdminSupportStream(); }, 4000);
+      }
+    };
+  }
+
+  async function loadSupportChat() {
+    if (!adminSupportChat) {
+      const { createAdminSupportChat } = await import('./features/admin/support-chat.js?v=1');
+      adminSupportChat = createAdminSupportChat({
+        api, esc, toast, toastError, pageHead, pill, icon, date, money, copyText,
+        showCreditAdjustment,
+        jumpToTaskLog: taskId => {
+          state.logCategory = 'generations';
+          state.filters.logs.taskId = taskId;
+          state.view = '';
+          navigate('logs');
+        },
+        onUnreadSummary: renderSupportBadge,
+      });
+    }
+    const targetId = pendingSupportConversationId;
+    pendingSupportConversationId = '';
+    await adminSupportChat.mount($('#view-supportChat'), { initialConversationId: targetId });
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.admin && state.view && viewTitles[state.view]) {
+      document.title = `${viewTitles[state.view]} · GuGu 管理后台`;
+    }
+  });
+
   function showLogin(message = '') {
+    disconnectAdminSupportStream();
+    adminSupportChat?.unmount();
+    $('#adminApp')?.classList.remove('is-support-chat');
     logDrawer.close();
     disposeLogHeader();
     clearTimeout(logRefreshTimer);
@@ -693,8 +797,16 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
     }
   }
 
-  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, trialCodes:async()=>{const {loadTrialCodes}=await import('./features/admin/trial-codes.js?v=1');return loadTrialCodes({root:$('#view-trialCodes'),api,esc,toast,pageHead,showAdminDialog,icon,date,idText,copyText});}, announcements: loadAnnouncements, feedback: loadFeedback, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
-  const viewFromHash = () => { const name = location.hash.replace(/^#\/?/, ''); return loaders[name] ? name : 'overview'; };
+  const loaders = { textModels:async()=>{const {loadTextModels}=await import('./features/admin/text-models.js?v=5');return loadTextModels({root:$('#view-textModels'),api,esc,toast,pageHead,showAdminDialog});}, overview: loadOverview, users: loadUsers, orders: loadOrders, invites: loadInvites, trialCodes:async()=>{const {loadTrialCodes}=await import('./features/admin/trial-codes.js?v=1');return loadTrialCodes({root:$('#view-trialCodes'),api,esc,toast,pageHead,showAdminDialog,icon,date,idText,copyText});}, announcements: loadAnnouncements, supportChat: loadSupportChat, feedback: loadFeedback, precheck: loadPrecheck, models: loadModels, credentials: loadCredentials, issues: loadIssues, logs: loadLogs };
+  const viewFromHash = () => {
+    const raw = location.hash.replace(/^#\/?/, '');
+    const [name, queryText = ''] = raw.split('?');
+    if (name === 'supportChat' && queryText) {
+      const id = new URLSearchParams(queryText).get('id') || '';
+      if (id) pendingSupportConversationId = id;
+    }
+    return loaders[name] ? name : 'overview';
+  };
   function scrollAdminToTop() {
     const scroller = document.scrollingElement || document.documentElement;
     scroller.scrollTop = 0;
@@ -708,6 +820,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
   function showView(name, { force = false } = {}) {
     if (!loaders[name]) return;
     if (state.view === name && !force) return;
+    if (state.view === 'supportChat' && name !== 'supportChat') adminSupportChat?.unmount();
     disposeLogHeader();
     logDrawer.close();
     if (name === 'models') {
@@ -728,6 +841,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
       if (active) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
     });
     $$('.view').forEach(view => view.classList.toggle('hidden', view.id !== `view-${name}`));
+    $('#adminApp')?.classList.toggle('is-support-chat', name === 'supportChat');
     loaders[name]();
   }
   function enterApp(result) {
@@ -741,6 +855,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
     state.logUnread = {};
     showView(viewFromHash(), { force: true });
     refreshLogUnread();
+    connectAdminSupportStream();
   }
 
   // 全局委托：复制、页面跳转。
@@ -1081,7 +1196,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
     });
   }
 
-  async function showCreditAdjustment(id, existingUser = null) {
+  async function showCreditAdjustment(id, existingUser = null, onDone = null) {
     let user = existingUser;
     if (!user) {
       try { user = (await api(`/api/admin/users/${encodeURIComponent(id)}`)).user; } catch (error) { toastError(error); return; }
@@ -1118,7 +1233,8 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
       onSubmit: async values => {
         const result = await api(`/api/admin/users/${encodeURIComponent(id)}/credit-adjustments`, { method: 'POST', body: JSON.stringify({ amount: String(values.amount).trim(), note: values.note, reasonCode: values.reasonCode, idempotencyKey: crypto.randomUUID() }) });
         toast(`调账完成，当前余额 ${money(result.balance)}`);
-        await fetchUsers();
+        if (typeof onDone === 'function') await onDone(result);
+        else await fetchUsers();
       },
     });
   }
@@ -3113,6 +3229,7 @@ import { createUsageDashboard } from './features/admin/usage-dashboard.js?v=1';
     clearTimeout(logUnreadTimer);
     if (!state.admin) return;
     void refreshFeedbackBadge();
+    void refreshSupportBadge();
     void refreshIssueBadge();
     const seen = readLogSeen();
     const params = new URLSearchParams();

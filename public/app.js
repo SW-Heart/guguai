@@ -40,6 +40,7 @@ import { mediaRatio, rememberMediaRatio } from './features/media/media-ratio.js?
 import { createOffscreenImages } from './features/media/offscreen-images.js?v=1';
 import { imageThumbnailUrl } from './features/media/thumbnail-url.js?v=2';
 import { createSupportLogController } from './features/support/controller.js?v=3';
+import { createSupportChatController } from './features/support/chat-controller.js?v=1';
 import { createFeedbackController } from './features/feedback/controller.js?v=1';
 import { createDesktopUpdateExit } from './platform/desktop-update-exit.js?v=3';
 import { createProjectLibrary, openProjectTypeDialog } from './features/projects/library.js?v=5';
@@ -243,6 +244,17 @@ $('#onboardingButton').onclick = event => {
   onboardingController.openWelcome();
 };
 const supportLogController = createSupportLogController({ api, toast, closeNotifications:() => setNotificationPanelOpen(false), getClientInfo:() => desktopClientInfo, getSyncInfo:() => desktopSyncInfo });
+const supportChatController = createSupportChatController({
+  api,
+  toast,
+  closeNotifications: () => setNotificationPanelOpen(false),
+  getClientInfo: () => desktopClientInfo,
+  getSyncInfo: () => desktopSyncInfo,
+  getCurrentRoute: () => state.route,
+  accountSnapshot: accountScope.snapshot,
+  isAccountCurrent: accountScope.isCurrent,
+});
+supportChatController.init();
 const generationPresentation = createGenerationPresentation({ escapeHtml:esc });
 const { taskProgress, videoProgressLabel, videoProgressMarkup, generationPreparationMarkup } = generationPresentation;
 const videoUpscale = createVideoUpscaleController({
@@ -1903,6 +1915,7 @@ function clearDesktopAccountState() {
   assistantController?.dispose();assistantController=null;
   projectLibrary.reset();
   notificationController.closeNotificationDialog();
+  supportChatController.reset();
   resetAccountState(state);
   rechargePromotion?.reset();
   creditShortage.cancel();
@@ -2233,7 +2246,7 @@ async function enterApp(user) {
   // Only the creation settings are needed before the workspace opens. Credits,
   // messages, files and history start at the same time and fill in behind the
   // workspace's own loading placeholders; each reports its own failures.
-  const backgroundLoads = Promise.allSettled([loadCredits, loadNotifications, loadFiles, loadTasks].map(run => Promise.resolve().then(run)));
+  const backgroundLoads = Promise.allSettled([loadCredits, loadNotifications, loadFiles, loadTasks, () => supportChatController.onAccountEnter()].map(run => Promise.resolve().then(run)));
   updateBootCopy('正在加载工作区', '正在准备创作设置，请稍候。');
   setBootProgress(40, '读取创作配置');
   await loadConfig();

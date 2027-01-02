@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/styles/theme.css?v=4">
   <link rel="stylesheet" href="/styles/promotion.css?v=1">
   <link rel="stylesheet" href="/styles/onboarding.css?v=3">
+  <link rel="stylesheet" href="/styles/support-chat.css?v=1">
 </head>
 <body>
   <a class="skip-link" href="#workspaceMain">跳到创作区</a>
@@ -176,6 +177,7 @@
         <div id="railDock" class="rail-dock" role="group" aria-label="账户与积分">
           <span id="serviceState" class="rail-service hidden" role="status"><i aria-hidden="true"></i><span>服务异常</span></span>
           <button id="modelPriceButton" class="rail-dock-button rail-price-button" type="button" data-rail-tip="实时模型价格" aria-label="查看实时模型价格" aria-haspopup="dialog" aria-controls="modelPriceDialog"><svg class="price-pixel-icon" viewBox="0 0 24 24" aria-hidden="true"><circle class="price-clock-ring" cx="12" cy="12" r="10.1"/><path class="price-clock-ticks" d="M12 1.9v1.2M22.1 12h-1.2M12 22.1v-1.2M1.9 12h1.2"/><circle class="price-clock-progress" cx="12" cy="12" r="10.1"/><g class="price-pixels" transform="translate(.7 .6) scale(.95)"><rect class="price-pixel" x="4.5" y="2" width="2.2" height="2.2" style="--pixel-delay:-0.1s"/><rect class="price-pixel" x="7" y="2" width="2.2" height="2.2" style="--pixel-delay:-1.1s"/><rect class="price-pixel" x="14.5" y="2" width="2.2" height="2.2" style="--pixel-delay:-2.2s"/><rect class="price-pixel" x="17" y="2" width="2.2" height="2.2" style="--pixel-delay:-0.6s"/><rect class="price-pixel" x="7" y="4.5" width="2.2" height="2.2" style="--pixel-delay:-1.9s"/><rect class="price-pixel" x="9.5" y="4.5" width="2.2" height="2.2" style="--pixel-delay:-0.4s"/><rect class="price-pixel" x="12" y="4.5" width="2.2" height="2.2" style="--pixel-delay:-2.8s"/><rect class="price-pixel" x="14.5" y="4.5" width="2.2" height="2.2" style="--pixel-delay:-1.4s"/><rect class="price-pixel" x="9.5" y="7" width="2.2" height="2.2" style="--pixel-delay:-0.8s"/><rect class="price-pixel" x="12" y="7" width="2.2" height="2.2" style="--pixel-delay:-2.1s"/><rect class="price-pixel" x="4.5" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-1.5s"/><rect class="price-pixel" x="7" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-0.2s"/><rect class="price-pixel" x="9.5" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-2.6s"/><rect class="price-pixel" x="12" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-1s"/><rect class="price-pixel" x="14.5" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-2.4s"/><rect class="price-pixel" x="17" y="9.5" width="2.2" height="2.2" style="--pixel-delay:-0.7s"/><rect class="price-pixel" x="7" y="12" width="2.2" height="2.2" style="--pixel-delay:-1.7s"/><rect class="price-pixel" x="9.5" y="12" width="2.2" height="2.2" style="--pixel-delay:-0.3s"/><rect class="price-pixel" x="12" y="12" width="2.2" height="2.2" style="--pixel-delay:-2.7s"/><rect class="price-pixel" x="14.5" y="12" width="2.2" height="2.2" style="--pixel-delay:-1.2s"/><rect class="price-pixel" x="9.5" y="14.5" width="2.2" height="2.2" style="--pixel-delay:-2s"/><rect class="price-pixel" x="12" y="14.5" width="2.2" height="2.2" style="--pixel-delay:-0.5s"/><rect class="price-pixel" x="9.5" y="17" width="2.2" height="2.2" style="--pixel-delay:-1.6s"/><rect class="price-pixel" x="12" y="17" width="2.2" height="2.2" style="--pixel-delay:-2.5s"/><rect class="price-pixel" x="9.5" y="19.5" width="2.2" height="2.2" style="--pixel-delay:-0.9s"/><rect class="price-pixel" x="12" y="19.5" width="2.2" height="2.2" style="--pixel-delay:-0.6s"/><rect class="price-pixel" x="12" y="19.5" width="2.2" height="2.2" style="--pixel-delay:-2.3s"/></g></svg><span class="price-change-dot" hidden aria-hidden="true"></span></button>
+          <button id="supportChatButton" class="rail-dock-button rail-support-button" type="button" data-rail-tip="在线客服" aria-label="打开在线客服" aria-expanded="false" aria-controls="supportChatDrawer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg><b id="supportChatBadge" class="rail-support-badge hidden" aria-label="0 条客服未读消息">0</b></button>
           <div class="rail-credit-card">
             <div id="creditControl" class="rail-credit"><button id="creditBalance" class="rail-credit-balance" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="creditDetailPopover" aria-label="积分余额 0"><span class="rail-credit-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 14.1 9l5.9 2.1-5.9 2.1L12 19l-2.1-5.8L4 11.1 9.9 9 12 3.5Z"/></svg></span><b id="creditAmount" class="rail-credit-amount" aria-hidden="true">0</b></button><section id="creditDetailPopover" class="rail-credit-popover hidden" aria-label="积分" aria-hidden="true"></section></div>
             <button id="creditPurchaseButton" class="rail-credit-buy" type="button" aria-label="充值积分" data-rail-tip="充值积分">充值</button>
@@ -186,7 +188,7 @@
               <button type="button" role="radio" data-theme-choice="system" aria-checked="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>系统</span></button>
               <button type="button" role="radio" data-theme-choice="light" aria-checked="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m4.93-17.07 1.42-1.42M4.22 19.78l1.42-1.42M20 12h2M2 12h2m12.93 4.93 1.42 1.42M4.22 4.22l1.42 1.42"/></svg><span>亮色</span></button>
               <button type="button" role="radio" data-theme-choice="dark" aria-checked="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.25 6.25 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg><span>暗色</span></button>
-            </div></div><button id="onboardingButton" class="account-settings" type="button" aria-haspopup="dialog"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>新手入门</button><button id="feedbackButton" class="account-settings" type="button" aria-haspopup="dialog"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>建议与需求</button><button id="accountSettingsButton" class="account-settings" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>设置</button><div class="contact-menu-item hidden"><button id="contactMenuButton" class="contact-menu-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="contactPanel"><span class="contact-menu-label"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13v-1a8 8 0 0 1 16 0v1"/><path d="M4 13h3v6H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 1-2ZM20 13h-3v6h2a2 2 0 0 0 2-2v-2a2 2 0 0 0-1-2Z"/><path d="M17 19c-.8 1.3-2.2 2-4 2h-1"/></svg><span>联系客服</span></span><svg class="contact-menu-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><section id="contactPanel" class="contact-panel" role="dialog" aria-labelledby="contactTitle" aria-hidden="true"><div class="contact-panel-head"><div><strong id="contactTitle">联系客服</strong><small>微信扫码添加好友</small></div><span class="contact-panel-badge">WECHAT</span></div><div class="contact-qr-wrap"><img src="/contact-wechat-qr.webp" alt="微信二维码，扫码添加客服" width="480" height="476" loading="lazy" decoding="async"></div><p class="contact-panel-note">扫码添加微信，获取使用帮助</p></section></div><button id="supportLogButton" class="account-settings hidden" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>上传诊断日志</button><button id="logoutButton" class="account-logout" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10"/></svg>退出登录</button></div>
+            </div></div><button id="onboardingButton" class="account-settings" type="button" aria-haspopup="dialog"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>新手入门</button><button id="feedbackButton" class="account-settings" type="button" aria-haspopup="dialog"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>建议与需求</button><button id="accountSettingsButton" class="account-settings" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>设置</button><button id="accountSupportButton" class="account-settings account-support-btn" type="button" aria-controls="supportChatDrawer"><span class="account-support-btn-label"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg><span>在线客服</span></span><em id="accountSupportBadge" class="account-support-badge hidden">0</em></button><button id="supportLogButton" class="account-settings hidden" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>上传诊断日志</button><button id="logoutButton" class="account-logout" type="button"><svg class="account-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10"/></svg>退出登录</button></div>
           </div>
         </div>
         <span id="desktopVersion" class="desktop-version hidden" aria-label="当前版本"></span>
@@ -467,6 +469,55 @@
       <footer class="desktop-restart-actions"><button id="cancelVideoUpscale" class="desktop-restart-later" type="button">取消</button><button id="confirmVideoUpscale" class="gradient-button" type="button" disabled>开始放大</button></footer>
     </div>
   </dialog>
+  <aside id="supportChatDrawer" class="support-chat-drawer hidden" role="dialog" aria-labelledby="supportChatTitle" aria-hidden="true">
+    <header class="support-chat-head">
+      <div class="support-chat-head-main">
+        <span class="support-chat-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></svg></span>
+        <div class="support-chat-title-row">
+          <h2 id="supportChatTitle">在线客服</h2>
+          <span id="supportChatLiveDot" class="support-chat-live-dot" title="已连接" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="support-chat-head-actions">
+        <button id="supportChatHistoryBtn" class="support-chat-icon-btn" type="button" aria-label="咨询记录" aria-pressed="false" title="咨询记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><i id="supportChatHistoryDot" class="support-icon-dot hidden" aria-hidden="true"></i></button>
+        <button id="supportChatNewBtn" class="support-chat-icon-btn" type="button" aria-label="新建对话" title="新建对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button id="supportChatDockToggle" class="support-chat-icon-btn support-dock-toggle" type="button" aria-label="切换停靠位置" title="切换靠左 / 靠右停靠"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+        <button id="supportChatClose" class="support-chat-icon-btn" type="button" aria-label="收起在线客服" title="收起（Esc）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button>
+      </div>
+    </header>
+    <div id="supportChatSessionBar" class="support-session-bar hidden"></div>
+    <div id="supportChatHistoryView" class="support-history-view hidden" aria-label="历史咨询记录"></div>
+    <div id="supportChatConversationView" class="support-conversation-view">
+      <div class="support-chat-body">
+        <div id="supportChatMessages" class="support-chat-messages" aria-live="polite"></div>
+        <button id="supportChatJump" class="support-chat-jump hidden" type="button">有新消息</button>
+      </div>
+      <div id="supportContextPicker" class="support-context-picker hidden" aria-label="选择要附带的最近记录"></div>
+      <div id="supportChatStaged" class="support-composer-staged hidden"></div>
+      <div class="support-composer">
+        <p id="supportChatError" class="support-composer-error hidden" role="alert"></p>
+        <div class="support-composer-shell">
+          <textarea id="supportChatInput" class="support-composer-input" rows="1" maxlength="2000" placeholder="说说你遇到的问题，可直接粘贴截图…"></textarea>
+          <div class="support-composer-bar">
+            <div class="support-composer-tools">
+              <input id="supportImageFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="native-hidden">
+              <button id="supportAttachImageBtn" class="support-tool-btn" type="button" title="上传截图或图片"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg><span>图片</span></button>
+              <button id="supportAttachContextBtn" class="support-tool-btn" type="button" aria-expanded="false" aria-controls="supportContextPicker" title="附带最近的生成任务或充值订单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg><span>关联记录</span></button>
+              <button id="supportSendLogBtn" class="support-tool-btn hidden" type="button" title="一键发送客户端诊断日志"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg><span>诊断日志</span></button>
+            </div>
+            <button id="supportChatSend" class="support-composer-send" type="button" disabled>发送</button>
+          </div>
+        </div>
+        <div class="support-composer-hint"><span>支持拖拽或粘贴截图</span><span>Enter 发送 · Shift+Enter 换行</span></div>
+      </div>
+    </div>
+  </aside>
+  <dialog id="supportImageLightbox" class="support-image-lightbox" aria-label="图片预览">
+    <div class="support-image-lightbox-inner">
+      <button id="supportImageLightboxClose" class="support-image-lightbox-close" type="button" aria-label="关闭预览"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m18 6-12 12M6 6l12 12"/></svg></button>
+      <img id="supportImageLightboxImg" alt="聊天图片预览">
+    </div>
+  </dialog>
   <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
   <!-- Keep caption exclusions after every workspace drag region. -->
   <div id="desktopWindowControls" class="desktop-window-controls hidden" role="group" aria-label="窗口控制">
@@ -481,6 +532,6 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
     </button>
   </div>
-  <script type="module" src="/app.js?v=721"></script>
+  <script type="module" src="/app.js?v=722"></script>
 </body>
 </html>

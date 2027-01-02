@@ -105,7 +105,7 @@ test('defaults respect quality-specific duration limits and fixed-duration model
 
 test('video defaults refresh every versioned entry and shared import', () => {
   for (const [file, urls] of [
-    ['index.html', ['/app.js?v=721']],
+    ['index.html', ['/app.js?v=722']],
     ['app.js', ['./features/generation/video-defaults.js?v=12', './drama-studio.js?v=368', './features/agent/workspace.js?v=235']],
     ['drama-studio.js', ['./features/generation/video-defaults.js?v=12', './features/drama/director-workspace.js?v=257']],
     ['features/drama/canvas-generation.js', ['../generation/video-defaults.js?v=12']],
