@@ -8,8 +8,8 @@ import path from 'node:path';
 
 import { closeDatabase, openDatabase, resetForTests } from '../lib/db.mjs';
 import { hashPassword } from '../lib/auth.mjs';
-import { insertUser } from '../lib/store.mjs';
-import { generationHoldActive, lostByRestart, prepareInterruptedResubmission, setGenerationHold } from '../services/generation-hold.mjs';
+import { enqueueGenerationJob, insertUser, saveGenerationRecord } from '../lib/store.mjs';
+import { generationHoldActive, generationHoldState, lostByRestart, prepareInterruptedResubmission, setGenerationHold } from '../services/generation-hold.mjs';
 
 async function until(check, message, timeoutMs = 4_000) {
   const deadline = Date.now() + timeoutMs;
@@ -135,6 +135,69 @@ test('a deployment waits for pictures being drawn and keeps new ones queued unti
   assert.equal(slow.length, 4, 'interrupted twice: not submitted a third time');
 });
 
+test('a deployment also waits for results being saved, and starts saving no others', { timeout:60_000 }, async t => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'deploy-hold-saves-'));
+  const downloads = [];
+  const upstream = createServer((req, res) => { downloads.push({ url:req.url, res }); }); // answers when the test says so
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  const probe = createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address();
+  await new Promise(resolve => probe.close(resolve));
+
+  resetForTests();
+  openDatabase({ file:path.join(dataDir, 'studio.db') });
+  const at = new Date().toISOString();
+  insertUser({ id:'save-user', username:'save_user', role:'user', status:'active', passwordHash:await hashPassword('save-password-123'), credits:100, creditBalanceMicro:100_000_000, creditHeldMicro:0, createdAt:at, updatedAt:at });
+  const finished = (id, delayMs) => {
+    saveGenerationRecord('save-user', { id, type:'image', modelId:'gpt-image-2', provider:'duomi', prompt:'一只猫', status:'completed', creditStatus:'charged', creditCost:1, providerTaskId:`up-${id}`, assetId:`generation-${id}`, sourceUrl:`http://127.0.0.1:${upstream.address().port}/${id}.png`, archivePending:true, createdAt:at, updatedAt:at, finishedAt:at });
+    enqueueGenerationJob({ userId:'save-user', generationId:id, kind:'archive', nextRunAt:Date.now() + delayMs });
+  };
+  finished('first', 0);
+  closeDatabase({ checkpoint:true });
+
+  const serverEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(R2|YK|WJ|TUZI|TTAPI|DUOMI)_/.test(key))), NODE_ENV:'development', DATA_DIR:dataDir, PORT:String(port), API_SITE_PORT:'0', MEDIA_RETENTION_ENABLED:'0' };
+  const run = args => {
+    const state = { text:'', code:null };
+    state.child = spawn(process.execPath, args, { cwd:path.resolve(import.meta.dirname, '..'), env:serverEnv, stdio:['ignore', 'pipe', 'pipe'] });
+    for (const stream of [state.child.stdout, state.child.stderr]) stream.on('data', chunk => { state.text += chunk; });
+    state.child.on('close', code => { state.code = code; });
+    return state;
+  };
+  const server = run(['server.mjs']);
+  t.after(async () => {
+    server.child.kill('SIGKILL');
+    upstream.closeAllConnections();
+    await new Promise(resolve => upstream.close(resolve));
+    closeDatabase();
+    rmSync(dataDir, { recursive:true, force:true });
+  });
+  await until(() => downloads.length === 1, () => `the result is not being saved: ${server.text}`, 15_000);
+
+  const timedOut = run(['scripts/deploy-hold.mjs', '--timeout=1']);
+  await until(() => timedOut.code !== null, () => timedOut.text, 15_000);
+  assert.equal(timedOut.code, 1, timedOut.text);
+  assert.match(timedOut.text, /仍有 1 个任务在保存结果/);
+
+  const hold = run(['scripts/deploy-hold.mjs', '--timeout=30']);
+  await until(() => hold.text.includes('等待 1 个任务保存结果'), () => hold.text, 15_000);
+  openDatabase({ file:path.join(dataDir, 'studio.db') });
+  finished('second', 0);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  assert.equal(downloads.length, 1, 'another result began to be saved');
+  assert.equal(hold.code, null, 'the first result is still being saved');
+  // Nothing can be stored without R2, but the attempt ends.
+  downloads[0].res.writeHead(200, { 'Content-Type':'image/png' });
+  downloads[0].res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  await until(() => hold.code !== null, () => `${hold.text}\n${server.text}`, 10_000);
+  assert.equal(hold.code, 0, hold.text);
+  assert.equal(downloads.length, 1, 'the other result waits for the restart');
+
+  const release = run(['scripts/deploy-hold.mjs', '--release']);
+  await until(() => release.code !== null, () => release.text, 15_000);
+  await until(() => downloads.length === 2, () => `the other result is not saved after the hold: ${server.text}`, 10_000);
+});
+
 test('only generations without a way back are lost by a restart', () => {
   assert.equal(lostByRestart({ status:'running' }), true);
   assert.equal(lostByRestart({ status:'running', musicUploadId:'upload' }), true);
@@ -148,6 +211,9 @@ test('an abandoned hold expires by itself', () => {
     setGenerationHold(dir, 1_000, 5_000);
     assert.equal(generationHoldActive(dir, 5_999), true);
     assert.equal(generationHoldActive(dir, 6_000), false);
+    assert.deepEqual(generationHoldState(dir, 5_999), { generations:true, saves:false });
+    setGenerationHold(dir, 1_000, 5_000, { saves:true });
+    assert.deepEqual([generationHoldState(dir, 5_999), generationHoldState(dir, 6_000)], [{ generations:true, saves:true }, { generations:false, saves:false }]);
   } finally { rmSync(dir, { recursive:true, force:true }); }
 });
 
