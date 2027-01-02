@@ -153,6 +153,13 @@ function commandLineApiBase() {
   return value ? value.slice('--api-base='.length) : '';
 }
 
+function devWorkspaceRootOverride() {
+  if (app.isPackaged) return '';
+  const arg = process.argv.find(argument => argument.startsWith('--workspace-root='));
+  const value = (arg ? arg.slice('--workspace-root='.length) : process.env.GUGU_DEV_WORKSPACE_ROOT || '').trim();
+  return value ? path.resolve(value) : '';
+}
+
 function isLoopbackBase(value) {
   try {
     const hostname = new URL(String(value || '')).hostname.toLowerCase();
@@ -271,7 +278,7 @@ async function activateWorkspaceAccount(accountId, { persist = true } = {}) {
   const normalizedAccountId = normalizeAccountId(accountId);
   if(workspaceAccountId!==normalizedAccountId)clearLocalSkillRegistry();
   if (!workspaceRoot) {
-    workspaceRoot = configuredWorkspaceRoot(settings, path.join(app.getPath('documents'), 'GuGu AI Projects'));
+    workspaceRoot = devWorkspaceRootOverride() || configuredWorkspaceRoot(settings, path.join(app.getPath('documents'), 'GuGu AI Projects'));
   }
   const accountRoot = accountWorkspacePath(workspaceRoot, normalizedAccountId);
   workspaceEpoch += 1;
@@ -1933,7 +1940,7 @@ async function bootstrap() {
   updatePromptOnStartup = true;
   void checkForUpdates({ promptOnStartup: true });
 
-  workspaceRoot = configuredWorkspaceRoot(settings, path.join(app.getPath('documents'), 'GuGu AI Projects'));
+  workspaceRoot = devWorkspaceRootOverride() || configuredWorkspaceRoot(settings, path.join(app.getPath('documents'), 'GuGu AI Projects'));
   settings.workspaceRootPath = workspaceRoot;
   settings.workspacePath = workspaceRoot;
   settings.workspaceAccountId = '';

@@ -13,6 +13,10 @@ const children = [];
 const defaultApiBase = 'http://127.0.0.1:4317';
 const apiBaseArgument = process.argv.find(argument => argument.startsWith('--api-base='));
 const apiBase = apiBaseArgument ? apiBaseArgument.slice('--api-base='.length).replace(/\/$/, '') : defaultApiBase;
+const workspaceRootArgument = process.argv.find(argument => argument.startsWith('--workspace-root='));
+const devWorkspaceRoot = workspaceRootArgument
+  ? workspaceRootArgument.slice('--workspace-root='.length)
+  : (process.env.GUGU_DEV_WORKSPACE_ROOT || path.join(root, 'data', 'desktop-dev-workspace'));
 
 function start(command, args, options = {}) {
   const child = spawn(command, args, { cwd: root, stdio: 'inherit', env: { ...process.env, ...options.env } });
@@ -52,7 +56,11 @@ try {
     server.once('exit', code => { if (code && !process.exitCode) process.exitCode = code; });
   }
   await waitForServer(`${apiBase}/healthz`);
-  const client = start(electronBinary, [path.join(root, 'desktop', 'main.mjs'), `--api-base=${apiBase}`]);
+  const client = start(electronBinary, [
+    path.join(root, 'desktop', 'main.mjs'),
+    `--api-base=${apiBase}`,
+    `--workspace-root=${path.resolve(devWorkspaceRoot)}`,
+  ]);
   client.once('exit', code => { process.exitCode = code || 0; cleanup(); });
 } catch (error) {
   console.error(`[desktop-dev] ${error.message}`);
