@@ -86,7 +86,7 @@ test('with relax switched off for our own account, drawings and edits both start
   const relax = listImageRoutes().filter(route => route.adapterType === 'mjapi-image' && !route.upstreamModelId);
   const turn = adminEnabled => relax.forEach(route => updateImageRoute(route.id, { adminEnabled }, {}));
   try {
-    assert.equal(midjourneyEditRoute().id, 'img-midjourney-edit-mjapi');
+    assert.equal(midjourneyEditRoute({ resolution:'2k' }).id, 'img-midjourney-edit-mjapi');
     turn(false);
     for (const masked of [false, true]) assert.equal(midjourneyEditRoute({ masked }).id, 'img-midjourney-edit-mjapi-fast');
     for (const modelId of ['midjourney', 'midjourney-v8.2', 'midjourney-niji-8']) {

@@ -413,7 +413,7 @@ test('a description our own account refuses goes on to the next channel, not to 
     assert.equal(next(new Error('Banned prompt detected')).provider, 'tuzi');
     const full = Object.assign(new Error('queue_full'), { upstreamStatus:429 });
     task.generationAttempts = [1, 2].map(() => ({ provider:'mjapi', imageRouteId:task.imageRouteId }));
-    assert.deepEqual([next(full).provider, next(full).upstreamModelId], ['mjapi', 'fast']);
+    assert.deepEqual([task.imageUpstreamModelId, next(full).provider, next(full).upstreamModelId], ['fast', 'mjapi', '']);
   } finally { delete process.env.MJAPI_API_KEY; }
 });
 

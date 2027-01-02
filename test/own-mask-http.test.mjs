@@ -119,7 +119,7 @@ test('our own account redraws a painted area, and only that area of its drawing 
   const outputs = () => [...stored].filter(([name]) => name.startsWith('/media/') && /generation-/.test(name));
   for (let i = 0; i < 300 && outputs().length < 4; i++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(outputs().length, 4, 'all four pictures were stored');
-  assert.match(jobs[0].pathname, /^\/relax\/mj\//);
+  assert.match(jobs[0].pathname, /^\/fast\/mj\//);
   const [, link] = jobs[0].prompt.match(/^Fill the solid magenta area with: green grass\. .* --ar 3:4 .*--edit (\S+) --v 8\.2$/);
   const pixels = async buffer => { const image = await loadImage(buffer), context = createCanvas(image.width, image.height).getContext('2d'); context.drawImage(image, 0, 0); return (x, y) => [...context.getImageData(x, y, 1, 1).data]; };
   const sent = await pixels(Buffer.from(await (await fetch(link)).arrayBuffer()));
