@@ -77,9 +77,8 @@ export function generationQueueStats(now = Date.now()) {
     FROM generation_jobs`).get({ now });
   const generations = sql(`
     SELECT
-      SUM(status IN ('queued', 'running')) AS pendingGenerations,
-      SUM(status = 'failed' AND credit_status IN ('refund_failed', 'billing_reconcile_required')) AS refundPendingGenerations
-    FROM generations`).get();
+      (SELECT COUNT(*) FROM generations WHERE status IN ('queued', 'running')) AS pendingGenerations,
+      (SELECT COUNT(*) FROM generations INDEXED BY idx_gen_refund_pending WHERE status = 'failed' AND credit_status IN ('refund_failed', 'billing_reconcile_required')) AS refundPendingGenerations`).get();
   return {
     pendingJobs: Number(jobs?.pendingJobs || 0),
     leasedJobs: Number(jobs?.leasedJobs || 0),
