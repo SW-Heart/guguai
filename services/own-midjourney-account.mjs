@@ -10,7 +10,7 @@ export async function readOwnAccountHealth(baseUrl, { fetchImpl = globalThis.fet
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const health = await response.json();
   if (typeof health?.accountState !== 'string') throw new Error('no account state');
-  return { away:health.accountState === 'disabled', reason:String(health.stateReason || '') };
+  return { away:health.accountState === 'disabled', reason:String(health.stateReason || ''), fastTime:health.fastTime || null };
 }
 
 export function createOwnMidjourneyAccount({ notify = () => {}, nowMs = Date.now } = {}) {
@@ -42,6 +42,7 @@ export function createOwnMidjourneyAccount({ notify = () => {}, nowMs = Date.now
     async check(read) {
       const health = await read();
       update(health.away, health.reason);
+      return health;
     },
   });
 }

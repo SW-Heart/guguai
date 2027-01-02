@@ -40,9 +40,10 @@ const rateLimited = error => Number(error?.upstreamStatus) === 400 && !error.sub
 // One that takes longer is stuck, so the next channel gets its turn. Follow-ups are
 // two jobs in a row that no other channel can take: they keep the general limit.
 // Apilio's relax mode takes 2 to 3 minutes for a standard group, so it gets twice as long; its fast mode takes about one.
-// Our own account took up to 200 seconds in relax with six jobs at once (January 2027).
+// Our own account took up to 200 seconds in relax with six jobs at once (January 2027), and a job may first wait in line for 3 minutes.
 export const tuziMidjourneyMaxPollMs = task => followUpOf(task) ? undefined
-  : (task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * ([APILIO_PROVIDER, MJAPI_PROVIDER].includes(task.provider) && tuziMidjourneyMode(task) === 'relax' ? 2 : 1) * 60_000;
+  : ((task.midjourneyOptions?.resolution === '2k' ? 4 : 3) * ([APILIO_PROVIDER, MJAPI_PROVIDER].includes(task.provider) && tuziMidjourneyMode(task) === 'relax' ? 2 : 1)
+    + (task.provider === MJAPI_PROVIDER && tuziMidjourneyMode(task) === 'relax' ? 3 : 0)) * 60_000;
 // Apilio can go on reporting a finished group as in progress for minutes (December 2026:
 // drawn in 100 seconds, still "96%" after 6 minutes). Moving on then pays for it twice, so
 // a relax job that is nearly done gets until here.

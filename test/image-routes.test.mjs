@@ -38,7 +38,7 @@ test('seeded image routes keep every model on its channel, with GPT Image 2.6 on
   for (const [modelId, provider] of Object.entries(expected)) {
     const route = selectImageRoute(modelId);
     assert.equal(route.provider, provider, modelId);
-    assert.equal(route.upstreamModelId, { 'gpt-image-2.5':'gpt-image-2.5-flare新', 'gpt-image-2.6':'gpt-image-2.6-flare新', midjourney:'fast', 'midjourney-v8.2':'fast', 'midjourney-niji-8':'fast' }[modelId] || '');
+    assert.equal(route.upstreamModelId, { 'gpt-image-2.5':'gpt-image-2.5-flare新', 'gpt-image-2.6':'gpt-image-2.6-flare新' }[modelId] || '');
     const fields = imageRouteTaskFields(route);
     assert.equal(fields.provider, provider);
     assert.equal(fields.imageUpstreamModelId, route.upstreamModelId || undefined);
@@ -183,7 +183,7 @@ const midjourneyOrder = {
 
 test('Midjourney is drawn on our own account, then Tuzi relax, turbo and fast, with TTAPI and Duomi switched off', () => {
   for (const [modelId, routes] of Object.entries(midjourneyOrder)) assert.deepEqual(midjourneyRoutes(modelId), routes);
-  const route = selectImageRoute('midjourney', { resolution:'2k' });
+  const route = selectImageRoute('midjourney');
   assert.deepEqual(imageRouteTaskFields(route), {
     provider: 'mjapi', imageRouteId: 'img-midjourney-mjapi', imageRouteVersion: route.version, imageRouteAdapter: 'mjapi-image',
     imageRouteBaseUrl: 'https://mjapi.guguai.xyz', imageRouteCredentialId: 'mjapi-image',
@@ -321,25 +321,12 @@ test('our own account draws every version first, in both sizes, and leaves draft
   sql("UPDATE image_model_routes SET admin_enabled = 1 WHERE id = 'img-midjourney-tuzi'").run();
   for (const modelId of Object.keys(midjourneyOrder)) for (const resolution of ['1k', '2k']) {
     const first = selectImageRoute(modelId, { resolution });
-    const next = selectImageRoute(modelId, { resolution, excludeRouteIds:[first.id], failoverOnly:true });
-    const modes = resolution === '2k' ? ['', 'fast'] : ['fast', ''];
-    assert.deepEqual([first.provider, first.upstreamModelId, next.provider, next.upstreamModelId], ['mjapi', modes[0], 'mjapi', modes[1]], `${modelId} ${resolution}`);
-    assert.equal(selectImageRoute(modelId, { resolution, excludeRouteIds:[first.id, next.id], failoverOnly:true }).provider, 'tuzi');
+    assert.deepEqual([first.provider, first.upstreamModelId], ['mjapi', ''], `${modelId} ${resolution}`);
+    assert.equal(selectImageRoute(modelId, { resolution, excludeRouteIds:[first.id], failoverOnly:true }).provider, 'tuzi', 'no fast mode while the time left is unknown');
     assert.equal(selectImageRoute(modelId, { resolution, draft:true }).provider, 'tuzi');
   }
   delete process.env.MJAPI_API_KEY;
   assert.equal(selectImageRoute('midjourney-v8.2').provider, 'tuzi', 'without a key the next channel draws');
-});
-
-test('our own modes only trade places with each other, and a mode switched off stays off', () => {
-  const order = resolution => { const ids = []; for (let route; (route = selectImageRoute('midjourney-v8.2', { resolution, excludeRouteIds:ids, failoverOnly:true }));) ids.push(route.id); return ids; };
-  const relax = 'img-midjourney-v82-mjapi', fast = 'img-midjourney-v82-mjapi-fast', tuzi = 'img-midjourney-v82-tuzi';
-  const place = (id, priority) => sql('UPDATE image_model_routes SET priority = ? WHERE id = ?').run(priority, id);
-  place(tuzi, 2); place(fast, 3);
-  assert.deepEqual(order('1k').slice(0, 3), [fast, tuzi, relax]);
-  assert.deepEqual(order('2k').slice(0, 3), [relax, tuzi, fast]);
-  sql('UPDATE image_model_routes SET admin_enabled = 0 WHERE id = ?').run(relax);
-  assert.deepEqual(order('2k').slice(0, 2), [tuzi, fast]);
 });
 
 test('joining an existing database, our own account goes first and the other routes keep their order and switches', () => {

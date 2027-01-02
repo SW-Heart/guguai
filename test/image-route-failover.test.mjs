@@ -2,7 +2,7 @@ import test, { after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { closeDatabase, openDatabase, resetForTests, sql } from '../lib/db.mjs';
 import { ensureDefaultModelRoutes } from '../lib/model-routes.mjs';
-import { ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, listImageRoutes, selectImageRoute, tuziMidjourneyStall, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
+import { ownMidjourneyPace, ensureDefaultImageRoutes, imageRouteHealth, imageRouteTaskFields, imageRouteUsable, listImageRoutes, selectImageRoute, tuziMidjourneyStall, updateImageRoutePolicy, listImageRoutePolicies } from '../lib/image-routes.mjs';
 import { createImageRouteHealth, imageChannelFailure, nextImageRoute, IMAGE_ROUTE_PAUSE_MS } from '../services/image-route-failover.mjs';
 import { createTuziMidjourneyStall, TUZI_OUTAGE_TRIAL_MS, TUZI_STALL_TRIAL_MS, tuziRefusedService } from '../services/tuzi-midjourney-stall.mjs';
 import { prepareGenerationRetry } from '../services/generation-retry.mjs';
@@ -413,8 +413,10 @@ test('a description our own account refuses goes on to the next channel, not to 
     assert.equal(next(new Error('Banned prompt detected')).provider, 'tuzi');
     const full = Object.assign(new Error('queue_full'), { upstreamStatus:429 });
     task.generationAttempts = [1, 2].map(() => ({ provider:'mjapi', imageRouteId:task.imageRouteId }));
-    assert.deepEqual([task.imageUpstreamModelId, next(full).provider, next(full).upstreamModelId], ['fast', 'mjapi', '']);
-  } finally { delete process.env.MJAPI_API_KEY; }
+    assert.equal(next(full).provider, 'tuzi');
+    ownMidjourneyPace.update({ remainingMinutes:600, usedTodayMinutes:0, renewAt:Date.now() + 20 * 86_400_000 });
+    assert.deepEqual([next(full).provider, next(full).upstreamModelId], ['mjapi', 'fast']);
+  } finally { ownMidjourneyPace.update(null); delete process.env.MJAPI_API_KEY; }
 });
 
 test('our own account takes descriptions of any length in every version', () => {

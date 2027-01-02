@@ -38,9 +38,11 @@ test('one notice when the account locks and one when it is back, none for a manu
 
 test('the gateway health page tells whether the account can draw', async () => {
   const read = body => readOwnAccountHealth('https://own.example/', { fetchImpl:async url => { assert.equal(url, 'https://own.example/health'); return Response.json(body); } });
-  assert.deepEqual(await read({ accountState:'disabled', stateReason:'human_verification' }), { away:true, reason:'human_verification' });
+  assert.deepEqual(await read({ accountState:'disabled', stateReason:'human_verification' }), { away:true, reason:'human_verification', fastTime:null });
   assert.equal((await read({ accountState:'active', stateReason:null })).away, false);
   assert.equal((await read({ accountState:'cooldown' })).away, false);
+  const fastTime = { remainingMinutes:600, usedTodayMinutes:3, renewAt:1 };
+  assert.deepEqual((await read({ accountState:'active', fastTime })).fastTime, fastTime);
   await assert.rejects(read({}));
 });
 
@@ -86,7 +88,7 @@ test('with relax switched off for our own account, drawings and edits both start
   const relax = listImageRoutes().filter(route => route.adapterType === 'mjapi-image' && !route.upstreamModelId);
   const turn = adminEnabled => relax.forEach(route => updateImageRoute(route.id, { adminEnabled }, {}));
   try {
-    assert.equal(midjourneyEditRoute({ resolution:'2k' }).id, 'img-midjourney-edit-mjapi');
+    assert.equal(midjourneyEditRoute().id, 'img-midjourney-edit-mjapi');
     turn(false);
     for (const masked of [false, true]) assert.equal(midjourneyEditRoute({ masked }).id, 'img-midjourney-edit-mjapi-fast');
     for (const modelId of ['midjourney', 'midjourney-v8.2', 'midjourney-niji-8']) {
